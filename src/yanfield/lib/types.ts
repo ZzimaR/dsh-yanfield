@@ -523,6 +523,13 @@ export interface ModelThinkingCapability {
   /** 能力声明的格式，不代表所有兼容网关都接受相同请求参数。 */
   format?: "deepseek";
 }
+export interface ModelRuntimeCapabilities {
+  /** null = unknown; false = probed and unsupported. */
+  tools: boolean | null;
+  streaming: boolean | null;
+  checkedAt?: string;
+}
+
 export interface ModelOption {
   id: string;
   label: string;
@@ -531,6 +538,8 @@ export interface ModelOption {
   maxOutputTokens?: number;
   supportedParameters?: string[];
   thinking?: ModelThinkingCapability;
+  /** Runtime probe for OpenAI-compatible local servers. */
+  capabilities?: ModelRuntimeCapabilities;
 }
 
 export interface ProviderConfig {
@@ -673,6 +682,8 @@ export interface AppSettings {
   agentOverrides: Partial<Record<AgentId, AgentPersonaOverride>>;
   /** 费用估算单价，人民币 / 百万 tokens。缓存单价缺失代表未知，不假设免费。 */
   aiPricing: AiPricing;
+  /** 独立版/桌面版首次运行向导是否已完成（插件模式不使用）。 */
+  standaloneSetupCompleted: boolean;
 }
 
 export interface AiPricing {
@@ -1033,6 +1044,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     inputPerMillion: 0,
     outputPerMillion: 0,
   },
+  standaloneSetupCompleted: false,
 };
 
 /** 预置封面渐变（不依赖外部图片） */

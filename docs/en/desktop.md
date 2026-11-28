@@ -42,6 +42,33 @@ The NSIS installer registers `.yanfield`. Double-clicking a backup works as foll
 
 The plugin has no staged entries, so the endpoint returns 404 there.
 
+## First-run wizard
+
+The standalone/desktop app shows a wizard on first launch: choose the official DeepSeek API, a local OpenAI-compatible service, or offline demo. Local services accept a base URL, model ID, context window, and optional key, with a capability probe before saving. Completion is stored in `AppSettings.standaloneSetupCompleted`, so it survives port changes and restarts; it can be skipped.
+
+## Capability probing and degradation
+
+`POST /api/providers/probe` checks connectivity, streaming, native tool calls, and context metadata. Results are stored on the model's `capabilities`.
+
+- Tools supported: the normal multi-step read/propose/review loop runs.
+- Tools unsupported: the app falls back to a single-pass reply and never changes manuscripts automatically.
+- Non-streaming only: the provider retries with non-streaming completion and converts it back into the normal event stream.
+- The official DeepSeek endpoint requires a key; local/custom compatible endpoints may use a blank key.
+
+## Portable mode
+
+Settings → Data includes a portable-mode switch through a narrow preload IPC bridge:
+
+- Enable: SQLite `VACUUM INTO` copies the current database consistently to `data/yanfield.db` beside the app, writes `portable-mode.json`, and restarts.
+- Disable: the marker is removed and the app restarts on the system user data directory; the portable folder and existing data are kept.
+- Development mode uses a folder under Electron userData. Tests can override it with `YANFIELD_PORTABLE_DIR` / `YANFIELD_PORTABLE_MARKER`.
+
+## Scheduled backups
+
+Settings → Data → Scheduled backups supports daily/weekly frequency, run time, keeping 3/7/14/30 files, and Back up now. The app checks once a minute while running. Files are written atomically to `backups/` under the data directory and old files are pruned.
+
+Scheduled backups **exclude API keys**. Use the manual encrypted backup for a complete migration.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -60,7 +87,8 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock.
+- `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
+- Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.
 
 ## License

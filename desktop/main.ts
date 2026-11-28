@@ -11,7 +11,7 @@
  *
  * Smoke: electron dist/desktop/main.cjs --yanfield-smoke
  */
-import { app, BrowserWindow, dialog, Menu, nativeImage, safeStorage, shell, Tray } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from "electron"
 import { autoUpdater } from "electron-updater"
 import fs from "node:fs"
 import path from "node:path"
@@ -34,6 +34,62 @@ let server: LocalServerHandle | null = null
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+
+/* ------------------------------ portable mode ------------------------------ */
+
+function portablePaths(): { dir: string; marker: string; db: string } {
+  const defaultDir = app.isPackaged
+    ? path.join(path.dirname(app.getPath("exe")), "data")
+    : path.join(app.getPath("userData"), "portable-data")
+  const dir = process.env.YANFIELD_PORTABLE_DIR?.trim() || defaultDir
+  const marker = process.env.YANFIELD_PORTABLE_MARKER?.trim() || path.join(path.dirname(dir), "portable-mode.json")
+  return { dir, marker, db: path.join(dir, "yanfield.db") }
+}
+
+function portableEnabled(): boolean {
+  return fs.existsSync(portablePaths().marker)
+}
+
+function applyPortableMode(): void {
+  if (portableEnabled()) process.env.YANFIELD_DB_PATH = portablePaths().db
+}
+
+/** VACUUM INTO gives a consistent snapshot even while the local server is live. */
+async function migratePortable(enabled: boolean): Promise<void> {
+  const paths = portablePaths()
+  if (enabled) {
+    fs.mkdirSync(paths.dir, { recursive: true })
+    if (fs.existsSync(paths.db)) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+      fs.copyFileSync(paths.db, path.join(paths.dir, `yanfield-before-portable-${stamp}.db`))
+      fs.rmSync(paths.db, { force: true })
+      fs.rmSync(`${paths.db}-wal`, { force: true })
+      fs.rmSync(`${paths.db}-shm`, { force: true })
+    }
+    getDb().prepare("VACUUM INTO ?").run(paths.db)
+    fs.writeFileSync(paths.marker, JSON.stringify({ version: 1, enabled: true, createdAt: new Date().toISOString() }))
+  } else {
+    fs.rmSync(paths.marker, { force: true })
+  }
+}
+
+function registerDesktopIpc(): void {
+  ipcMain.handle("yanfield:get-info", () => ({
+    portable: portableEnabled(),
+    version: app.getVersion(),
+    platform: process.platform,
+  }))
+  ipcMain.handle("yanfield:set-portable", async (_event, value: unknown) => {
+    try {
+      await migratePortable(Boolean(value))
+      const smoke = process.argv.includes("--yanfield-smoke")
+      if (!smoke) setTimeout(() => { app.relaunch(); app.exit(0) }, 350)
+      return { ok: true, restarting: !smoke }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+}
 
 /* ------------------------------ OS keychain ------------------------------ */
 
@@ -102,6 +158,7 @@ function createWindow(url: string): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   })
   win.once("ready-to-show", () => win?.show())
@@ -272,8 +329,15 @@ async function runSmoke(): Promise<void> {
     }
     results.secondInstanceBlocked = secondCode === 0 && blocked
 
+    if (process.env.YANFIELD_PORTABLE_DIR) {
+      await migratePortable(true)
+      results.portableMigration = portableEnabled() && fs.existsSync(portablePaths().db)
+      await migratePortable(false)
+    }
+
     ok = Boolean(results.version) && results.codecRoundtrip === true && results.encryptedAtRest === true
       && results.stagedRoundtrip === true && results.secondInstanceBlocked === true
+      && (results.portableMigration === undefined || results.portableMigration === true)
   } catch (error) {
     ok = false
     results.error = error instanceof Error ? error.message : String(error)
@@ -296,6 +360,7 @@ if (isSecondProbe) {
   app.quit()
 } else {
   app.setAppUserModelId("com.yanfield.desktop")
+  registerDesktopIpc()
   app.on("second-instance", (_event, argv) => {
     handleFileArgs(argv)
     win?.show()
@@ -317,6 +382,7 @@ if (isSecondProbe) {
       return
     }
     installSecretCodec()
+    applyPortableMode()
     try {
       server = await startLocalServer({ port: 0, staticDir, announce: false })
     } catch (error) {

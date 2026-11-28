@@ -141,4 +141,16 @@ await build({
   banner: { js: "// yanfield desktop shell. Built by scripts/build-desktop.mjs." },
 })
 
-console.log("[yanfield] built dist/desktop (main.cjs + resources)")
+await build({
+  entryPoints: [path.join(root, "desktop", "preload.ts")],
+  outfile: path.join(outDir, "preload.cjs"),
+  bundle: true,
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  external: ["electron"],
+  legalComments: "none",
+  logLevel: "info",
+})
+
+console.log("[yanfield] built dist/desktop (main.cjs + preload.cjs + resources)")

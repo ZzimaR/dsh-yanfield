@@ -42,6 +42,33 @@ NSIS 安装包注册 `.yanfield`。双击文件后：
 
 插件环境没有暂存内容，对应接口返回 404。
 
+## 首次运行向导
+
+独立版/桌面版首次启动会显示向导：选择 DeepSeek 官方 API、本地 OpenAI 兼容服务或离线演示；本地服务可填写 Base URL、模型 ID、上下文窗口与可选 Key，并先做能力探测。完成状态写入 `AppSettings.standaloneSetupCompleted`，换端口或重启不会重复出现；可随时跳过。
+
+## 能力探测与降级
+
+`POST /api/providers/probe` 会检查连接、流式输出、原生工具调用与上下文元数据，结果保存在模型的 `capabilities` 中。
+
+- 支持工具调用：正常进入多步读取/候选/审阅流程。
+- 不支持工具调用：降级为单轮回复，不自动改动书稿。
+- 仅支持非流式：Provider 自动改用非流式补全，再按原事件流返回界面。
+- 官方 DeepSeek 地址要求 Key；本地/自定义兼容端点允许空 Key。
+
+## 便携模式
+
+桌面版「设置 → 数据」提供便携模式开关（通过 preload 的窄 IPC 桥）：
+
+- 启用：用 SQLite `VACUUM INTO` 将当前库一致复制到程序旁 `data/yanfield.db`，写入 `portable-mode.json`，然后重启。
+- 禁用：删除标记并重启，恢复使用系统用户数据目录；便携文件夹与原数据都保留。
+- 开发模式目录在 Electron userData 下；测试可用 `YANFIELD_PORTABLE_DIR` / `YANFIELD_PORTABLE_MARKER` 覆盖。
+
+## 定时备份
+
+「设置 → 数据 → 定时备份」支持每天/每周、执行时间、保留 3/7/14/30 份与立即备份。应用运行时每分钟检查一次；备份写入数据目录的 `backups/`，原子写入并自动清理旧文件。
+
+定时备份**不包含 API Key**；完整迁移仍使用手动加密备份。
+
 ## 自动更新与签名
 
 - 使用 `electron-updater`，发布渠道配置为 GitHub Releases：`duxiangli/dsh-yanfield`。
@@ -60,7 +87,8 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 
 - `npm test`：插件构建、清单、i18n、备份与完整冒烟。
 - `npm run smoke:standalone`：独立服务静态壳、作品 CRUD、演示 Provider、跨站拒绝。
-- `npm run test:desktop`：Electron 运行时、OS 加密、备份暂存、单实例锁。
+- `npm run test:desktop`：Electron 运行时、OS 加密、备份暂存、单实例锁、便携迁移。
+- 向导与能力探测：用 mock OpenAI 服务验证流式/工具/非流式/无工具降级；定时备份验证立即执行与保留份数。
 - 打包产物额外建议用 CDP 验证窗口渲染、第二次启动退出、`.yanfield` 握手与导入弹窗。
 
 ## 许可

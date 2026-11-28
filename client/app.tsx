@@ -7,6 +7,8 @@ import { clearSessions } from "@/lib/ui/session-cache"
 import { applySurfaceDataset, applyUiFont, getStoredUiFont, syncSurfaceTheme } from "@/lib/ui/theme"
 import type { AppSettings } from "@/lib/types"
 import { resetFloatWindowSize } from "@/components/editor/FloatWindow"
+import { SetupWizard } from "@/components/setup/SetupWizard"
+import { isStandaloneApp } from "@/lib/app-mode"
 import { EditorWorkbench } from "@/components/editor/EditorWorkbench"
 import LibraryPage from "@/app/library/page"
 import SettingsPage from "@/app/settings/page"
@@ -50,6 +52,12 @@ function InterfaceMotion() {
   return null
 }
 
+function SetupGate() {
+  const { data, refresh } = useApi<AppSettings>("/api/settings")
+  if (!isStandaloneApp() || !data || data.standaloneSetupCompleted) return null
+  return <SetupWizard onComplete={() => void refresh()} />
+}
+
 export function YanfieldApp() {
   const [restoreVersion, setRestoreVersion] = useState(0)
   useEffect(() => {
@@ -78,6 +86,7 @@ export function YanfieldApp() {
 
   return (
     <ToastProvider>
+      <SetupGate />
       <EditorSaveGuardProvider key={restoreVersion}>
         <InterfaceMotion />
         <div className="yf-content">

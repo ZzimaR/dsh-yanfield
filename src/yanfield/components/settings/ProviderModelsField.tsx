@@ -8,7 +8,7 @@
  */
 
 import * as React from "react";
-import { Download, Plus, Trash, X } from "lucide-react";
+import { Download, Plus, Trash, X, Zap } from "lucide-react";
 import { Badge, Button, IconButton, Input, Spinner, useToast } from "@/components/ui/kit";
 import { apiPost } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
@@ -31,6 +31,16 @@ interface FetchModelsResponse {
   count: number;
 }
 
+interface ProbeResponse {
+  ok: boolean;
+  streaming: boolean | null;
+  tools: boolean | null;
+  contextWindow?: number;
+  message: string;
+  capabilities?: { tools: boolean | null; streaming: boolean | null; checkedAt?: string };
+  provider?: { models: ModelOption[] };
+}
+
 export function ProviderModelsField({
   models,
   onChange,
@@ -42,11 +52,15 @@ export function ProviderModelsField({
   const tr = useT();
   const { toast } = useToast();
   const [fetching, setFetching] = React.useState(false);
+  const [probing, setProbing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [probeNote, setProbeNote] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
 
-  const needsKey = kind !== "demo" && kind !== "harness";
+  const officialDeepSeek = /^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseUrl.trim());
+  const needsKey = kind === "deepseek" && officialDeepSeek;
   const canFetch = !needsKey || apiKey.trim().length > 0 || providerId !== null;
+  const canProbe = models.length > 0 && canFetch;
 
   const fetchModels = async () => {
     setFetching(true);
@@ -80,6 +94,42 @@ export function ProviderModelsField({
       toast({ title: tr("拉取失败"), description: message, tone: "error" });
     } finally {
       setFetching(false);
+    }
+  };
+
+  const probe = async () => {
+    const model = models[0];
+    if (!model) return;
+    setProbing(true);
+    setError(null);
+    setProbeNote(null);
+    try {
+      const result = await apiPost<ProbeResponse>("/api/providers/probe", {
+        providerId: providerId ?? undefined,
+        kind,
+        name: providerId ? undefined : "模型服务",
+        baseUrl: baseUrl.trim() || undefined,
+        apiKey: apiKey.trim() || undefined,
+        model: model.id,
+        models,
+      });
+      if (!result.ok) throw new Error(result.message);
+      const nextModels = result.provider?.models ?? models.map((item) => item.id === model.id ? {
+        ...item,
+        ...(result.contextWindow ? { contextWindow: result.contextWindow } : {}),
+        ...(result.capabilities ? { capabilities: result.capabilities } : {}),
+      } : item);
+      onChange(nextModels);
+      const stream = result.streaming === true ? tr("支持流式输出") : result.streaming === false ? tr("仅支持非流式输出") : tr("流式能力未知");
+      const tools = result.tools === true ? tr("支持原生工具调用") : result.tools === false ? tr("不支持工具调用（将降级为单轮对话）") : tr("工具调用能力未知");
+      setProbeNote(`${stream}；${tools}`);
+      toast({ title: tr("能力检测完成"), description: `${stream}；${tools}`, tone: "success" });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : tr("能力检测失败");
+      setError(message);
+      toast({ title: tr("能力检测失败"), description: message, tone: "error" });
+    } finally {
+      setProbing(false);
     }
   };
 
@@ -122,6 +172,16 @@ export function ProviderModelsField({
           >
             {tr("拉取模型列表")}
           </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={probing ? <Spinner size="sm" /> : <Zap className="size-3.5" />}
+            loading={probing}
+            disabled={!canProbe}
+            onClick={() => void probe()}
+          >
+            {tr("检测能力")}
+          </Button>
         </div>
       </div>
 
@@ -140,6 +200,7 @@ export function ProviderModelsField({
                   <span className="hidden max-w-[45%] truncate text-[10.5px] text-ink-3 sm:block">{model.label}</span>
                 ) : null}
                 {model.thinking?<span className="shrink-0 text-[10px] text-ink-3">{model.thinking.supported?tr("支持思考"):tr("无思考")}</span>:null}
+                {model.capabilities?.tools === true ? <Badge tone="jade">{tr("支持工具")}</Badge> : model.capabilities?.tools === false ? <Badge tone="gold">{tr("无工具")}</Badge> : null}
                 {typeof model.contextWindow === "number" && model.contextWindow > 0 ? (
                   <span className="shrink-0 rounded-sm bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-3">
                     {Math.round(model.contextWindow / 1000)}K
@@ -177,6 +238,7 @@ export function ProviderModelsField({
       {!canFetch ? (
         <p className="mt-1.5 text-[10.5px] leading-5 text-ink-3">{tr("填写 DeepSeek API Key 后才能拉取模型列表（演示服务可直接拉取）。")}</p>
       ) : null}
+      {probeNote ? <p className="mt-1.5 text-[10.5px] leading-5 text-ink-3">{probeNote}</p> : null}
       {error ? <p className={cn("mt-1.5 text-[10.5px] leading-5 text-danger")}>{error}</p> : null}
     </div>
   );

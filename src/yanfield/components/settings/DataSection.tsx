@@ -23,8 +23,9 @@ import { countWords, formatWords } from "@/lib/ui/cn";
 import { downloadNovelExport } from "@/components/library/utils";
 import type { NovelListResponse } from "@/components/library/types";
 import { BackupSection } from "./BackupSection";
+import { BackupScheduleSection } from "./BackupScheduleSection";
 import { navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
-import { isStandaloneApp } from "@/lib/app-mode";
+import { isStandaloneApp, getDesktopBridge, isDesktopApp, type DesktopBridgeInfo } from "@/lib/app-mode";
 
 interface ImportTxtResponse {
   chapters: { title: string; content: string }[];
@@ -47,6 +48,14 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
   const novelsApi = useApi<NovelListResponse>("/api/novels");
   const systemApi = useApi<SystemInfo>("/api/system");
   const [openingDir, setOpeningDir] = React.useState(false);
+  const [desktopInfo, setDesktopInfo] = React.useState<DesktopBridgeInfo | null>(null);
+  const [portableBusy, setPortableBusy] = React.useState(false);
+  const [portableConfirm, setPortableConfirm] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    void getDesktopBridge()?.getInfo().then(setDesktopInfo).catch(() => undefined);
+  }, []);
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = React.useState<string | null>(null);
@@ -208,6 +217,22 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
     }
   };
 
+  const togglePortable = async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge || !desktopInfo) return;
+    setPortableBusy(true);
+    try {
+      const result = await bridge.setPortable(!desktopInfo.portable);
+      if (!result.ok) throw new Error(result.error || tr("切换便携模式失败"));
+      setPortableConfirm(false);
+      if (result.restarting) toast({ title: tr("即将重启"), tone: "success" });
+    } catch (cause) {
+      toast({ title: tr("切换便携模式失败"), description: cause instanceof Error ? cause.message : tr("请稍后再试"), tone: "error" });
+    } finally {
+      setPortableBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div>
@@ -218,6 +243,33 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
       </div>
 
       <BackupSection novels={novels} saveSettings={saveSettings} refresh={() => void novelsApi.refresh()} />
+      {isStandaloneApp() ? <BackupScheduleSection /> : null}
+
+      {isDesktopApp() ? (
+        <Card className="p-4">
+          <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <FolderOpen className="size-3.5 text-ink-3" aria-hidden />
+            {tr("便携模式")}
+          </h3>
+          <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
+            {tr("把数据库放到程序旁的 data 文件夹，复制整个程序文件夹即可迁移。切换后会重启应用。")}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-3">
+            {desktopInfo?.portable ? tr("当前使用程序旁的便携数据目录。") : tr("当前使用系统用户数据目录。")}
+          </p>
+          <div className="mt-2.5">
+            <Button
+              variant={desktopInfo?.portable ? "ghost" : "secondary"}
+              size="sm"
+              loading={portableBusy}
+              disabled={!desktopInfo || portableBusy}
+              onClick={() => setPortableConfirm(true)}
+            >
+              {desktopInfo?.portable ? tr("退出便携模式") : tr("启用便携模式")}
+            </Button>
+          </div>
+        </Card>
+      ) : null}
 
       <Card className="p-4">
         <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
@@ -450,6 +502,18 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
           </Button>
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={portableConfirm}
+        title={desktopInfo?.portable ? tr("退出便携模式") : tr("启用便携模式")}
+        description={desktopInfo?.portable
+          ? tr("退出后恢复使用系统用户数据目录；便携文件夹里的数据会保留。")
+          : tr("启用后会将当前数据库完整复制到程序旁的 data 文件夹；原有数据会保留。")}
+        confirmText={desktopInfo?.portable ? tr("退出便携模式") : tr("启用便携模式")}
+        loading={portableBusy}
+        onConfirm={() => void togglePortable()}
+        onClose={() => { if (!portableBusy) setPortableConfirm(false) }}
+      />
 
       <ConfirmDialog
         open={demoOpen}

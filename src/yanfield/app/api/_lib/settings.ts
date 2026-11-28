@@ -30,6 +30,7 @@ const SIMPLE_FIELDS: FieldSpec = {
   showInlineHints: "bool",
   motionEnabled: "bool",
   dailyWordGoal: "num",
+  standaloneSetupCompleted: "bool",
 };
 
 const THEMES = ["light", "dark", "system"] as const;

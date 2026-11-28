@@ -3,7 +3,7 @@
  * (no DSH anywhere) and exercises static serving, the API surface,
  * provider fallbacks, and the local auth adapter.
  */
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
@@ -100,7 +100,27 @@ try {
   const missing = await fetch(`${url}/nope`)
   assert.equal(missing.status, 404)
 
-  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, demo provider, no harness routes, cross-site rejection, JSON-only guard)")
+  const schedule = await (await fetch(`${url}/yanfield/api/backup/schedule`)).json()
+  assert.equal(schedule.schedule.enabled, false, "schedule should default to disabled")
+  await fetch(`${url}/yanfield/api/backup/schedule`, {
+    method: "PATCH", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true, frequency: "daily", time: "02:00", retention: 2 }),
+  })
+  for (let i = 0; i < 3; i++) {
+    const response = await fetch(`${url}/yanfield/api/backup/schedule/run`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "run" }),
+    })
+    const result = await response.json()
+    assert.ok(response.ok, `scheduled backup failed: ${JSON.stringify(result)}`)
+    assert.ok(result.file?.endsWith(".yanfield"), "scheduled backup should return a file")
+  }
+  const backupFiles = (await readdir(path.join(dir, "backups"))).filter((name) => name.endsWith(".yanfield"))
+  assert.equal(backupFiles.length, 2, "retention should keep only the latest two backups")
+  await fetch(`${url}/yanfield/api/backup/schedule`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }),
+  })
+
+  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, demo provider, no harness routes, cross-site rejection, JSON-only guard, scheduled backups + retention)")
 } catch (error) {
   failed = true
   console.error("[yanfield] standalone smoke FAILED:", error.message)

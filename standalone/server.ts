@@ -21,6 +21,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { handleHttp } from "../src/http"
 import { ensureReady } from "../src/yanfield/lib/seed"
+import { startBackupScheduler } from "../src/yanfield/lib/backup-schedule"
 
 const PREFIX = "/yanfield"
 
@@ -129,6 +130,7 @@ export async function startLocalServer(options: LocalServerOptions = {}): Promis
 
   const address = server.address()
   actualPort = typeof address === "object" && address ? address.port : requestedPort
+  const stopBackupScheduler = startBackupScheduler()
   const url = `http://127.0.0.1:${actualPort}`
   if (options.announce !== false) {
     // Machine-readable line for scripts; no absolute user paths in logs.
@@ -140,6 +142,7 @@ export async function startLocalServer(options: LocalServerOptions = {}): Promis
     url,
     port: actualPort,
     close: () => new Promise<void>((resolve) => {
+      stopBackupScheduler()
       server.close(() => resolve())
       setTimeout(() => resolve(), 3000).unref()
     }),

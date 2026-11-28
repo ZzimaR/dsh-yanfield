@@ -15,7 +15,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const dir = await mkdtemp(path.join(tmpdir(), "yanfield-desktop-"))
 const dbPath = path.join(dir, "desktop.db")
 const main = path.join(root, "dist", "desktop", "main.cjs")
-const env = { ...process.env, YANFIELD_DB_PATH: dbPath, YANFIELD_PORT: "0", DEEPSEEK_API_KEY: "" }
+const env = {
+  ...process.env,
+  YANFIELD_DB_PATH: dbPath,
+  YANFIELD_PORT: "0",
+  YANFIELD_PORTABLE_DIR: path.join(dir, "portable"),
+  YANFIELD_PORTABLE_MARKER: path.join(dir, "portable-mode.json"),
+  DEEPSEEK_API_KEY: "",
+}
 
 const child = spawn(electronPath, [main, "--yanfield-smoke"], { env, stdio: ["ignore", "pipe", "pipe"] })
 let stdout = ""
@@ -44,7 +51,8 @@ try {
   assert.equal(result.encryptedAtRest, true, "key was not encrypted at rest")
   assert.equal(result.stagedRoundtrip, true, "staged backup roundtrip failed")
   assert.equal(result.secondInstanceBlocked, true, "second instance was not blocked")
-  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock)`)
+  assert.equal(result.portableMigration, true, "portable migration failed")
+  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock, portable migration)`)
 } catch (error) {
   failed = true
   console.error("[yanfield] desktop smoke FAILED:", error.message)

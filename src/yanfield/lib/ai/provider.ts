@@ -254,36 +254,86 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
   const reasoning = isReasoningModel(model);
   const params=thinkingParameters(provider,model,request.thinkingLevel);
   const profile=thinkingProfile(provider,model);
-  const response = await fetch(openAiChatUrl(provider), {
+  const payload = {
+    model,
+    messages: messages.map(({ role, content, reasoning_content, toolCalls, toolCallId }) => ({
+      role, content, reasoning_content, tool_call_id: toolCallId,
+      tool_calls: toolCalls?.map(call => ({
+        id: call.id, type: "function", function: { name: call.name, arguments: call.input },
+      })),
+    })),
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(request.disableThinking&&!reasoning&&profile.adapter==="deepseek"&&!request.thinkingLevel?{thinking:{type:"disabled"}}:{}),
+    ...(request.tools?{
+      tools:request.tools.map(tool=>({type:"function",function:tool})),
+      tool_choice:"auto",
+      ...(profile.adapter==="deepseek"&&!request.thinkingLevel?{thinking:{type:"disabled"}}:{})
+    }:request.outputFormat === "json" ? {response_format:{type:"json_object"}} : {}),
+    ...params,
+    ...(reasoning
+      ? {}
+      : {
+          temperature: temperature ?? 0.8,
+          max_tokens: maxTokens && maxTokens > 0 ? maxTokens : undefined,
+        }),
+  };
+  const send = (body: Record<string, unknown>) => fetch(openAiChatUrl(provider), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders(provider) },
-    body: JSON.stringify({
-      model,
-      messages: messages.map(({ role, content, reasoning_content, toolCalls, toolCallId }) => ({
-        role, content, reasoning_content, tool_call_id: toolCallId,
-        tool_calls: toolCalls?.map(call => ({
-          id: call.id, type: "function", function: { name: call.name, arguments: call.input },
-        })),
-      })),
-      stream: true,
-      stream_options: { include_usage: true },
-      ...(request.disableThinking&&!reasoning&&profile.adapter==="deepseek"&&!request.thinkingLevel?{thinking:{type:"disabled"}}:{}),
-      ...(request.tools?{
-        tools:request.tools.map(tool=>({type:"function",function:tool})),
-        tool_choice:"auto",
-        ...(profile.adapter==="deepseek"&&!request.thinkingLevel?{thinking:{type:"disabled"}}:{})
-      }:request.outputFormat === "json" ? {response_format:{type:"json_object"}} : {}),
-      ...params,
-      ...(reasoning
-        ? {}
-        : {
-            temperature: temperature ?? 0.8,
-            max_tokens: maxTokens && maxTokens > 0 ? maxTokens : undefined,
-          }),
-    }),
+    body: JSON.stringify(body),
     signal: withTimeout(signal),
   });
+  let nonStreaming = false;
+  let response = await send(payload);
+  if (!response.ok && payload.stream) {
+    const detail = await response.clone().text();
+    if (/stream.*(?:not|unsupported|support)|unsupported.*stream/i.test(detail)) {
+      const fallback: Record<string, unknown> = { ...payload, stream: false };
+      delete fallback.stream_options;
+      response = await send(fallback);
+      nonStreaming = true;
+    }
+  }
   if (!response.ok) throw await httpError(response, provider);
+
+  // Some local servers implement only non-streaming chat completions.
+  if (nonStreaming) {
+    const json = safeJson(await response.text());
+    const errorMessage = pickString(get(json, "error", "message"));
+    if (errorMessage) throw new ProviderError(errorMessage);
+    const choice = asRecord(get(json, "choices", "0"));
+    if (get(choice, "finish_reason") === "length" && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
+    const message = asRecord(choice?.message);
+    const reasoningText = pickString(message?.reasoning_content) || pickString(message?.reasoning);
+    if (reasoningText) yield { type: "reasoning", text: reasoningText };
+    const text = pickString(message?.content);
+    if (text) yield { type: "delta", text };
+    if (request.tools && Array.isArray(message?.tool_calls)) {
+      const calls = new Map<number, { id: string; name: string; arguments: string }>();
+      message.tool_calls.forEach((raw, index) => {
+        const item = asRecord(raw), fn = asRecord(item?.function);
+        if (!item || !fn) return;
+        calls.set(index, {
+          id: pickString(item.id) || `call_${index}`,
+          name: pickString(fn.name),
+          arguments: pickString(fn.arguments),
+        });
+      });
+      if (calls.size) yield { type: "tool-calls", calls: completeToolCalls(calls) };
+    }
+    const usage = asRecord(get(json, "usage"));
+    if (usage) {
+      yield {
+        type: "usage",
+        promptTokens: pickNumber(usage.prompt_tokens),
+        completionTokens: pickNumber(usage.completion_tokens),
+        ...(openAiCachedTokens(usage)!==undefined?{cachedInputTokens:openAiCachedTokens(usage)}:{}),
+        ...(reportedUsageCost(usage)?{cost:reportedUsageCost(usage)}:{}),
+      };
+    }
+    return;
+  }
 
   let outputLimited = false;
   const functionCalls=new Map<number,{id:string;name:string;arguments:string}>();
@@ -632,7 +682,8 @@ export async function testProvider(provider: ProviderConfig, model?: string): Pr
   const started = Date.now();
   const targetModel = model || provider.models[0]?.id || "";
   if (!targetModel) return { ok: false, latencyMs: 0, message: "未配置模型：请先填写至少一个模型 id" };
-  if (provider.kind !== "demo" && provider.kind !== "harness" && !provider.apiKey?.trim()) {
+  const officialDeepSeek = /^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(provider.baseUrl.trim());
+  if (provider.kind !== "demo" && provider.kind !== "harness" && officialDeepSeek && !provider.apiKey?.trim()) {
     return { ok: false, latencyMs: 0, message: "未填写 API Key" };
   }
   const controller = new AbortController();
