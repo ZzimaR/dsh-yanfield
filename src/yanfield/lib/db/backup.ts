@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { closeSync, openSync, unlinkSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
@@ -9,9 +9,13 @@ import type { AiAction } from "@/lib/types"
 import { uid } from "@/lib/ui/cn"
 import { applySchemaMigrations, getDb, getDbPath, openBackupDatabase, SCHEMA_VERSION, tx, type DB } from "./index"
 import { invalidBackup } from "./backup-file"
-import { remapId, restoreActions, restoreAgentRun, restoreRelations } from "./backup-references"
+import { remapId, restoreActions, restoreAgentRun, restoreRelations, restoreUniverseDetails } from "./backup-references"
 import { sanitizeBackupPreferences, remapBackupPreferences } from "@/lib/backup-preferences"
 import { decodeSecret, encodeSecret } from "@/lib/secrets"
+import { assetRelativePath, validAssetMetadata } from "@/lib/universe/asset-policy"
+import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetBytes } from "@/lib/universe/assets"
+import { listAllAssets } from "@/lib/universe/repo"
+import type { AssetFile } from "@/lib/types"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -20,13 +24,20 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "volumes", "chapters", "rag_chunks", "rag_vectors", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
-  "characters", "world_settings", "locations", "foreshadows", "story_archives", "chat_sessions",
+  "novels", "universes", "volumes", "chapters", "rag_chunks", "rag_vectors", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "characters", "world_settings", "locations", "foreshadows", "story_archives",
+  "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
+  "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
   "chat_messages", "spark_notes", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
   "providers", "app_settings", "word_snapshots",
 ] as const
 type Table = typeof tables[number]
 const globalTables = new Set<Table>(["providers", "app_settings", "word_snapshots"])
+
+export interface BackupAssetPayload {
+  id: string
+  dataBase64: string
+}
 
 interface Snapshot {
   version: 1
@@ -36,6 +47,7 @@ interface Snapshot {
   includesKeys: boolean
   preferences: BackupPreferences
   rows: Rows
+  assets: BackupAssetPayload[]
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -51,14 +63,19 @@ function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows
   const selected = "SELECT value FROM json_each(?)"
   const rows = Object.fromEntries(tables.map(table => {
     if (novelIds && globalTables.has(table)) return [table, []]
+    const selectedUniverses = `SELECT universe_id FROM universe_members WHERE novel_id IN (${selected})`
     const filter = novelIds === null ? "" : table === "novels" ? `WHERE id IN (${selected})` :
-      table === "chat_messages" ? `WHERE session_id IN (SELECT id FROM chat_sessions WHERE novel_id IN (${selected}))` :
-        `WHERE novel_id IN (${selected})`
+      table === "universes" ? `WHERE id IN (${selectedUniverses})` :
+        table === "universe_entities" ? `WHERE universe_id IN (${selectedUniverses})` :
+          table === "map_locations" ? `WHERE novel_id IN (${selected}) OR universe_id IN (${selectedUniverses})` :
+            table === "chat_messages" ? `WHERE session_id IN (SELECT id FROM chat_sessions WHERE novel_id IN (${selected}))` :
+              `WHERE novel_id IN (${selected})`
     // rowid retains the insertion order of rows with equal timestamps (chat history, for example).
     const fields = table === "providers" && !includesKeys
       ? columns(db, table).map(({ name }) => name === "api_key" ? "'' AS api_key" : name).join(",")
       : "*"
-    return [table, db.prepare(`SELECT ${fields} FROM ${table} ${filter} ORDER BY rowid`).all(...ids)]
+    const params = novelIds && table === "map_locations" ? [...ids, ...ids] : ids
+    return [table, db.prepare(`SELECT ${fields} FROM ${table} ${filter} ORDER BY rowid`).all(...params)]
   })) as Rows
   // Backups carry portable plaintext keys, never machine-bound ciphertext.
   if (includesKeys) {
@@ -74,9 +91,23 @@ export function selectBackupBooks(value: unknown): string[] {
   return [...new Set(value)]
 }
 
-export function createSnapshot(novelIds: string[] | null, includesKeys: boolean, preferences: unknown): Snapshot {
+function backupAsset(row: Row): AssetFile {
+  return {
+    id: String(row.id), novelId: String(row.novel_id), name: String(row.name ?? ""), relativePath: String(row.relative_path ?? ""),
+    mime: String(row.mime ?? ""), size: Number(row.size), sha256: String(row.sha256 ?? ""),
+    width: row.width == null ? null : Number(row.width), height: row.height == null ? null : Number(row.height), createdAt: String(row.created_at ?? ""),
+  }
+}
+
+export async function createSnapshot(novelIds: string[] | null, includesKeys: boolean, preferences: unknown): Promise<Snapshot> {
   const rows = tx(() => collect(getDb(), novelIds, includesKeys))
   if (novelIds && rows.novels.length !== novelIds.length) throw new ApiError("部分作品已不存在，请刷新后重试", 404)
+  const assets: BackupAssetPayload[] = []
+  for (const row of rows.asset_files) {
+    const dataBase64 = await assetBytesForBackup(backupAsset(row))
+    if (!dataBase64) throw new ApiError("资产文件缺失或损坏，无法生成备份", 500)
+    assets.push({ id: String(row.id), dataBase64 })
+  }
   return {
     version: 1,
     schema: SCHEMA_VERSION,
@@ -85,6 +116,7 @@ export function createSnapshot(novelIds: string[] | null, includesKeys: boolean,
     includesKeys,
     preferences: sanitizeBackupPreferences(preferences, rows.novels.map(row => String(row.id)), novelIds === null),
     rows,
+    assets,
   }
 }
 
@@ -133,6 +165,14 @@ const scopedLinks = [
   ["story_archives", "chapter_id", "chapters"],
   ["chat_sessions", "chapter_id", "chapters"],
   ["spark_notes", "chapter_id", "chapters"],
+  ["migration_events", "character_id", "characters"],
+  ["migration_events", "chapter_id", "chapters"],
+  ["item_ledger_entries", "item_id", "story_items"],
+  ["item_ledger_entries", "chapter_id", "chapters"],
+  ["item_ledger_entries", "actor_character_id", "characters"],
+  ["item_ledger_entries", "holder_character_id", "characters"],
+  ["moodboard_cards", "moodboard_id", "moodboards"],
+  ["moodboard_cards", "asset_id", "asset_files"],
 ] as const
 
 function verifyLinks(db: DB): void {
@@ -143,10 +183,47 @@ function verifyLinks(db: DB): void {
     if (invalid) throw invalidBackup()
   }
   if (db.prepare("SELECT 1 FROM spark_notes WHERE chapter_id IS NOT NULL AND novel_id IS NULL LIMIT 1").get()) throw invalidBackup()
+  const invalidEntitySource = db.prepare(`SELECT 1 FROM universe_entities AS e WHERE
+    (e.source_novel_id IS NULL) <> (e.source_entity_id IS NULL)
+    OR (e.source_novel_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM universe_members AS m WHERE m.universe_id = e.universe_id AND m.novel_id = e.source_novel_id))
+    OR (e.source_novel_id IS NOT NULL AND (
+      (e.kind = 'character' AND NOT EXISTS (SELECT 1 FROM characters AS c WHERE c.id = e.source_entity_id AND c.novel_id = e.source_novel_id))
+      OR (e.kind = 'location' AND NOT EXISTS (SELECT 1 FROM locations AS l WHERE l.id = e.source_entity_id AND l.novel_id = e.source_novel_id))
+      OR (e.kind = 'world' AND NOT EXISTS (SELECT 1 FROM world_settings AS w WHERE w.id = e.source_entity_id AND w.novel_id = e.source_novel_id))
+      OR (e.kind = 'item' AND NOT EXISTS (SELECT 1 FROM story_items AS i WHERE i.id = e.source_entity_id AND i.novel_id = e.source_novel_id))
+      OR (e.kind = 'event' AND e.source_entity_id IS NOT NULL)
+    )) LIMIT 1`).get()
+  if (invalidEntitySource) throw invalidBackup()
+  const maps = db.prepare("SELECT id,parent_id,novel_id,universe_id,source_location_id FROM map_locations").all() as Row[]
+  const mapById = new Map(maps.map(row => [String(row.id), row]))
+  for (const row of maps) {
+    if (row.parent_id) {
+      const parent = mapById.get(String(row.parent_id))
+      if (!parent || String(row.novel_id ?? "") !== String(parent.novel_id ?? "") || String(row.universe_id ?? "") !== String(parent.universe_id ?? "")) throw invalidBackup()
+    }
+    if (row.source_location_id && (!row.novel_id || db.prepare("SELECT 1 FROM locations WHERE id = ? AND novel_id = ?").get(row.source_location_id, row.novel_id) === undefined)) throw invalidBackup()
+    const seen = new Set<string>()
+    let current: string | null = String(row.id)
+    while (current) {
+      if (seen.has(current)) throw invalidBackup()
+      seen.add(current)
+      current = mapById.get(current)?.parent_id ? String(mapById.get(current)!.parent_id) : null
+    }
+  }
+  const invalidMigrationMap = db.prepare(`SELECT 1 FROM migration_events AS e JOIN map_locations AS l ON l.id = e.from_location_id OR l.id = e.to_location_id WHERE
+    (l.novel_id IS NOT NULL AND l.novel_id <> e.novel_id)
+    OR (l.universe_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM universe_members AS m WHERE m.universe_id = l.universe_id AND m.novel_id = e.novel_id))
+    LIMIT 1`).get()
+  if (invalidMigrationMap) throw invalidBackup()
+  if (db.prepare(`SELECT 1 FROM story_items AS i LEFT JOIN world_settings AS w ON w.id = i.source_world_id
+    WHERE i.source_world_id IS NOT NULL AND (w.id IS NULL OR w.novel_id <> i.novel_id OR w.category <> 'item') LIMIT 1`).get()) throw invalidBackup()
 }
 
 const jsonArrays: Partial<Record<Table, string[]>> = {
   novels: ["tags", "forbidden_words"],
+  universes: ["rules"],
+  story_items: ["tags"],
+  moodboard_cards: ["tags"],
   novel_outlines: ["subplots", "character_arcs", "world_rules", "hooks"],
   volume_outlines: ["key_events", "foreshadow_plan"],
   chapter_blueprints: ["scenes", "plot_points", "hooks"],
@@ -165,6 +242,16 @@ function verifyJson(rows: Rows): void {
       for (const field of fields) if (!Array.isArray(JSON.parse(String(row[field])))) throw invalidBackup()
     }
   }
+  for (const row of rows.universe_entities) {
+    const details = JSON.parse(String(row.details))
+    if (!object(details)) throw invalidBackup()
+  }
+  for (const row of rows.asset_files) {
+    const asset = backupAsset(row)
+    if (!validAssetMetadata({ id: asset.id, mime: asset.mime, size: asset.size, sha256: asset.sha256, relativePath: asset.relativePath })) throw invalidBackup()
+    if ((asset.width !== null && (!Number.isInteger(asset.width) || asset.width <= 0 || asset.width > 20000))
+      || (asset.height !== null && (!Number.isInteger(asset.height) || asset.height <= 0 || asset.height > 20000))) throw invalidBackup()
+  }
   for (const row of rows.agent_runs) {
     const run = JSON.parse(String(row.data))
     if (!object(run) || run.id !== row.id || run.novelId !== row.novel_id ||
@@ -175,6 +262,29 @@ function verifyJson(rows: Rows): void {
   for (const row of rows.app_settings) {
     if (row.key === "app" && !object(JSON.parse(String(row.value)))) throw invalidBackup()
   }
+}
+
+function readAssetPayloads(value: Record<string, unknown>, source: Record<string, unknown>): BackupAssetPayload[] {
+  const rows = Array.isArray(source.asset_files) ? source.asset_files as Row[] : []
+  if (value.assets === undefined) {
+    if (rows.length) throw invalidBackup()
+    return []
+  }
+  if (!Array.isArray(value.assets) || value.assets.length !== rows.length) throw invalidBackup()
+  const byId = new Map(rows.map(row => [String(row.id), backupAsset(row)]))
+  const seen = new Set<string>()
+  const assets: BackupAssetPayload[] = []
+  for (const item of value.assets) {
+    if (!object(item) || typeof item.id !== "string" || typeof item.dataBase64 !== "string" || seen.has(item.id)) throw invalidBackup()
+    const asset = byId.get(item.id)
+    if (!asset || !validAssetMetadata({ id: asset.id, mime: asset.mime, size: asset.size, sha256: asset.sha256, relativePath: asset.relativePath })) throw invalidBackup()
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(item.dataBase64) || item.dataBase64.length > 7_000_000) throw invalidBackup()
+    const bytes = Buffer.from(item.dataBase64, "base64")
+    if (!validAssetBytes(asset, bytes)) throw invalidBackup()
+    seen.add(item.id)
+    assets.push({ id: item.id, dataBase64: item.dataBase64 })
+  }
+  return assets
 }
 
 export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
@@ -190,6 +300,7 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
   const source = value.rows
   const older = value.schema < SCHEMA_VERSION
   if (Object.keys(source).some(name => !tables.includes(name as Table))) throw invalidBackup()
+  const assets = readAssetPayloads(value, source)
   const scratch = openBackupDatabase()
   try {
     scratch.exec("BEGIN; PRAGMA defer_foreign_keys = ON")
@@ -210,7 +321,7 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
     if (value.scope === "books" && !rows.novels.length) throw invalidBackup()
     return {
       version: 1, schema: SCHEMA_VERSION, scope: value.scope, createdAt: value.createdAt,
-      includesKeys: value.includesKeys, rows,
+      includesKeys: value.includesKeys, rows, assets,
       preferences: sanitizeBackupPreferences(value.preferences, rows.novels.map(row => String(row.id)), value.scope === "all"),
     }
   } catch {
@@ -244,14 +355,25 @@ export function previewSnapshot(snapshot: Snapshot, fingerprint: string): Backup
 
 function selectRows(rows: Rows, selected: Set<string>): Rows {
   const sessions = new Set(rows.chat_sessions.filter(row => selected.has(String(row.novel_id))).map(row => row.id))
+  const universes = new Set(rows.universe_members.filter(row => selected.has(String(row.novel_id))).map(row => String(row.universe_id)))
   return Object.fromEntries(tables.map(table => [
-    table, globalTables.has(table) ? [] : rows[table].filter(row =>
-      table === "chat_messages" ? sessions.has(row.session_id) :
-        selected.has(String(table === "novels" ? row.id : row.novel_id))),
+    table, globalTables.has(table) ? [] : rows[table].filter(row => {
+      if (table === "chat_messages") return sessions.has(row.session_id)
+      if (table === "novels") return selected.has(String(row.id))
+      if (table === "universes") return universes.has(String(row.id))
+      if (table === "universe_members") return selected.has(String(row.novel_id))
+      if (table === "universe_entities") return universes.has(String(row.universe_id))
+      if (table === "map_locations") return selected.has(String(row.novel_id)) || universes.has(String(row.universe_id))
+      return selected.has(String(row.novel_id))
+    }),
   ])) as Rows
 }
 
-const rowLinks = ["id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id"]
+const rowLinks = [
+  "id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id",
+  "universe_id", "source_novel_id", "source_entity_id", "source_location_id", "source_world_id", "character_id", "item_id",
+  "actor_character_id", "holder_character_id", "from_location_id", "to_location_id", "moodboard_id", "asset_id",
+]
 
 function copyIds(rows: Rows): Map<string, string> {
   const ids = new Map<string, string>()
@@ -275,6 +397,7 @@ function copyIds(rows: Rows): Map<string, string> {
 }
 
 function prepareRow(table: Table, source: Row, ids: Map<string, string>): Row {
+  const selectedEntitySource = typeof source.source_novel_id === "string" && ids.has(source.source_novel_id)
   const row = { ...source }
   for (const key of rowLinks) {
     const value = row[key]
@@ -283,6 +406,18 @@ function prepareRow(table: Table, source: Row, ids: Map<string, string>): Row {
   if (ids.size && table === "characters") row.relations = JSON.stringify(restoreRelations(JSON.parse(String(row.relations)), ids))
   if (ids.size && table === "codex_order") {
     row.ids = JSON.stringify((JSON.parse(String(row.ids)) as string[]).map(id => remapId(id, ids)))
+  }
+  if (ids.size && table === "universe_entities") {
+    if (!selectedEntitySource) {
+      row.source_novel_id = null
+      row.source_entity_id = null
+    }
+    row.details = JSON.stringify(restoreUniverseDetails(JSON.parse(String(row.details)), ids))
+  }
+  if (ids.size && table === "asset_files") {
+    const relativePath = assetRelativePath(String(row.id), String(row.mime), String(row.sha256))
+    if (!relativePath) throw invalidBackup()
+    row.relative_path = relativePath
   }
   if (table === "agent_runs") {
     const run = JSON.parse(String(row.data)) as AgentRun
@@ -315,11 +450,21 @@ function recoverySnapshot(): string {
   }
 }
 
-export function importSnapshot(snapshot: Snapshot, selected: string[] | null): BackupImportResult {
+export async function importSnapshot(snapshot: Snapshot, selected: string[] | null): Promise<BackupImportResult> {
   if (!selected && snapshot.scope !== "all") throw new ApiError("仅整库备份支持整库恢复")
   const rows = selected ? selectRows(snapshot.rows, new Set(selected)) : snapshot.rows
   if (selected && rows.novels.length !== selected.length) throw new ApiError("部分作品已不存在，请刷新后重试", 404)
   const ids = selected ? copyIds(rows) : new Map<string, string>()
+  const selectedAssetIds = new Set(rows.asset_files.map(row => String(row.id)))
+  const restoredAssets: AssetFile[] = []
+  for (const payload of snapshot.assets.filter(asset => selectedAssetIds.has(asset.id))) {
+    const source = rows.asset_files.find(row => String(row.id) === payload.id)
+    if (!source) throw invalidBackup()
+    const asset = backupAsset(prepareRow("asset_files", source, ids))
+    if (!await restoreAssetBytes(asset, payload.dataBase64)) throw new ApiError("无法恢复图片资产", 500)
+    restoredAssets.push(asset)
+  }
+  const oldAssets = selected ? [] : listAllAssets()
   const db = getDb()
   let recoveryFile: string | undefined
   db.exec("BEGIN IMMEDIATE")
@@ -352,6 +497,8 @@ export function importSnapshot(snapshot: Snapshot, selected: string[] | null): B
     if (error instanceof ApiError) throw error
     throw new ApiError("无法写入备份，原有数据已保留", 500)
   }
+  const restoredPaths = new Set(restoredAssets.map(asset => asset.relativePath))
+  await removeAssetFiles(oldAssets.filter(asset => !restoredPaths.has(asset.relativePath)))
   return {
     books: rows.novels.length,
     recoveryFile,

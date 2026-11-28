@@ -3,6 +3,8 @@ import * as repo from "@/lib/repo";
 import { isValidNovelWordGoal, MAX_NOVEL_WORD_GOAL } from "@/lib/novel-goal";
 import type { Novel } from "@/lib/types";
 import { NOVEL_STATUSES, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
+import { removeAssetFiles } from "@/lib/universe/assets";
+import { listAssets } from "@/lib/universe/repo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +49,8 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
   if (!repo.getNovel(params.id)) return notFound("作品不存在");
+  const assets = listAssets(params.id);
   repo.deleteNovel(params.id);
+  await removeAssetFiles(assets);
   return ok({ ok: true });
 });

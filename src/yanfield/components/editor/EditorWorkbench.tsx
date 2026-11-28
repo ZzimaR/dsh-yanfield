@@ -34,6 +34,8 @@ import { ChapterHistory } from "./ChapterHistory";
 import { WritingToolsPanel } from "./WritingToolsPanel";
 import { ReferenceWindowsHost } from "./ReferenceWindows";
 import { NarrativeWorkbenchHost } from "@/components/narrative/NarrativeWorkbenchHost";
+import { UniverseWorkbenchHost } from "@/components/universe/UniverseWorkbenchHost";
+import { listenUniverseWorkbench, openUniverseWorkbench } from "@/components/universe/open";
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -108,6 +110,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
   const [paletteOpen, setPaletteOpen] = React.useState(false);
+  React.useEffect(() => listenUniverseWorkbench(() => {
+    setDrawerLeftOpen(false);
+    setPaletteOpen(false);
+    setWritingToolsOpen(false);
+  }), []);
 
   /* ---------------- 应用设置（字号/行高/自动保存策略） ---------------- */
 
@@ -175,9 +182,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const searchParams = new URLSearchParams(searchString);
   const linkedChapterId = (searchParams.get("chapterId") ?? searchParams.get("chapter"))?.trim() || null;
   const linkedTab = searchParams.get("tab");
+  const linkedUniverse = searchParams.get("universe") === "1";
   const routeRef = React.useRef({ router, pathname, searchString });
   routeRef.current = { router, pathname, searchString };
   const appliedTabLink = React.useRef<string | null>(null);
+  const appliedUniverseLink = React.useRef(false);
   const seenChapterLink = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -191,14 +200,32 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations") {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
-      else setDrawerLeftOpen(true);
+      else if (!linkedUniverse) setDrawerLeftOpen(true);
     }
     const route = routeRef.current;
     const params = new URLSearchParams(route.searchString);
     params.delete("tab");
     route.searchString = params.toString();
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedTab, panelWidth, isDesktop, setTab, setLeftOpen]);
+  }, [linkedTab, linkedUniverse, panelWidth, isDesktop, setTab, setLeftOpen]);
+
+  React.useEffect(() => { appliedUniverseLink.current = false }, [novelId]);
+  React.useEffect(() => {
+    if (!linkedUniverse) {
+      appliedUniverseLink.current = false;
+      return;
+    }
+    if (appliedUniverseLink.current || !panelWidth) return;
+    appliedUniverseLink.current = true;
+    setDrawerLeftOpen(false);
+    setPaletteOpen(false);
+    openUniverseWorkbench({ novelId, view: "universes" });
+    const route = routeRef.current;
+    const params = new URLSearchParams(route.searchString);
+    params.delete("universe");
+    route.searchString = params.toString();
+    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
+  }, [linkedUniverse, panelWidth, novelId]);
 
   React.useEffect(() => {
     if ((tab as string) === "research") setTab("archives");
@@ -1015,6 +1042,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
         <ReferenceWindowsHost novelId={novelId} />
         <NarrativeWorkbenchHost novelId={novelId} currentChapterId={chapterId} onSelectChapter={selectChapter} />
+        <UniverseWorkbenchHost key={novelId} novelId={novelId} />
 
         <WritingToolsPanel
           open={writingToolsOpen}

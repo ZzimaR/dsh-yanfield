@@ -51,6 +51,150 @@ CREATE TABLE IF NOT EXISTS chapter_versions (
 CREATE INDEX IF NOT EXISTS idx_chapter_versions_chapter ON chapter_versions(chapter_id, created_at DESC);
 `;
 
+const UNIVERSE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS universes (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  rules TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS universe_members (
+  id TEXT PRIMARY KEY,
+  universe_id TEXT NOT NULL REFERENCES universes(id) ON DELETE CASCADE,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (universe_id, novel_id)
+);
+CREATE INDEX IF NOT EXISTS idx_universe_members_novel ON universe_members(novel_id);
+CREATE TABLE IF NOT EXISTS universe_entities (
+  id TEXT PRIMARY KEY,
+  universe_id TEXT NOT NULL REFERENCES universes(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('character','location','world','item','event')),
+  name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '{}',
+  source_novel_id TEXT REFERENCES novels(id) ON DELETE SET NULL,
+  source_entity_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_universe_entities_universe ON universe_entities(universe_id, kind, name);
+CREATE TABLE IF NOT EXISTS map_locations (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT REFERENCES novels(id) ON DELETE CASCADE,
+  universe_id TEXT REFERENCES universes(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES map_locations(id) ON DELETE SET NULL,
+  source_location_id TEXT REFERENCES locations(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  x REAL NOT NULL DEFAULT 0,
+  y REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((novel_id IS NOT NULL AND universe_id IS NULL) OR (novel_id IS NULL AND universe_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_map_locations_novel ON map_locations(novel_id);
+CREATE INDEX IF NOT EXISTS idx_map_locations_universe ON map_locations(universe_id);
+CREATE TABLE IF NOT EXISTS migration_events (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+  from_location_id TEXT REFERENCES map_locations(id) ON DELETE SET NULL,
+  to_location_id TEXT REFERENCES map_locations(id) ON DELETE SET NULL,
+  story_time TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_migration_events_novel ON migration_events(novel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_migration_events_character ON migration_events(character_id, created_at);
+CREATE TABLE IF NOT EXISTS story_items (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  source_world_id TEXT REFERENCES world_settings(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_story_items_novel ON story_items(novel_id, name);
+CREATE TABLE IF NOT EXISTS item_ledger_entries (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES story_items(id) ON DELETE CASCADE,
+  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+  actor_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  holder_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  action TEXT NOT NULL CHECK (action IN ('acquired','transferred','lost','used','changed')),
+  state TEXT NOT NULL DEFAULT '',
+  story_time TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_item_ledger_novel ON item_ledger_entries(novel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_item_ledger_item ON item_ledger_entries(item_id, created_at);
+CREATE TABLE IF NOT EXISTS moodboards (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moodboards_novel ON moodboards(novel_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS asset_files (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  relative_path TEXT NOT NULL UNIQUE,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  width INTEGER,
+  height INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_asset_files_novel ON asset_files(novel_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS moodboard_cards (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  moodboard_id TEXT NOT NULL REFERENCES moodboards(id) ON DELETE CASCADE,
+  asset_id TEXT REFERENCES asset_files(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '[]',
+  x REAL NOT NULL DEFAULT 0,
+  y REAL NOT NULL DEFAULT 0,
+  width INTEGER NOT NULL DEFAULT 220,
+  height INTEGER NOT NULL DEFAULT 180,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moodboard_cards_board ON moodboard_cards(moodboard_id);
+CREATE TRIGGER IF NOT EXISTS universe_entity_source_novel_delete AFTER DELETE ON novels BEGIN
+  UPDATE universe_entities SET source_novel_id = NULL, source_entity_id = NULL WHERE source_novel_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS universe_entity_source_character_delete AFTER DELETE ON characters BEGIN
+  UPDATE universe_entities SET source_novel_id = NULL, source_entity_id = NULL WHERE kind = 'character' AND source_entity_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS universe_entity_source_location_delete AFTER DELETE ON locations BEGIN
+  UPDATE universe_entities SET source_novel_id = NULL, source_entity_id = NULL WHERE kind = 'location' AND source_entity_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS universe_entity_source_world_delete AFTER DELETE ON world_settings BEGIN
+  UPDATE universe_entities SET source_novel_id = NULL, source_entity_id = NULL WHERE kind = 'world' AND source_entity_id = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS universe_entity_source_item_delete AFTER DELETE ON story_items BEGIN
+  UPDATE universe_entities SET source_novel_id = NULL, source_entity_id = NULL WHERE kind = 'item' AND source_entity_id = OLD.id;
+END;
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,
@@ -498,6 +642,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
     )`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_spark_notes_novel ON spark_notes(novel_id, status, updated_at DESC)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_spark_notes_chapter ON spark_notes(chapter_id, updated_at DESC)`);
+  },
+  // v11：系列宇宙、地图迁徙、道具账本、情绪板与私有图片资产。
+  (db) => {
+    db.exec(UNIVERSE_SCHEMA);
   },
 ];
 

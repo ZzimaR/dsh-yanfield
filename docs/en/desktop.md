@@ -110,6 +110,18 @@ The AI panel header has a Multi-model comparison Sheet. Choose 2–4 models to g
 
 Narrative data is derived read-only without new database tables. The board changes existing foreshadow statuses but does not persist within-column ordering or lane layouts. Scene characters and places use exact name/alias matching; ambiguous or unmatched content is reported conservatively. Intensity is a pacing aid, not a writing-quality score.
 
+## Universes, maps, and assets (M4.3)
+
+- **Universe library**: cross-book universes, member books, shared rules, and shared entities linked to existing characters, places, lore, or story items.
+- **World map**: book-private or universe-shared nodes with source places, parent hierarchy, coordinate dragging, pan/zoom, and keyboard movement.
+- **Character migrations**: location history by character, chapter, origin/destination, and story time, ordered by global chapter order and story time.
+- **Story item ledger**: dedicated item definitions and acquired, transferred, lost, used, or changed entries linked to existing item lore, chapters, and characters.
+- **Moodboards**: private image/text cards with tags, notes, and drag layouts. PNG/JPEG/WebP images are supported up to 5 MB each.
+- **Asset safety**: server-side signature, dimension, pixel, size, and SHA-256 validation. The database stores only safe relative paths, and moodboard assets stay out of AI context by default.
+- **Backup and portable mode**: v11 tables and image bytes travel in `.yanfield` backups. Book-copy imports remap universe, map, item, moodboard, and asset IDs. Desktop portable mode and DSH legacy adoption also copy assets.
+
+A map node can project an existing place card or stand alone. The item ledger uses dedicated entries that may link to existing `item` lore. Migration and ledger history is preserved rather than overwritten by a single current location. Missing or damaged assets are reported explicitly; backup export never silently omits images.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -128,10 +140,11 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
+- `npm run smoke:m43`: v11 migration, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v10 backup compatibility.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

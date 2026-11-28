@@ -21,11 +21,13 @@ import { setSecretCodec } from "../src/yanfield/lib/secrets"
 import { stageBackup } from "../src/yanfield/lib/backup-staged"
 import { MAX_BACKUP_FILE } from "../src/yanfield/lib/backup-format"
 import * as repo from "../src/yanfield/lib/repo"
-import { getDb } from "../src/yanfield/lib/db"
+import { getDb, getDbPath } from "../src/yanfield/lib/db"
+import { assetDirectory, copyAssetDirectory } from "../src/yanfield/lib/universe/asset-transfer"
 
 const resourcesDir = path.join(__dirname, "resources")
 const staticDir = path.join(__dirname, "..", "standalone")
 const ENC_PREFIX = "yf-enc:v1:"
+const ORIGINAL_DB_PATH = process.env.YANFIELD_DB_PATH
 
 const zh = app.getLocale().toLowerCase().startsWith("zh")
 const L = (zhText: string, enText: string) => (zh ? zhText : enText)
@@ -52,6 +54,8 @@ function portableEnabled(): boolean {
 
 function applyPortableMode(): void {
   if (portableEnabled()) process.env.YANFIELD_DB_PATH = portablePaths().db
+  else if (ORIGINAL_DB_PATH === undefined) delete process.env.YANFIELD_DB_PATH
+  else process.env.YANFIELD_DB_PATH = ORIGINAL_DB_PATH
 }
 
 /** VACUUM INTO gives a consistent snapshot even while the local server is live. */
@@ -59,18 +63,36 @@ async function migratePortable(enabled: boolean): Promise<void> {
   const paths = portablePaths()
   if (enabled) {
     fs.mkdirSync(paths.dir, { recursive: true })
+    const sourceDb = getDbPath()
+    if (path.resolve(sourceDb) === path.resolve(paths.db)) {
+      fs.writeFileSync(paths.marker, JSON.stringify({ version: 1, enabled: true, createdAt: new Date().toISOString() }))
+      return
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-")
     if (fs.existsSync(paths.db)) {
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-")
       fs.copyFileSync(paths.db, path.join(paths.dir, `yanfield-before-portable-${stamp}.db`))
       fs.rmSync(paths.db, { force: true })
       fs.rmSync(`${paths.db}-wal`, { force: true })
       fs.rmSync(`${paths.db}-shm`, { force: true })
     }
+    const targetAssets = assetDirectory(paths.db)
+    if (fs.existsSync(targetAssets)) {
+      fs.cpSync(targetAssets, path.join(paths.dir, `assets-before-portable-${stamp}`), { recursive: true, force: true })
+      fs.rmSync(targetAssets, { recursive: true, force: true })
+    }
     getDb().prepare("VACUUM INTO ?").run(paths.db)
+    copyAssetDirectory(sourceDb, paths.db)
     fs.writeFileSync(paths.marker, JSON.stringify({ version: 1, enabled: true, createdAt: new Date().toISOString() }))
   } else {
     fs.rmSync(paths.marker, { force: true })
+    if (ORIGINAL_DB_PATH === undefined) delete process.env.YANFIELD_DB_PATH
+    else process.env.YANFIELD_DB_PATH = ORIGINAL_DB_PATH
   }
+}
+
+function trustedIpcSender(event: { senderFrame?: { url: string } | null }): boolean {
+  if (!server || !event.senderFrame) return false;
+  try { return new URL(event.senderFrame.url).origin === new URL(server.url).origin } catch { return false }
 }
 
 function registerDesktopIpc(): void {
@@ -79,9 +101,11 @@ function registerDesktopIpc(): void {
     version: app.getVersion(),
     platform: process.platform,
   }))
-  ipcMain.handle("yanfield:set-portable", async (_event, value: unknown) => {
+  ipcMain.handle("yanfield:set-portable", async (event, value: unknown) => {
+    if (!trustedIpcSender(event)) return { ok: false, error: "untrusted sender" }
+    if (typeof value !== "boolean") return { ok: false, error: "boolean required" }
     try {
-      await migratePortable(Boolean(value))
+      await migratePortable(value)
       const smoke = process.argv.includes("--yanfield-smoke")
       if (!smoke) setTimeout(() => { app.relaunch(); app.exit(0) }, 350)
       return { ok: true, restarting: !smoke }
@@ -173,7 +197,9 @@ function createWindow(url: string): void {
     return { action: "deny" }
   })
   win.webContents.on("will-navigate", (event, target) => {
-    if (server && !target.startsWith(server.url)) {
+    let local = false
+    try { local = Boolean(server && new URL(target).origin === new URL(server.url).origin) } catch { local = false }
+    if (!local) {
       event.preventDefault()
       if (target.startsWith("http://") || target.startsWith("https://")) void shell.openExternal(target)
     }
@@ -330,14 +356,20 @@ async function runSmoke(): Promise<void> {
     results.secondInstanceBlocked = secondCode === 0 && blocked
 
     if (process.env.YANFIELD_PORTABLE_DIR) {
+      const novel = await fetch(`${server.url}/yanfield/api/novels`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "portable-asset-smoke" }) }).then((r) => r.json()) as { id: string }
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=", "base64")
+      const asset = await fetch(`${server.url}/yanfield/api/assets`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ novelId: novel.id, name: "pixel.png", mime: "image/png", dataBase64: png.toString("base64") }) }).then((r) => r.json()) as { relativePath: string }
       await migratePortable(true)
+      const copiedAsset = path.join(portablePaths().dir, asset.relativePath)
       results.portableMigration = portableEnabled() && fs.existsSync(portablePaths().db)
+      results.portableAssets = fs.existsSync(copiedAsset) && fs.readFileSync(copiedAsset).equals(png)
       await migratePortable(false)
     }
 
     ok = Boolean(results.version) && results.codecRoundtrip === true && results.encryptedAtRest === true
       && results.stagedRoundtrip === true && results.secondInstanceBlocked === true
       && (results.portableMigration === undefined || results.portableMigration === true)
+      && (results.portableAssets === undefined || results.portableAssets === true)
   } catch (error) {
     ok = false
     results.error = error instanceof Error ? error.message : String(error)

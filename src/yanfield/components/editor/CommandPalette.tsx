@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, FileText, ListTree, MapPin, MapPinned, Network, ScrollText, Search, User } from "lucide-react";
+import { Archive, BookOpen, FileText, Globe, ListTree, MapPin, MapPinned, Network, ScrollText, Search, User } from "lucide-react";
 import { Dialog, Input, Kbd, Spinner } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { cn } from "@/lib/ui/cn";
@@ -9,6 +9,7 @@ import type { Chapter, SearchResult } from "@/lib/types";
 import type { EditorLeftTab } from "./LeftPanel";
 import { stashPendingCodexCard } from "./CodexPanel";
 import { useT } from "@/lib/i18n";
+import { openUniverseWorkbench } from "@/components/universe/open";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -28,13 +29,21 @@ interface TabAction {
   icon: React.ReactNode;
 }
 
+interface UniverseAction {
+  kind: "universe";
+  key: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+}
+
 interface ResultItem {
   kind: "result";
   key: string;
   result: SearchResult;
 }
 
-type PaletteItem = TabAction | ResultItem;
+type PaletteItem = TabAction | UniverseAction | ResultItem;
 
 const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:toc", tab: "toc", label: "打开目录", hint: "章节结构、新建 / 重命名章节", icon: <ListTree className="size-4" /> },
@@ -43,6 +52,14 @@ const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:archives", tab: "archives", label: "打开档案", hint: "逐章故事档案与冲突", icon: <Archive className="size-4" /> },
   { kind: "tab", key: "tab:relations", tab: "relations", label: "打开叙事", hint: "伏笔、关系图与故事时间线", icon: <Network className="size-4" /> },
 ];
+
+const UNIVERSE_ACTION: UniverseAction = {
+  kind: "universe",
+  key: "universe:workbench",
+  label: "宇宙与资产",
+  hint: "共享宇宙、地图、道具与情绪板",
+  icon: <Globe className="size-4" />,
+};
 
 const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
   novel: "作品",
@@ -133,13 +150,15 @@ export function CommandPalette({
   }, [open, query, novelId]);
 
   const items: PaletteItem[] = React.useMemo(() => {
-    if (!query.trim()) return TAB_ACTIONS;
-    return results.map((result) => ({
+    if (!query.trim()) return [...TAB_ACTIONS, UNIVERSE_ACTION];
+    const actionText = `${tr(UNIVERSE_ACTION.label)} ${tr(UNIVERSE_ACTION.hint)}`.toLowerCase();
+    const actions = actionText.includes(query.trim().toLowerCase()) ? [UNIVERSE_ACTION] : [];
+    return [...actions, ...results.map((result) => ({
       kind: "result" as const,
       key: `${result.type}:${result.id}`,
       result,
-    }));
-  }, [query, results]);
+    }))];
+  }, [query, results, tr]);
 
   React.useEffect(() => {
     setActive(0);
@@ -150,6 +169,10 @@ export function CommandPalette({
       onOpenChange(false);
       if (item.kind === "tab") {
         onOpenTab(item.tab);
+        return;
+      }
+      if (item.kind === "universe") {
+        openUniverseWorkbench({ novelId, view: "universes" });
         return;
       }
       const { result } = item;
@@ -173,7 +196,7 @@ export function CommandPalette({
       }
       if (result.type === "archive") onOpenTab("archives");
     },
-    [onOpenChange, onOpenChapter, onOpenTab],
+    [novelId, onOpenChange, onOpenChapter, onOpenTab],
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -218,11 +241,11 @@ export function CommandPalette({
 
         <ul className="scroll-thin max-h-[46vh] space-y-0.5 overflow-y-auto">
           {items.map((item, index) => {
-            const isTab = item.kind === "tab";
-            const label = isTab ? tr(item.label) : item.result.title;
-            const hint = isTab
-              ? tr(item.hint)
-              : `${tr(RESULT_TYPE_LABEL[item.result.type])}${item.result.snippet ? ` · ${item.result.snippet}` : ""}`;
+            const isResult = item.kind === "result";
+            const label = isResult ? item.result.title : tr(item.label);
+            const hint = isResult
+              ? `${tr(RESULT_TYPE_LABEL[item.result.type])}${item.result.snippet ? ` · ${item.result.snippet}` : ""}`
+              : tr(item.hint);
             return (
               <li key={item.key}>
                 <button
@@ -235,7 +258,7 @@ export function CommandPalette({
                   )}
                 >
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-surface-2 text-ink-3">
-                    {isTab ? item.icon : resultIcon(item.result.type)}
+                    {isResult ? resultIcon(item.result.type) : item.icon}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] font-medium text-ink">{label}</span>

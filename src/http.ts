@@ -1,4 +1,5 @@
 import { routes } from "./generated/routes.js"
+import { MAX_BACKUP_FILE } from "./yanfield/lib/backup-format"
 
 interface RouteModule {
   [method: string]: unknown
@@ -73,14 +74,14 @@ function json(res: NodeResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
-async function readBody(req: NodeRequest): Promise<Buffer> {
+async function readBody(req: NodeRequest, maxBytes = 32 * 1024 * 1024): Promise<Buffer> {
   if (!req[Symbol.asyncIterator]) return Buffer.alloc(0)
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req as AsyncIterable<Uint8Array>) {
     const buffer = Buffer.from(chunk)
     size += buffer.length
-    if (size > 32 * 1024 * 1024) {
+    if (size > maxBytes) {
       throw Object.assign(new Error("请求体过大"), { status: 413 })
     }
     chunks.push(buffer)
@@ -179,7 +180,7 @@ export async function handleHttp(
   res.on("close", onClose)
   try {
     const hasBody = method !== "GET" && method !== "HEAD"
-    const body = hasBody ? await readBody(req) : undefined
+    const body = hasBody ? await readBody(req, pathname === "/api/backup/import" ? MAX_BACKUP_FILE + 1024 * 1024 : undefined) : undefined
     const request = new Request(url, {
       method,
       headers: headersOf(req),

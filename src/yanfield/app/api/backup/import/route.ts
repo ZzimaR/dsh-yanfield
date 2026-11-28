@@ -34,7 +34,7 @@ export const POST = handle(async request => {
   }
   const ids = mode === "copy" ? selectBackupBooks(form.getAll("novelId")) : null
   try {
-    return ok(importSnapshot(snapshot, ids))
+    return ok(await importSnapshot(snapshot, ids))
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw new ApiError("无法写入备份，原有数据已保留", 500)

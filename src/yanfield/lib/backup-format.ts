@@ -1,5 +1,5 @@
 export const BACKUP_EXTENSION = ".yanfield"
-export const MAX_BACKUP_FILE = 31 * 1024 * 1024
+export const MAX_BACKUP_FILE = 128 * 1024 * 1024
 
 export interface BackupBook {
   id: string

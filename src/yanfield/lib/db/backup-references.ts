@@ -10,6 +10,8 @@ export function remapId(value: string, ids: IdMap): string {
 const referenceFields = new Set([
   "id", "novelId", "volumeId", "chapterId", "parentId", "targetId", "plantedChapterId", "payoffChapterId",
   "sessionId", "messageId", "runId", "previousRunId", "retryRunId", "sourceId", "appliedId", "changeId", "anchorId",
+  "universeId", "sourceNovelId", "sourceEntityId", "itemId", "actorCharacterId", "holderCharacterId",
+  "fromLocationId", "toLocationId", "moodboardId", "assetId", "locationId", "mapLocationId", "characterId",
 ])
 const referenceObjects = new Set([
   "requestContext", "snapshot", "fields", "mentions", "before", "after", "saved", "relations", "changes",
@@ -55,4 +57,8 @@ export function restoreActions(actions: AiAction[], ids: IdMap): AiAction[] {
 
 export function restoreRelations(relations: unknown[], ids: IdMap): unknown[] {
   return remapLinks(relations, ids) as unknown[]
+}
+
+export function restoreUniverseDetails(details: unknown, ids: IdMap): unknown {
+  return remapLinks(details, ids)
 }

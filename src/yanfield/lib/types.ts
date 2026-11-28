@@ -919,6 +919,132 @@ export interface ScenePack {
   unresolved: string[];
 }
 
+export interface Universe {
+  id: string;
+  name: string;
+  description: string;
+  rules: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UniverseMember {
+  id: string;
+  universeId: string;
+  novelId: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type UniverseEntityKind = "character" | "location" | "world" | "item" | "event";
+
+export interface UniverseEntity {
+  id: string;
+  universeId: string;
+  kind: UniverseEntityKind;
+  name: string;
+  summary: string;
+  details: Record<string, unknown>;
+  sourceNovelId: string | null;
+  sourceEntityId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MapLocation {
+  id: string;
+  novelId: string | null;
+  universeId: string | null;
+  parentId: string | null;
+  sourceLocationId: string | null;
+  name: string;
+  summary: string;
+  x: number;
+  y: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MigrationEvent {
+  id: string;
+  novelId: string;
+  characterId: string;
+  chapterId: string | null;
+  fromLocationId: string | null;
+  toLocationId: string | null;
+  storyTime: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoryItem {
+  id: string;
+  novelId: string;
+  sourceWorldId: string | null;
+  name: string;
+  description: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ItemLedgerAction = "acquired" | "transferred" | "lost" | "used" | "changed";
+
+export interface ItemLedgerEntry {
+  id: string;
+  novelId: string;
+  itemId: string;
+  chapterId: string | null;
+  actorCharacterId: string | null;
+  holderCharacterId: string | null;
+  action: ItemLedgerAction;
+  state: string;
+  storyTime: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Moodboard {
+  id: string;
+  novelId: string;
+  title: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MoodboardCard {
+  id: string;
+  novelId: string;
+  moodboardId: string;
+  assetId: string | null;
+  title: string;
+  note: string;
+  tags: string[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssetFile {
+  id: string;
+  novelId: string;
+  name: string;
+  relativePath: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+}
+
 export interface SearchResult {
   type: "novel" | "chapter" | "character" | "world" | "location" | "archive" | "foreshadow";
   id: ID;

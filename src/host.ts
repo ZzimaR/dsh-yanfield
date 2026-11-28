@@ -6,6 +6,7 @@ import path from "node:path"
 import { setHarnessBridge, type HarnessAccountBalance, type HarnessBridge, type HarnessModel, type HarnessRouteOption, type HarnessStreamInput } from "./yanfield/lib/ai/harness-bridge"
 import { handleHttp } from "./http"
 import { setPluginDbPath } from "./yanfield/lib/db"
+import { copyAssetDirectory } from "./yanfield/lib/universe/asset-transfer"
 
 export const name = "dsh-yanfield"
 const PREFIX = "/yanfield"
@@ -42,6 +43,7 @@ function adoptLegacyDatabase(target: string): void {
   if (fs.existsSync(`${legacy}-wal`)) return
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.copyFileSync(legacy, target)
+  copyAssetDirectory(legacy, target)
 }
 
 function prepareDatabase(config: PluginConfig): void {

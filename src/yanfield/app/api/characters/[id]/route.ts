@@ -2,6 +2,7 @@ import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { Character } from "@/lib/types";
 import { CHARACTER_ROLES, isObject, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
+import { countMigrationCharacterReferences } from "@/lib/universe/repo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +60,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
   if (!repo.getCharacter(params.id)) return notFound("角色不存在");
+  if (countMigrationCharacterReferences(params.id)) return bad("角色仍被迁徙事件引用，请先修改或删除相关事件");
   repo.deleteCharacter(params.id);
   return ok({ ok: true });
 });

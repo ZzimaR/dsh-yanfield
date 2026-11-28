@@ -98,7 +98,7 @@ export function runBackupNow(): Promise<BackupSchedule> {
     const schedule = getBackupSchedule()
     const dir = backupDirectory()
     fs.mkdirSync(dir, { recursive: true })
-    const snapshot = createSnapshot(null, false, undefined)
+    const snapshot = await createSnapshot(null, false, undefined)
     const file = encodeBackup(snapshot, "")
     const stamp = snapshot.createdAt.replace(/[:.]/g, "-")
     const filename = `yanfield-schedule-${stamp}-${randomUUID().slice(0, 8)}${BACKUP_EXTENSION}`

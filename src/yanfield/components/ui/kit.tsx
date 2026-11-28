@@ -138,7 +138,8 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 export function Input({ label, hint, error, prefix, className, id, ...rest }: InputProps) {
-  const inputId = id ?? rest.name ?? undefined;
+  const generatedId = React.useId();
+  const inputId = id ?? rest.name ?? generatedId;
   return (
     <div className="w-full">
       <FieldLabel id={inputId} label={label} hint={hint} error={error} />
@@ -161,7 +162,8 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 
 export function Textarea({ label, hint, error, className, id, ...rest }: TextareaProps) {
-  const inputId = id ?? rest.name ?? undefined;
+  const generatedId = React.useId();
+  const inputId = id ?? rest.name ?? generatedId;
   return (
     <div className="w-full">
       <FieldLabel id={inputId} label={label} hint={hint} error={error} />
@@ -204,7 +206,8 @@ export function Select({
   "aria-label": ariaLabel,
 }: SelectProps) {
   const tr = useT();
-  const selectId = id ?? name;
+  const generatedId = React.useId();
+  const selectId = id ?? name ?? generatedId;
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const anchorRef = React.useRef<HTMLButtonElement>(null);

@@ -52,7 +52,8 @@ try {
   assert.equal(result.stagedRoundtrip, true, "staged backup roundtrip failed")
   assert.equal(result.secondInstanceBlocked, true, "second instance was not blocked")
   assert.equal(result.portableMigration, true, "portable migration failed")
-  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock, portable migration)`)
+  assert.equal(result.portableAssets, true, "portable asset migration failed")
+  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock, portable database/assets)`)
 } catch (error) {
   failed = true
   console.error("[yanfield] desktop smoke FAILED:", error.message)

@@ -5,7 +5,7 @@ import { MAX_BACKUP_FILE } from "@/lib/backup-format"
 
 const plainHeader = Buffer.from("YANFIELD-1\n")
 const encryptedHeader = Buffer.from("YANFIELD-1-ENCRYPTED\n")
-const maxJsonBytes = 256 * 1024 * 1024
+const maxJsonBytes = 160 * 1024 * 1024
 const saltBytes = 16
 const nonceBytes = 12
 const tagBytes = 16

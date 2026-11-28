@@ -15,7 +15,7 @@ export const POST = handle(async request => {
     throw new ApiError("加密备份密码需为 8 至 256 个字符")
   }
   try {
-    const snapshot = createSnapshot(novelIds, Boolean(password), input.preferences)
+    const snapshot = await createSnapshot(novelIds, Boolean(password), input.preferences)
     const file = encodeBackup(snapshot, password)
     const filename = `yanfield-${snapshot.scope}-${snapshot.createdAt.replace(/[:.]/g, "-")}${BACKUP_EXTENSION}`
     return new Response(new Uint8Array(file), {

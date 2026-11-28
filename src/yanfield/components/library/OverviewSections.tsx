@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookOpen,
   CircleCheck,
+  Globe,
   Layers,
   ListTree,
   PenLine,
@@ -302,6 +303,7 @@ const QUICK_LINKS: { href: (id: string) => string; icon: LucideIcon; title: stri
   { href: (id) => `/editor/${id}?tab=outline`, icon: ListTree, title: "章纲", description: "全书 → 分卷 → 章节" },
   { href: (id) => `/editor/${id}?tab=codex`, icon: BookOpen, title: "设定", description: "角色、世界、伏笔" },
   { href: (id) => `/editor/${id}?tab=archives`, icon: Archive, title: "档案", description: "五块档案与冲突" },
+  { href: (id) => `/editor/${id}?tab=relations&universe=1`, icon: Globe, title: "宇宙与资产", description: "共享宇宙、地图、道具与情绪板" },
   { href: (id) => `/editor/${id}`, icon: ScrollText, title: "写作", description: "三栏编辑器" },
 ];
 
