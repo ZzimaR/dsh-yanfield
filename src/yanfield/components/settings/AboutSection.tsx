@@ -7,6 +7,7 @@ import { Badge, Card } from "@/components/ui/kit";
 import { GITHUB_URL, DOCS_URL, ISSUES_URL, VERSION } from "@/components/landing/constants";
 import { BUILD_STAMP } from "@/lib/build-info";
 import { useT } from "@/lib/i18n";
+import { isStandaloneApp } from "@/lib/app-mode";
 
 const STACK = ["DeepSeek Harness", "React", "TypeScript", "Tailwind CSS v4", "TipTap", "SQLite", "lucide-react"];
 
@@ -32,7 +33,9 @@ export function AboutSection() {
     <div className="space-y-4">
       <div>
         <h2 className="font-serif text-lg text-ink">{tr("关于")}</h2>
-        <p className="mt-1 text-[12px] leading-6 text-ink-3">{tr("砚田是 DeepSeek Harness 里的写作台。书稿留在本机，模型用当前 profile 里已经配好的服务。")}</p>
+        <p className="mt-1 text-[12px] leading-6 text-ink-3">{isStandaloneApp()
+          ? tr("砚田是本地运行的长篇写作台。书稿留在本机，模型用你配置的 DeepSeek 或本地推理服务。")
+          : tr("砚田是 DeepSeek Harness 里的写作台。书稿留在本机，模型用当前 profile 里已经配好的服务。")}</p>
       </div>
 
       <Card className="p-4">

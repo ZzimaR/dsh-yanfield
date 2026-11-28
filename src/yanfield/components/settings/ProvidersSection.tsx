@@ -22,6 +22,7 @@ import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { ProviderDialog } from "./ProviderDialog";
 import { providerKindLabel } from "./settings-utils";
+import { isStandaloneApp } from "@/lib/app-mode";
 
 export interface ProvidersSectionProps {
   settings: AppSettings | undefined;
@@ -178,18 +179,22 @@ export function ProvidersSection({ settings, update }: ProvidersSectionProps) {
         <div className="min-w-0">
           <h2 className="font-serif text-lg text-ink">{tr("模型服务")}</h2>
           <p className="mt-1 max-w-[62ch] text-[12px] leading-6 text-ink-3">
-            {tr("自动读取 DSH 中配置的模型。你也可以添加 DeepSeek 官方 API Key。")}
+            {isStandaloneApp()
+              ? tr("添加 DeepSeek 官方 API Key，或把服务地址指向本地推理服务（OpenAI 兼容接口）。")
+              : tr("自动读取 DSH 中配置的模型。你也可以添加 DeepSeek 官方 API Key。")}
           </p>
         </div>
         <Button variant="primary" size="sm" className="shrink-0" icon={<Plus className="size-3.5" />} onClick={() => openCreate()}>
-          {tr("添加 DeepSeek")}
+          {isStandaloneApp() ? tr("添加模型服务") : tr("添加 DeepSeek")}
         </Button>
       </div>
 
-      {items.some(provider => provider.kind === "harness") && (
+      {(isStandaloneApp() || items.some(provider => provider.kind === "harness")) && (
         <div className="flex items-start justify-between gap-3">
           <p className="max-w-[72ch] text-[11px] leading-relaxed text-ink-3">
-            {tr("使用 LM Studio、vLLM、llama.cpp 或其他 OpenAI 兼容接口？在 DSH 的「设置 → 模型」添加自定义模型 API，协议选择「OpenAI Chat Completions」，再回到砚田刷新模型列表。")}
+            {isStandaloneApp()
+              ? tr("使用 LM Studio、vLLM、llama.cpp 或其他 OpenAI 兼容接口？添加模型服务时把地址填成本地服务（如 http://127.0.0.1:1234/v1），再填写模型 ID 与上下文窗口。")
+              : tr("使用 LM Studio、vLLM、llama.cpp 或其他 OpenAI 兼容接口？在 DSH 的「设置 → 模型」添加自定义模型 API，协议选择「OpenAI Chat Completions」，再回到砚田刷新模型列表。")}
           </p>
           <Button size="sm" variant="secondary" className="shrink-0" icon={<RefreshCw className="size-3.5" />}
             loading={providersApi.loading} onClick={() => void providersApi.refresh().then(() => notifyDataChanged("providers"))}>
@@ -262,7 +267,7 @@ export function ProvidersSection({ settings, update }: ProvidersSectionProps) {
           description={tr("先用内置的离线演示模式跑通流程，之后随时填入 DeepSeek 官方 API Key。")}
           action={
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => openCreate()}>
-              {tr("添加 DeepSeek")}
+              {isStandaloneApp() ? tr("添加模型服务") : tr("添加 DeepSeek")}
             </Button>
           }
         />

@@ -45,6 +45,8 @@ export interface SettingsSectionMeta {
   key: SettingsSectionKey;
   label: string;
   description: string;
+  /** 独立版（无 DSH 宿主）时优先使用的描述。 */
+  standaloneDescription?: string;
   icon: React.ReactNode;
 }
 
@@ -53,6 +55,7 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     key: "providers",
     label: "模型服务",
     description: "DSH 模型路由与 DeepSeek API",
+    standaloneDescription: "DeepSeek API 与本地模型",
     icon: <Cpu className="size-3.5" aria-hidden />,
   },
   {

@@ -16,6 +16,7 @@ import {
   type SettingsSectionKey,
 } from "@/components/settings/sections";
 import { useSettingsEditor } from "@/components/settings/useSettingsEditor";
+import { isStandaloneApp } from "@/lib/app-mode";
 
 export default function SettingsPage() {
   const tr = useT();
@@ -40,6 +41,9 @@ export default function SettingsPage() {
   }, [editor.dirty]);
 
   const activeMeta = SETTINGS_SECTIONS.find((item) => item.key === active) ?? SETTINGS_SECTIONS[0];
+  const activeDescription = isStandaloneApp() && activeMeta.standaloneDescription
+    ? activeMeta.standaloneDescription
+    : activeMeta.description;
 
   return (
     <AppShell active="settings">
@@ -48,7 +52,7 @@ export default function SettingsPage() {
           <div>
             <h1 className="font-serif text-[24px] leading-tight text-ink sm:text-[28px]">{tr("设置")}</h1>
             <p className="mt-1 text-[12px] leading-6 text-ink-3">
-              {tr("模型、提示词与写作偏好都只保存在本机。{description}。", { description: tr(activeMeta.description) })}
+              {tr("模型、提示词与写作偏好都只保存在本机。{description}。", { description: tr(activeDescription) })}
             </p>
           </div>
           <div className="pb-0.5">

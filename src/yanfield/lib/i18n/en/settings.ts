@@ -522,4 +522,10 @@ export const settings: Record<string, TranslateValue> = {
   "特大": "Extra large",
   "语言已切换": "Language switched",
   "独立版界面语言即时生效；书稿内容不会被翻译。": "The standalone app switches language instantly; manuscripts are never translated.",
+  "DeepSeek API 与本地模型": "DeepSeek API and local models",
+  "添加 DeepSeek 官方 API Key，或把服务地址指向本地推理服务（OpenAI 兼容接口）。": "Add an official DeepSeek API key, or point the service URL at a local inference server (OpenAI-compatible).",
+  "使用 LM Studio、vLLM、llama.cpp 或其他 OpenAI 兼容接口？添加模型服务时把地址填成本地服务（如 http://127.0.0.1:1234/v1），再填写模型 ID 与上下文窗口。": "Using LM Studio, vLLM, llama.cpp, or another OpenAI-compatible server? Add a model service with its local URL (for example http://127.0.0.1:1234/v1), then fill in the model IDs and context window.",
+  "填写 DeepSeek 官方 API Key，或把接口地址指向本地推理服务。": "Enter an official DeepSeek API key, or point the service URL at a local inference server.",
+  "接口为 OpenAI 兼容协议：默认 DeepSeek 官方地址，也可指向本地推理服务。": "The service speaks the OpenAI-compatible protocol: the default is the official DeepSeek URL, but you can point it at a local inference server.",
+  "砚田是本地运行的长篇写作台。书稿留在本机，模型用你配置的 DeepSeek 或本地推理服务。": "Yanfield is a locally running writing desk for long-form fiction. Manuscripts stay on this machine; models come from the DeepSeek or local inference services you configure.",
 }

@@ -9,6 +9,7 @@ import type { ProviderPreset } from "@/lib/defaults";
 import type { ModelOption, ProviderConfig, ProviderKind } from "@/lib/types";
 import { ProviderModelsField } from "./ProviderModelsField";
 import { PROVIDER_KINDS } from "./settings-utils";
+import { isStandaloneApp } from "@/lib/app-mode";
 
 export interface ProviderDialogProps {
   open: boolean;
@@ -133,7 +134,9 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
       title={provider ? tr("编辑模型服务") : tr("添加模型服务")}
       description={form.kind === "harness"
         ? tr("这一项走 DeepSeek Harness 里已经配置好的模型，不需要再填 API Key。")
-        : tr("填写 DeepSeek 官方 API Key，即可对话、写作，并查询账户余额。")}
+        : isStandaloneApp()
+          ? tr("填写 DeepSeek 官方 API Key，或把接口地址指向本地推理服务。")
+          : tr("填写 DeepSeek 官方 API Key，即可对话、写作，并查询账户余额。")}
       width={620}
       footer={
         <>
@@ -177,9 +180,15 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
           </p>
         ) : (
           <p className="rounded-md border border-line bg-surface-2/70 px-3 py-2.5 text-[11.5px] leading-5 text-ink-3">
-            {tr("接入类型固定为")}{" "}
-            <span className="font-medium text-ink-2">{tr("DeepSeek 官方接口")}</span>
-            {tr("；其他服务商适配已移除。")}
+            {isStandaloneApp() ? (
+              tr("接口为 OpenAI 兼容协议：默认 DeepSeek 官方地址，也可指向本地推理服务。")
+            ) : (
+              <>
+                {tr("接入类型固定为")}{" "}
+                <span className="font-medium text-ink-2">{tr("DeepSeek 官方接口")}</span>
+                {tr("；其他服务商适配已移除。")}
+              </>
+            )}
           </p>
         )}
         <div className="grid gap-3.5 sm:grid-cols-2">
