@@ -484,6 +484,21 @@ const MIGRATIONS: ((db: DB) => void)[] = [
     )`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_rag_vectors_novel ON rag_vectors(novel_id, provider_id, model)`);
   },
+  // v10：闪念收件箱与口述灵感。
+  (db) => {
+    db.exec(`CREATE TABLE IF NOT EXISTS spark_notes (
+      id TEXT PRIMARY KEY,
+      novel_id TEXT REFERENCES novels(id) ON DELETE CASCADE,
+      chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+      content TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'manual',
+      status TEXT NOT NULL DEFAULT 'inbox',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_spark_notes_novel ON spark_notes(novel_id, status, updated_at DESC)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_spark_notes_chapter ON spark_notes(chapter_id, updated_at DESC)`);
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

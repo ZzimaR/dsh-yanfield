@@ -118,7 +118,7 @@ export const LeftPanel = React.memo(function LeftPanel({
         ) : null}
         {visited.has("archives") ? (
           <div className={tab === "archives" ? "h-full min-h-0" : "hidden"}>
-            <ArchiveInlinePanel novelId={novelId} />
+            <ArchiveInlinePanel novelId={novelId} currentChapterId={currentChapterId} />
           </div>
         ) : null}
         {visited.has("relations") ? (

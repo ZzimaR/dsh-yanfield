@@ -1,0 +1,58 @@
+"use client";
+
+import * as React from "react";
+import { BookmarkPlus, Sparkles, Trash } from "lucide-react";
+import { Button, Card, IconButton, Input, Textarea, useToast } from "@/components/ui/kit";
+import { useT } from "@/lib/i18n";
+import type { AppSettings } from "@/lib/types";
+
+export function StyleAssetsSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  const tr = useT();
+  const { toast } = useToast();
+  const [snippet, setSnippet] = React.useState("");
+  const [tag, setTag] = React.useState("");
+  const [forbidden, setForbidden] = React.useState(settings.styleDna.forbiddenWords.join("、"));
+  React.useEffect(() => setForbidden(settings.styleDna.forbiddenWords.join("、")), [settings.styleDna.forbiddenWords])
+
+  const addSnippet = () => {
+    const text = snippet.trim();
+    if (!text) return;
+    update({ goldenSnippets: [{ id: `gs-${Date.now()}`, tag: tag.trim() || "金句", text, createdAt: new Date().toISOString() }, ...settings.goldenSnippets].slice(0, 200) });
+    setSnippet("");
+    setTag("");
+    toast({ title: tr("已存入金句库"), tone: "success" });
+  }
+
+  return (
+    <Card className="p-4">
+      <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink"><Sparkles className="size-3.5 text-ink-3" aria-hidden />{tr("文风资产")}</h3>
+      <p className="mt-1.5 text-[12px] leading-6 text-ink-2">{tr("全局文风 DNA 与私有金句会注入智能体和写作子调用；金句只参考语气与节奏，不会要求模型照抄。")}</p>
+      <div className="mt-3 space-y-3">
+        <Textarea label={tr("文风 DNA")} rows={3} maxLength={4000} value={settings.styleDna.summary} onChange={(event) => update({ styleDna: { ...settings.styleDna, summary: event.target.value } })} placeholder={tr("例如：短句为主，善用感官物象代写情绪，对话留白，克制心理剖析。")} />
+        <Input label={tr("全局禁用词")} value={forbidden} onChange={(event) => setForbidden(event.target.value)} onBlur={() => update({ styleDna: { ...settings.styleDna, forbiddenWords: [...new Set(forbidden.split(/[、,，]/).map((word) => word.trim()).filter(Boolean))].slice(0, 200) } })} placeholder={tr("用顿号分隔，例如：不禁、不由得、深吸一口气")} />
+        <div className="rounded-md border border-line bg-surface-2/40 p-3">
+          <div className="flex items-center justify-between gap-2"><h4 className="flex items-center gap-1.5 text-[12px] font-medium text-ink"><BookmarkPlus className="size-3.5 text-ink-3" aria-hidden />{tr("私有金句库")}</h4><BadgeCount count={settings.goldenSnippets.length} /></div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[140px_1fr_auto]">
+            <Input value={tag} onChange={(event) => setTag(event.target.value)} placeholder={tr("标签")} />
+            <Input value={snippet} onChange={(event) => setSnippet(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSnippet() } }} placeholder={tr("粘贴或写下一句想保留的高光文本")} />
+            <Button variant="secondary" size="md" disabled={!snippet.trim()} onClick={addSnippet}>{tr("添加")}</Button>
+          </div>
+          <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto scroll-thin">
+            {settings.goldenSnippets.map((item) => (
+              <div key={item.id} className="flex items-start gap-2 rounded-md bg-surface p-2">
+                <div className="min-w-0 flex-1"><span className="text-[10px] text-accent">{tr(item.tag)}</span><p className="mt-0.5 text-[11px] leading-5 text-ink-2">{item.text}</p></div>
+                <IconButton label={tr("删除金句")} size="sm" onClick={() => update({ goldenSnippets: settings.goldenSnippets.filter((snippetItem) => snippetItem.id !== item.id) })}><Trash className="size-3.5" /></IconButton>
+              </div>
+            ))}
+            {!settings.goldenSnippets.length ? <p className="py-3 text-center text-[10.5px] text-ink-3">{tr("还没有金句。可在编辑器选中文字后快速收藏。")}</p> : null}
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function BadgeCount({ count }: { count: number }) {
+  const tr = useT();
+  return <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent">{tr("{count} 条", { count })}</span>;
+}

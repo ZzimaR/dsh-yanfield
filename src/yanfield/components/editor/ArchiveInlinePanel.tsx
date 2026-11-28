@@ -22,6 +22,7 @@ import {
 import { cn, formatWords, stripHtml } from "@/lib/ui/cn";
 import { InlineError, reindexChaptersByVolume, stripChapterNumber } from "@/components/outline/form-kit";
 import { useT } from "@/lib/i18n";
+import { openReferenceWindow } from "./ReferenceWindows";
 import { ArchiveDetail } from "@/components/archives/ArchiveDetail";
 import { extractChapterArchive } from "@/components/archives/extract";
 import { FloatWindow } from "./FloatWindow";
@@ -72,9 +73,10 @@ interface BuildProgress {
 
 export interface ArchiveInlinePanelProps {
   novelId: string;
+  currentChapterId?: string | null;
 }
 
-export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
+export function ArchiveInlinePanel({ novelId, currentChapterId }: ArchiveInlinePanelProps) {
   const tr = useT();
   const { toast } = useToast();
   const query = React.useMemo(() => `?novelId=${encodeURIComponent(novelId)}`, [novelId]);
@@ -474,6 +476,15 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
               </>
             )}
           </p>
+          <button
+            type="button"
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-accent disabled:opacity-40"
+            disabled={!currentChapterId}
+            onClick={() => { if (currentChapterId) openReferenceWindow({ id: `archive:${currentChapterId}`, kind: "archive", novelId, targetId: currentChapterId, title: tr("档案参考") }) }}
+          >
+            <Archive className="size-3" aria-hidden />
+            {tr("撕离")}
+          </button>
           {building ? (
             <button
               type="button"

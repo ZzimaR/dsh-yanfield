@@ -1,7 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Bold, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
+import { Bold, BookmarkPlus, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
+import { apiGet, apiPatch } from "@/lib/client/api";
+import { useToast } from "@/components/ui/kit";
+import type { AppSettings } from "@/lib/types";
 import type { Editor } from "@tiptap/react";
 import { cn } from "@/lib/ui/cn";
 import type { SelectionInfo } from "@/lib/editor/types";
@@ -29,6 +32,7 @@ const ACTION_CLASS =
  */
 export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolbarProps) {
   const tr = useT();
+  const { toast } = useToast();
   const [position, setPosition] = React.useState<ToolbarPosition | null>(null);
 
   React.useEffect(() => {
@@ -46,7 +50,7 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
       setPosition(null);
       return;
     }
-    const half = 120;
+    const half = 150;
     const left = Math.min(Math.max(rect.left + rect.width / 2, half), window.innerWidth - half);
     const below = rect.top < 72;
     setPosition({ left, top: below ? rect.bottom + 8 : rect.top - 8, below });
@@ -87,6 +91,7 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
         type="button"
         className={cn(ACTION_CLASS, editor.isActive("bold") && "bg-accent-soft text-accent")}
         title={tr("加粗 (Ctrl/Cmd+B)")}
+        aria-label={tr("加粗 (Ctrl/Cmd+B)")}
         onMouseDown={run(() => editor.chain().focus().toggleBold().run())}
       >
         <Bold className="size-3.5" aria-hidden />
@@ -95,6 +100,7 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
         type="button"
         className={cn(ACTION_CLASS, editor.isActive("italic") && "bg-accent-soft text-accent")}
         title={tr("斜体 (Ctrl/Cmd+I)")}
+        aria-label={tr("斜体 (Ctrl/Cmd+I)")}
         onMouseDown={run(() => editor.chain().focus().toggleItalic().run())}
       >
         <Italic className="size-3.5" aria-hidden />
@@ -103,6 +109,7 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
         type="button"
         className={cn(ACTION_CLASS, editor.isActive("highlight") && "bg-accent-soft text-accent")}
         title={tr("高亮")}
+        aria-label={tr("高亮")}
         onMouseDown={run(() => editor.chain().focus().toggleHighlight().run())}
       >
         <Highlighter className="size-3.5" aria-hidden />
@@ -112,6 +119,7 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
         type="button"
         className={ACTION_CLASS}
         title={tr("复制选中文本")}
+        aria-label={tr("复制选中文本")}
         onMouseDown={run(() => {
           if (!selection.text) return;
           void navigator.clipboard?.writeText(selection.text).catch(() => undefined);
@@ -122,7 +130,24 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
       <button
         type="button"
         className={cn(ACTION_CLASS, "text-accent")}
+        title={tr("收藏为金句")}
+        aria-label={tr("收藏为金句")}
+        onMouseDown={run(() => {
+          const text = selection.text.trim();
+          if (!text) return;
+          void apiGet<AppSettings>("/api/settings").then((settings) => {
+            const snippet = { id: `gs-sel-${Date.now()}`, tag: "选区", text, createdAt: new Date().toISOString() };
+            return apiPatch("/api/settings", { goldenSnippets: [snippet, ...(settings.goldenSnippets ?? [])].slice(0, 200) });
+          }).then(() => toast({ title: tr("已存入金句库"), tone: "success" })).catch(() => toast({ title: tr("保存失败"), tone: "error" }));
+        })}
+      >
+        <BookmarkPlus className="size-3.5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        className={cn(ACTION_CLASS, "text-accent")}
         title={tr("把选中文本交给 AI")}
+        aria-label={tr("把选中文本交给 AI")}
         onMouseDown={run(onAskAi)}
       >
         <Sparkles className="size-3.5" aria-hidden />

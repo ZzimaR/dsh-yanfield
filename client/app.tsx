@@ -8,6 +8,7 @@ import { applySurfaceDataset, applyUiFont, getStoredUiFont, syncSurfaceTheme } f
 import type { AppSettings } from "@/lib/types"
 import { resetFloatWindowSize } from "@/components/editor/FloatWindow"
 import { SetupWizard } from "@/components/setup/SetupWizard"
+import { SparkInboxHost } from "@/components/spark/SparkInboxHost"
 import { isStandaloneApp } from "@/lib/app-mode"
 import { EditorWorkbench } from "@/components/editor/EditorWorkbench"
 import LibraryPage from "@/app/library/page"
@@ -87,6 +88,7 @@ export function YanfieldApp() {
   return (
     <ToastProvider>
       <SetupGate />
+      <SparkInboxHost />
       <EditorSaveGuardProvider key={restoreVersion}>
         <InterfaceMotion />
         <div className="yf-content">

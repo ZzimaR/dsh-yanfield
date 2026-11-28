@@ -65,6 +65,7 @@ import {
   htmlToText,
   renderTemplate,
   resolvePreset,
+  styleAssetsPrompt,
   tailText,
   textToHtml,
 } from "@/lib/ai/prompts";
@@ -638,7 +639,7 @@ export async function* runTaskStream(params: TaskRunParams): AsyncGenerator<AiSt
     const renderedUser = needsContext ? `【作品上下文】\n${context.text}\n\n${userContent}` : userContent;
     const finalUser = appendTaskConstraint(renderedUser, author.instruction);
     const messages: AiMessage[] = [
-      { role: "system", content: preset.systemPrompt },
+      { role: "system", content: `${preset.systemPrompt}\n${styleAssetsPrompt(getSettings())}` },
       { role: "user", content: finalUser },
     ];
     const promptTokens = contextTokens(messages);

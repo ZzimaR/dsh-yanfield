@@ -81,6 +81,8 @@ export function mergeSettings(current: AppSettings, patch: Partial<AppSettings>)
     customAgent: patch.customAgent ? { ...current.customAgent, ...patch.customAgent } : current.customAgent,
     aiPricing: patch.aiPricing ? { ...current.aiPricing, ...patch.aiPricing } : current.aiPricing,
     rag: patch.rag ? { ...current.rag, ...patch.rag } : current.rag,
+    styleDna: patch.styleDna ? { ...current.styleDna, ...patch.styleDna } : current.styleDna,
+    goldenSnippets: patch.goldenSnippets ?? current.goldenSnippets,
   };
 }
 
@@ -108,5 +110,9 @@ export function mergePatches(
   if (pending.rag || patch.rag) {
     next.rag = { ...(pending.rag ?? {}), ...(patch.rag ?? {}) } as AppSettings["rag"];
   }
+  if (pending.styleDna || patch.styleDna) {
+    next.styleDna = { ...(pending.styleDna ?? {}), ...(patch.styleDna ?? {}) } as AppSettings["styleDna"];
+  }
+  if (patch.goldenSnippets) next.goldenSnippets = patch.goldenSnippets;
   return next;
 }

@@ -675,6 +675,29 @@ export interface RagConfig {
   topK: number;
 }
 
+export interface GoldenSnippet {
+  id: string;
+  tag: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface StyleDnaConfig {
+  summary: string;
+  forbiddenWords: string[];
+}
+
+export interface SparkNote {
+  id: string;
+  novelId: string | null;
+  chapterId: string | null;
+  content: string;
+  source: "manual" | "voice" | "import";
+  status: "inbox" | "converted" | "done";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppSettings {
   theme: "light" | "dark" | "system";
   /** 界面字号档位（正文字号见 editorFontSize） */
@@ -723,6 +746,9 @@ export interface AppSettings {
   standaloneSetupCompleted: boolean;
   /** 本地语义检索（独立 embedding 服务，索引时才会发送正文片段）。 */
   rag: RagConfig;
+  /** 全局文风 DNA 与私有金句库。 */
+  styleDna: StyleDnaConfig;
+  goldenSnippets: GoldenSnippet[];
 }
 
 export interface AiPricing {
@@ -1131,6 +1157,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   standaloneSetupCompleted: false,
   rag: { enabled: false, providerId: null, model: "", topK: 6 },
+  styleDna: { summary: "", forbiddenWords: [] },
+  goldenSnippets: [],
 };
 
 /** 预置封面渐变（不依赖外部图片） */

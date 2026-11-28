@@ -90,6 +90,15 @@ The editor's left panel has a new Graph tab: character relationships, world/loca
 
 The AI panel header has a Multi-model comparison Sheet. Choose 2–4 models to generate the same prompt in parallel and inspect results side by side. Results are temporary, never written to sessions, and never applied automatically. Each lane has independent error/timeout handling; stopping cancels every in-flight request.
 
+## High-frequency writing enhancements (M4.1)
+
+- **Spark inbox**: global, book, and chapter-scoped notes with manual or dictated input, editing, completion, deletion, and one-click conversion to golden snippets. Notes work offline and travel in backups.
+- **Dictation**: browser/OS SpeechRecognition with a text-input fallback. The UI discloses that an online recognition service may be used and never sends dictation to AI automatically.
+- **Ambient sound and sprint**: locally generated rain, waves, and study noise; 15/25/45/60-minute sprints with word targets. Timing uses a monotonic clock and stays accurate after background throttling.
+- **Read-aloud proofreading**: sentence-level playback of the live draft with rate, system voice, and character voice rotation. Click a sentence to jump; stopping or changing chapters cancels playback.
+- **Tear-out reference windows**: outlines, reference packs, archives, and golden snippets can be detached into draggable, resizable, minimizable FloatWindows owned by the workbench rather than the left drawer.
+- **Style assets**: global style DNA, forbidden words, and private golden snippets are injected into agents and prose-writing calls with a total prompt budget. Snippets guide style only and never override author instructions.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -110,6 +119,7 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
 - `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 smoke.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
+- `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

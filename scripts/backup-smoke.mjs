@@ -18,6 +18,8 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
   }
   const [a, b] = characters
   assert.equal((await api("PATCH", `/characters/${a.id}`, { relations: [{ targetId: b.id, relation: "ally", note: "" }] })).status, 200)
+  const spark = (await api("POST", "/spark", { novelId, chapterId: chapter.id, content: "Backup spark", source: "manual" })).data
+  assert.equal((await api("POST", "/spark", { novelId, chapterId: chapter.id, content: "Book spark", source: "manual" })).status, 201)
   assert.equal((await api("POST", "/codex-order", {
     novelId, group: "characters", id: a.id, anchor: b.id, after: true,
   })).status, 200)
@@ -68,6 +70,7 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const persistent = tableNames.filter(row => row.name !== "yanfield_fts" && !row.name.startsWith("yanfield_fts_"))
     assert.deepEqual(Object.keys(manifest.rows).sort(), persistent.map(row => row.name), "Every persistent source table must be exported (FTS shadow tables are derived)")
     assert.equal(manifest.rows.providers.find(row => row.id === provider.id).api_key, "")
+    assert.equal(manifest.rows.spark_notes.find(row => row.id === spark.id).content, "Backup spark")
     assert.equal(manifest.rows.word_snapshots.find(row => row.date === "2000-01-01").words, 12)
     assert.equal(manifest.preferences.global["foreign-key"], undefined)
 
@@ -101,6 +104,10 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const copyTree = (await api("GET", `/novels/${copyId}/tree`)).data
     const copyChapter = [...copyTree.looseChapters, ...copyTree.volumes.flatMap(volume => volume.chapters)].find(item => item.title === chapter.title)
     assert.notEqual(copyChapter.id, chapter.id)
+    const copiedSparks = (await api("GET", `/spark?novelId=${copyId}`)).data.items
+    const copiedSpark = copiedSparks.find(item => item.content === "Backup spark")
+    assert(copiedSpark)
+    assert.equal(copiedSpark.chapterId, copyChapter.id)
     const copiedVersions = `/chapters/${copyChapter.id}/versions`
     const [copyVersion] = (await api("GET", copiedVersions)).data.items
     assert.notEqual(copyVersion.id, version.data.id)

@@ -5,7 +5,7 @@
 import { ApiError } from "@/lib/api-utils";
 import { MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "@/lib/types";
 import { unifyModelSettings } from "@/lib/model-settings";
-import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig, RagConfig } from "@/lib/types";
+import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig, GoldenSnippet, RagConfig, StyleDnaConfig } from "@/lib/types";
 import { AGENT_IDS, isObject, pickEnum, pickFields, type FieldSpec, type Json } from "./http";
 
 type Models = AppSettings["models"];
@@ -199,6 +199,34 @@ function mergeRag(current: RagConfig, raw: unknown): RagConfig {
   return next;
 }
 
+function mergeStyleDna(current: StyleDnaConfig, raw: unknown): StyleDnaConfig {
+  if (!isObject(raw)) throw new ApiError("styleDna 必须是对象", 400);
+  const next: StyleDnaConfig = { ...current };
+  if (raw.summary !== undefined) {
+    if (typeof raw.summary !== "string") throw new ApiError("styleDna.summary 必须是字符串", 400);
+    next.summary = raw.summary.trim().slice(0, 4000);
+  }
+  if (raw.forbiddenWords !== undefined) {
+    if (!Array.isArray(raw.forbiddenWords) || raw.forbiddenWords.length > 200 || raw.forbiddenWords.some((word) => typeof word !== "string")) {
+      throw new ApiError("styleDna.forbiddenWords 格式不正确", 400);
+    }
+    next.forbiddenWords = [...new Set(raw.forbiddenWords.map((word) => word.trim().slice(0, 100)).filter(Boolean))];
+  }
+  return next;
+}
+
+function mergeGoldenSnippets(current: GoldenSnippet[], raw: unknown): GoldenSnippet[] {
+  if (!Array.isArray(raw) || raw.length > 200 || raw.some((item) => !isObject(item) || typeof item.id !== "string" || typeof item.tag !== "string" || typeof item.text !== "string")) {
+    throw new ApiError("goldenSnippets 格式不正确", 400);
+  }
+  return raw.map((item) => ({
+    id: item.id.slice(0, 200),
+    tag: item.tag.trim().slice(0, 100),
+    text: item.text.trim().slice(0, 4000),
+    createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+  })).filter((item) => item.id && item.text);
+}
+
 export function buildSettingsPatch(current: AppSettings, body: Json): Partial<AppSettings> {
   const patch = pickFields<AppSettings>(body, SIMPLE_FIELDS);
   if (patch.editorFontSize !== undefined) patch.editorFontSize = clampInt(patch.editorFontSize, 12, 36);
@@ -248,5 +276,7 @@ export function buildSettingsPatch(current: AppSettings, body: Json): Partial<Ap
   }
   if (body.aiPricing !== undefined) patch.aiPricing = mergePricing(current.aiPricing, body.aiPricing);
   if (body.rag !== undefined) patch.rag = mergeRag(current.rag, body.rag);
+  if (body.styleDna !== undefined) patch.styleDna = mergeStyleDna(current.styleDna, body.styleDna);
+  if (body.goldenSnippets !== undefined) patch.goldenSnippets = mergeGoldenSnippets(current.goldenSnippets, body.goldenSnippets);
   return patch;
 }

@@ -106,6 +106,7 @@ export function FloatWindow({
   children,
   footer,
   className,
+  initialOffset = 0,
 }: {
   open: boolean;
   title: string;
@@ -116,6 +117,8 @@ export function FloatWindow({
   footer?: React.ReactNode;
   /** 追加样式（字符串末尾合并，可覆盖默认层级等工具类） */
   className?: string;
+  /** 多窗口首次打开时的层叠偏移，避免完全重合。 */
+  initialOffset?: number;
 }) {
   const bounds = useYanfieldPanelBounds(open);
   const tr = useT();
@@ -198,8 +201,8 @@ export function FloatWindow({
       const scope = rootRef.current.getRootNode() as ShadowRoot | Document;
       const sidebar = Array.from(scope.querySelectorAll("[data-yf-reference-sidebar]"))
         .find((node) => node.getClientRects().length > 0);
-      const x = (sidebar?.getBoundingClientRect().right ?? bounds.left) + VIEWPORT_MARGIN;
-      setPos(clampToViewport({ x, y: bounds.top + 64 }, rootRef.current));
+      const x = (sidebar?.getBoundingClientRect().right ?? bounds.left) + VIEWPORT_MARGIN + initialOffset * 28;
+      setPos(clampToViewport({ x, y: bounds.top + 64 + initialOffset * 24 }, rootRef.current));
     } else clampNow();
   }, [bounds, open, minimized, clampNow]);
 

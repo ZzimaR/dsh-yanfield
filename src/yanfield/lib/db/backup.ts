@@ -22,7 +22,7 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 const tables = [
   "novels", "volumes", "chapters", "rag_chunks", "rag_vectors", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "chat_sessions",
-  "chat_messages", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
+  "chat_messages", "spark_notes", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
   "providers", "app_settings", "word_snapshots",
 ] as const
 type Table = typeof tables[number]
@@ -132,6 +132,7 @@ const scopedLinks = [
   ["locations", "parent_id", "locations"],
   ["story_archives", "chapter_id", "chapters"],
   ["chat_sessions", "chapter_id", "chapters"],
+  ["spark_notes", "chapter_id", "chapters"],
 ] as const
 
 function verifyLinks(db: DB): void {
@@ -141,6 +142,7 @@ function verifyLinks(db: DB): void {
       ON source.${field} = target.id WHERE source.novel_id <> target.novel_id LIMIT 1`).get()
     if (invalid) throw invalidBackup()
   }
+  if (db.prepare("SELECT 1 FROM spark_notes WHERE chapter_id IS NOT NULL AND novel_id IS NULL LIMIT 1").get()) throw invalidBackup()
 }
 
 const jsonArrays: Partial<Record<Table, string[]>> = {

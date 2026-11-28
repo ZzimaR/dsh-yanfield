@@ -12,6 +12,7 @@ import { cn } from "@/lib/ui/cn";
 import { AiSpendLine } from "@/components/ai/AiSpendLine";
 import { BUDGET_OPTIONS } from "@/components/ai/model-info";
 import { RagSection } from "./RagSection";
+import { StyleAssetsSection } from "./StyleAssetsSection";
 
 export interface ContextSectionProps {
   settings: AppSettings | undefined;
@@ -344,6 +345,7 @@ export function ContextSection({ settings, update }: ContextSectionProps) {
         />
       </Card>
       <RagSection settings={settings} update={update} />
+      <StyleAssetsSection settings={settings} update={update} />
     </div>
   );
 }

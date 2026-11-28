@@ -26,9 +26,13 @@ import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { useHotkeys, useLocalStorageState, useResizePanel, useYanfieldPanelBounds } from "@/lib/ui/hooks";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
+import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
+import { openSparkInbox } from "@/components/spark/open";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
 import type { AppSettings, Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
+import { WritingToolsPanel } from "./WritingToolsPanel";
+import { ReferenceWindowsHost } from "./ReferenceWindows";
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -69,6 +73,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const { toast } = useToast();
   const tr = useT();
   const saveGuard = useEditorSaveGuard();
+  const [writingToolsOpen, setWritingToolsOpen] = React.useState(false);
+  const ambient = useAmbientSprint(() => toast({ title: tr("冲刺完成"), tone: "success" }));
 
   /* ---------------- 视图偏好（localStorage） ---------------- */
 
@@ -806,6 +812,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             onToggleRight={toggleRight}
             onToggleImmersive={toggleImmersive}
             onToggleTheme={toggleTheme}
+            onOpenWritingTools={() => setWritingToolsOpen(true)}
             chapterPosition={chapterIndex >= 0 ? chapterIndex + 1 : null}
             chapterTotal={chapters.length}
             prevChapterTitle={prevChapter?.title ?? null}
@@ -1004,6 +1011,21 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             />
           </div>
         </Sheet>
+
+        <ReferenceWindowsHost novelId={novelId} />
+
+        <WritingToolsPanel
+          open={writingToolsOpen}
+          onClose={() => setWritingToolsOpen(false)}
+          novelId={novelId}
+          chapterTitle={title}
+          content={activeDraft?.content ?? chapter?.content ?? ""}
+          ambient={ambient}
+          onOpenSpark={() => {
+            setWritingToolsOpen(false);
+            openSparkInbox({ novelId, chapterId });
+          }}
+        />
 
         <CommandPalette
           open={paletteOpen}

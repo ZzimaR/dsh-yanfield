@@ -17,6 +17,7 @@ import {
   Moon,
   PenLine,
   Settings,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { cn } from "@/lib/ui/cn";
@@ -27,6 +28,7 @@ import { InkstoneMark } from "@/components/brand/InkstoneMark";
 import { IconButton, Tooltip } from "@/components/ui/kit";
 import { useT } from "@/lib/i18n";
 import { LinkPendingIcon } from "@/components/ui/LinkPendingIcon";
+import { openSparkInbox } from "@/components/spark/open";
 
 export type AppShellActive = "library" | "overview" | "outline" | "bible" | "archives" | "editor" | "settings";
 
@@ -125,6 +127,11 @@ export function AppShell({
               </Tooltip>
             );
           })}
+          <Tooltip label={tr("闪念收件箱")} side="right">
+            <button type="button" aria-label={tr("闪念收件箱")} onClick={() => openSparkInbox({ novelId })} className="flex size-9 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-2 hover:text-accent">
+              <Sparkles className="size-[18px]" />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="mt-auto flex flex-col items-center gap-1.5">
@@ -154,6 +161,9 @@ export function AppShell({
           <span className="font-serif text-[15px] font-semibold">{tr("砚田")}</span>
         </Link>
         <div className="flex items-center gap-1">
+          <IconButton label={tr("闪念收件箱")} onClick={() => openSparkInbox({ novelId })}>
+            <Sparkles className="size-4" />
+          </IconButton>
           <IconButton label={resolved === "dark" ? tr("宣纸主题") : tr("夜航主题")} onClick={toggleTheme}>
             {resolved === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </IconButton>

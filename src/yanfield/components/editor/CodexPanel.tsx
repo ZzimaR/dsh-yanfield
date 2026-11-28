@@ -18,6 +18,7 @@ import {
 import { worldRows } from "@/lib/editor/world-tree";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
+import { openReferenceWindow } from "./ReferenceWindows";
 import { reindexChaptersByVolume, sortChaptersByVolume } from "@/components/outline/form-kit";
 import { CharacterEditor } from "@/components/cards/CharacterEditor";
 import { WorldEditor } from "@/components/cards/WorldEditor";
@@ -326,6 +327,7 @@ export function CodexPanel({ novelId }: CodexPanelProps) {
               className="h-8 text-[12px]"
             />
           </div>
+          <Button variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-[12px]" onClick={() => openReferenceWindow({ id: "codex:all", kind: "codex", novelId, title: tr("资料包") })}>{tr("撕离")}</Button>
           <Dropdown
             trigger={
               <Button variant="secondary" size="sm" className="h-8 shrink-0 gap-1 px-2 text-[12px]">

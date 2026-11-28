@@ -2,7 +2,7 @@ import * as repo from "@/lib/repo"
 import { ApiError } from "@/lib/api-utils"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
 import { historyLimitsFor, trimChatHistory } from "@/lib/ai/history"
-import { agentPreamble } from "@/lib/ai/prompts"
+import { agentPreamble, styleAssetsPrompt } from "@/lib/ai/prompts"
 import { estimateTokens, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
@@ -92,7 +92,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : "当前模型不支持原生工具调用，已降级为单轮回复；不会自动改动书稿。\n\n"
       const chapter = request.chapterId ? repo.getChapter(request.chapterId) : undefined
       const messages: AiMessage[] = [
-        { role: "system", content: "You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review." },
+        { role: "system", content: `You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review.\n${styleAssetsPrompt(repo.getSettings())}` },
         { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}${ragText ? `\n${ragText}\n` : ""}\n作者请求：${request.message}` },
       ]
       for await (const chunk of complete(messages, { temperature: 0.6 })) {

@@ -16,9 +16,11 @@ import {
   Settings2,
   Sparkles,
   Sun,
+  Wrench,
 } from "lucide-react";
 import { Dropdown, IconButton, Tooltip, type DropdownItem } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
+import { openSparkInbox } from "@/components/spark/open";
 import { cn } from "@/lib/ui/cn";
 import type { Novel } from "@/lib/types";
 import type { SaveState } from "@/lib/editor/types";
@@ -51,6 +53,7 @@ interface EditorHeaderProps {
   onToggleRight: () => void;
   onToggleImmersive: () => void;
   onToggleTheme: () => void;
+  onOpenWritingTools?: () => void;
   /** 当前章在全书的顺序（从 1 开始），null 表示未知/无章节 */
   chapterPosition?: number | null;
   chapterTotal?: number;
@@ -84,6 +87,7 @@ export function EditorHeader({
   onToggleRight,
   onToggleImmersive,
   onToggleTheme,
+  onOpenWritingTools,
   chapterPosition = null,
   chapterTotal = 0,
   prevChapterTitle = null,
@@ -96,6 +100,7 @@ export function EditorHeader({
   const moreItems: DropdownItem[] = [
     ...(onOpenHistory ? [{ label: tr("章节版本历史"), icon: <History className="size-3.5" />, onSelect: onOpenHistory }] : []),
     { label: tr("作品概览"), icon: <BookOpen className="size-3.5" />, onSelect: onOverview },
+    { label: tr("闪念收件箱"), icon: <Sparkles className="size-3.5" />, onSelect: () => openSparkInbox({ novelId, chapterId: undefined }) },
     { separator: true },
     { label: tr("设置"), icon: <Settings2 className="size-3.5" />, onSelect: () => openSettingsDialog() },
   ];
@@ -200,6 +205,11 @@ export function EditorHeader({
         <Tooltip label={tr("切换深浅主题")}>
           <IconButton label={tr("切换主题")} onClick={onToggleTheme}>
             {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </IconButton>
+        </Tooltip>
+        <Tooltip label={tr("写作工具")}>
+          <IconButton label={tr("写作工具")} onClick={onOpenWritingTools}>
+            <Wrench className="size-4" />
           </IconButton>
         </Tooltip>
         <Tooltip label={tr("AI 面板 (Alt+J)")}>

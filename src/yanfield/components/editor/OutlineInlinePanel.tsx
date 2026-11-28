@@ -44,6 +44,7 @@ import { NovelOutlinePanel } from "@/components/outline/NovelOutlinePanel";
 import { VolumePanel } from "@/components/outline/VolumePanel";
 import { FloatWindow } from "@/components/editor/FloatWindow";
 import { useT, type Translate } from "@/lib/i18n";
+import { openReferenceWindow } from "./ReferenceWindows";
 
 export interface OutlineInlinePanelProps {
   novelId: string;
@@ -480,13 +481,16 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
       <Card padded={false} className="mx-3 mt-3 shrink-0 px-3.5 py-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{tr("本章章纲")}</h3>
-          <EditButton
+          <div className="flex items-center gap-1">
+            <button type="button" className="text-[10.5px] text-ink-3 hover:text-accent disabled:opacity-40" disabled={!currentChapter} onClick={() => { if (currentChapter) openReferenceWindow({ id: `outline:${currentChapter.id}`, kind: "outline", novelId, targetId: currentChapter.id, title: tr("章纲参考 · {title}", { title: currentChapter.title }) }) }}>{tr("撕离")}</button>
+            <EditButton
             label="编辑"
             disabled={!currentChapter}
             onClick={() => {
               if (currentChapter) openBlueprintEditor(currentChapter.id);
             }}
           />
+          </div>
         </div>
         <div className="mt-1 min-w-0">
           {chapterId === null ? (
