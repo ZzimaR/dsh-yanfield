@@ -1,0 +1,363 @@
+/**
+ * Yanfield desktop shell (M1).
+ *
+ * Runs the standalone local server in-process, loads it in a sandboxed
+ * BrowserWindow, and adds the OS integration a writing desk needs:
+ * tray, single-instance lock, .yanfield file association, OS-bound key
+ * encryption (safeStorage), and an update check against the release feed.
+ *
+ * The renderer is the same web app as the standalone build: no Node in the
+ * page, context isolation on, navigation locked to the local origin.
+ *
+ * Smoke: electron dist/desktop/main.cjs --yanfield-smoke
+ */
+import { app, BrowserWindow, dialog, Menu, nativeImage, safeStorage, shell, Tray } from "electron"
+import { autoUpdater } from "electron-updater"
+import fs from "node:fs"
+import path from "node:path"
+import { spawn } from "node:child_process"
+import { startLocalServer, type LocalServerHandle } from "../standalone/server"
+import { setSecretCodec } from "../src/yanfield/lib/secrets"
+import { stageBackup } from "../src/yanfield/lib/backup-staged"
+import { MAX_BACKUP_FILE } from "../src/yanfield/lib/backup-format"
+import * as repo from "../src/yanfield/lib/repo"
+import { getDb } from "../src/yanfield/lib/db"
+
+const resourcesDir = path.join(__dirname, "resources")
+const staticDir = path.join(__dirname, "..", "standalone")
+const ENC_PREFIX = "yf-enc:v1:"
+
+const zh = app.getLocale().toLowerCase().startsWith("zh")
+const L = (zhText: string, enText: string) => (zh ? zhText : enText)
+
+let server: LocalServerHandle | null = null
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+
+/* ------------------------------ OS keychain ------------------------------ */
+
+/**
+ * OS-bound encryption at rest (Windows DPAPI / macOS Keychain / libsecret).
+ * Electron 45 deprecates the sync safeStorage API in favor of async; the
+ * repository layer is synchronous, so this pinned major uses the sync API.
+ * Moving to the async codec is a tracked upgrade (see docs).
+ */
+function installSecretCodec(): boolean {
+  if (!safeStorage.isEncryptionAvailable()) return false
+  setSecretCodec({
+    encode: (value) => (value.startsWith(ENC_PREFIX) ? value : ENC_PREFIX + safeStorage.encryptString(value).toString("base64")),
+    decode: (value) => {
+      if (!value.startsWith(ENC_PREFIX)) return value
+      try {
+        return safeStorage.decryptString(Buffer.from(value.slice(ENC_PREFIX.length), "base64"))
+      } catch {
+        // Ciphertext from another machine/user: drop it instead of leaking garbage.
+        return ""
+      }
+    },
+  })
+  return true
+}
+
+/* ------------------------------ backup handoff ------------------------------ */
+
+function openBackupFile(file: string): void {
+  try {
+    const stat = fs.statSync(file)
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_BACKUP_FILE) throw new Error("invalid size")
+    const id = stageBackup(path.basename(file), fs.readFileSync(file))
+    const target = `${server?.url ?? ""}/#import-backup=${id}`
+    if (win && server) {
+      void win.loadURL(target)
+      win.show()
+      win.focus()
+    }
+  } catch {
+    dialog.showErrorBox(L("无法打开备份", "Cannot open backup"), L("文件为空、过大或不可读。", "The file is empty, too large, or unreadable."))
+  }
+}
+
+function handleFileArgs(argv: string[]): void {
+  for (const arg of argv) {
+    if (arg.toLowerCase().endsWith(".yanfield") && !arg.startsWith("--")) {
+      openBackupFile(arg)
+      return
+    }
+  }
+}
+
+/* ------------------------------ window / tray / menu ------------------------------ */
+
+function createWindow(url: string): void {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 860,
+    minHeight: 600,
+    show: false,
+    title: "砚田 Yanfield",
+    icon: path.join(resourcesDir, "icon.png"),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  win.once("ready-to-show", () => win?.show())
+  win.on("close", (event) => {
+    if (!quitting) {
+      event.preventDefault()
+      win?.hide()
+    }
+  })
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (target.startsWith("http://") || target.startsWith("https://")) void shell.openExternal(target)
+    return { action: "deny" }
+  })
+  win.webContents.on("will-navigate", (event, target) => {
+    if (server && !target.startsWith(server.url)) {
+      event.preventDefault()
+      if (target.startsWith("http://") || target.startsWith("https://")) void shell.openExternal(target)
+    }
+  })
+  void win.loadURL(url)
+}
+
+function createTray(): void {
+  const image = nativeImage.createFromPath(path.join(resourcesDir, "tray.png"))
+  tray = new Tray(image)
+  tray.setToolTip("砚田 Yanfield")
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: L("打开砚田", "Open Yanfield"), click: () => { win?.show(); win?.focus() } },
+    { type: "separator" },
+    { label: L("退出", "Quit"), click: () => { quitting = true; app.quit() } },
+  ]))
+  tray.on("click", () => { win?.show(); win?.focus() })
+}
+
+function checkForUpdates(manual: boolean): void {
+  autoUpdater.checkForUpdates().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    console.log("[yanfield] update check failed:", message)
+    if (manual) {
+      dialog.showMessageBox({
+        type: "info",
+        title: L("检查更新", "Check for updates"),
+        message: L("暂时无法检查更新。", "Could not check for updates right now."),
+        detail: app.isPackaged
+          ? message
+          : L("开发构建不接入更新通道；打包发布后此处会检查 GitHub Releases。", "Development builds are not wired to the update channel; packaged releases check GitHub Releases here."),
+      })
+    }
+  })
+}
+
+function createMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: L("文件", "File"),
+      submenu: [
+        {
+          label: L("打开备份…", "Open backup…"),
+          click: () => {
+            void dialog.showOpenDialog({
+              title: L("打开砚田备份", "Open a Yanfield backup"),
+              filters: [{ name: L("砚田备份", "Yanfield backup"), extensions: ["yanfield"] }],
+              properties: ["openFile"],
+            }).then((result) => {
+              if (!result.canceled && result.filePaths[0]) openBackupFile(result.filePaths[0])
+            })
+          },
+        },
+        { type: "separator" },
+        { label: L("退出", "Quit"), click: () => { quitting = true; app.quit() } },
+      ],
+    },
+    {
+      label: L("编辑", "Edit"),
+      submenu: [
+        { role: "undo", label: L("撤销", "Undo") },
+        { role: "redo", label: L("重做", "Redo") },
+        { type: "separator" },
+        { role: "cut", label: L("剪切", "Cut") },
+        { role: "copy", label: L("复制", "Copy") },
+        { role: "paste", label: L("粘贴", "Paste") },
+        { role: "selectAll", label: L("全选", "Select all") },
+      ],
+    },
+    {
+      label: L("视图", "View"),
+      submenu: [
+        { role: "reload", label: L("重新加载", "Reload") },
+        { role: "forceReload", label: L("强制重新加载", "Force reload") },
+        ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const, label: L("开发者工具", "Developer tools") }]),
+        { type: "separator" },
+        { role: "resetZoom", label: L("实际大小", "Actual size") },
+        { role: "zoomIn", label: L("放大", "Zoom in") },
+        { role: "zoomOut", label: L("缩小", "Zoom out") },
+        { type: "separator" },
+        { role: "togglefullscreen", label: L("全屏", "Full screen") },
+      ],
+    },
+    {
+      label: L("帮助", "Help"),
+      submenu: [
+        { label: L("检查更新…", "Check for updates…"), click: () => checkForUpdates(true) },
+        {
+          label: L("使用说明", "Documentation"),
+          click: () => { void shell.openExternal("https://github.com/ZzimaR/dsh-yanfield#readme") },
+        },
+        {
+          label: L("关于砚田", "About Yanfield"),
+          click: () => {
+            dialog.showMessageBox({
+              type: "info",
+              title: L("关于砚田", "About Yanfield"),
+              message: `砚田 Yanfield ${app.getVersion()}`,
+              detail: L(
+                "本地运行的长篇写作台。书稿留在本机，AI 改动由你审阅。\nPolyForm Noncommercial 1.0.0：可自用、修改与分享，不可商用。",
+                "A locally running writing desk for long-form fiction. Manuscripts stay on this machine; you review every AI change.\nPolyForm Noncommercial 1.0.0: personal use, modification, and sharing; no commercial use.",
+              ),
+            })
+          },
+        },
+      ],
+    },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+/* ------------------------------ smoke mode ------------------------------ */
+
+async function runSmoke(): Promise<void> {
+  const results: Record<string, unknown> = { node: process.versions.node, electron: process.versions.electron }
+  let ok = true
+  try {
+    results.encryptionAvailable = installSecretCodec()
+    server = await startLocalServer({ port: 0, staticDir, announce: false })
+    results.serverUrl = server.url
+    const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string }
+    results.version = system.version
+
+    const created = repo.createProvider({
+      name: "desktop-smoke", kind: "deepseek", baseUrl: "https://api.deepseek.com",
+      apiKey: "sk-desktop-smoke", models: [], enabled: true,
+    })
+    results.codecRoundtrip = repo.getProvider(created.id)?.apiKey === "sk-desktop-smoke"
+    const raw = getDb().prepare("SELECT api_key FROM providers WHERE id = ?").get(created.id) as { api_key?: string } | undefined
+    const stored = raw?.api_key ?? ""
+    results.encryptedAtRest = results.encryptionAvailable ? stored.startsWith(ENC_PREFIX) : stored === "sk-desktop-smoke"
+    repo.deleteProvider(created.id)
+
+    const id = stageBackup("smoke.yanfield", Buffer.from("yanfield-staged-smoke"))
+    const staged = await fetch(`${server.url}/yanfield/api/backup/staged/${id}`)
+    results.stagedRoundtrip = staged.ok && (await staged.text()) === "yanfield-staged-smoke"
+
+    const second = spawn(process.execPath, [process.argv[1], "--yanfield-smoke-second"], {
+      env: process.env, stdio: ["ignore", "pipe", "pipe"],
+    })
+    let secondOut = ""
+    second.stdout.on("data", (chunk) => { secondOut += String(chunk) })
+    const secondCode = await new Promise<number>((resolve) => {
+      const timer = setTimeout(() => { second.kill(); resolve(-1) }, 30000)
+      second.on("exit", (code) => { clearTimeout(timer); resolve(code ?? -1) })
+    })
+    let blocked = false
+    for (const line of secondOut.split(/\r?\n/)) {
+      try {
+        const parsed = JSON.parse(line) as { event?: string; blocked?: boolean }
+        if (parsed.event === "yanfield-desktop-second") blocked = parsed.blocked === true
+      } catch { /* not the probe line */ }
+    }
+    results.secondInstanceBlocked = secondCode === 0 && blocked
+
+    ok = Boolean(results.version) && results.codecRoundtrip === true && results.encryptedAtRest === true
+      && results.stagedRoundtrip === true && results.secondInstanceBlocked === true
+  } catch (error) {
+    ok = false
+    results.error = error instanceof Error ? error.message : String(error)
+  }
+  console.log(JSON.stringify({ event: "yanfield-desktop-smoke", ok, ...results }))
+  await server?.close()
+  app.exit(ok ? 0 : 1)
+}
+
+/* ------------------------------ lifecycle ------------------------------ */
+
+const isSecondProbe = process.argv.includes("--yanfield-smoke-second")
+const gotLock = app.requestSingleInstanceLock()
+
+if (isSecondProbe) {
+  console.log(JSON.stringify({ event: "yanfield-desktop-second", blocked: !gotLock }))
+  app.exit(gotLock ? 1 : 0)
+} else if (!gotLock) {
+  // Another desktop instance owns the lock; it will focus itself.
+  app.quit()
+} else {
+  app.setAppUserModelId("com.yanfield.desktop")
+  app.on("second-instance", (_event, argv) => {
+    handleFileArgs(argv)
+    win?.show()
+    win?.focus()
+  })
+  app.on("open-file", (event, file) => {
+    event.preventDefault()
+    if (app.isReady()) openBackupFile(file)
+    else app.whenReady().then(() => openBackupFile(file))
+  })
+  app.on("before-quit", () => { quitting = true })
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit()
+  })
+
+  app.whenReady().then(async () => {
+    if (process.argv.includes("--yanfield-smoke")) {
+      await runSmoke()
+      return
+    }
+    installSecretCodec()
+    try {
+      server = await startLocalServer({ port: 0, staticDir, announce: false })
+    } catch (error) {
+      dialog.showErrorBox(L("启动失败", "Startup failed"), error instanceof Error ? error.message : String(error))
+      app.exit(1)
+      return
+    }
+    createWindow(server.url)
+    createTray()
+    createMenu()
+    handleFileArgs(process.argv.slice(1))
+    if (!app.isPackaged) console.log(`[yanfield] desktop URL: ${server.url}`)
+
+    autoUpdater.autoDownload = false
+    autoUpdater.on("update-available", () => {
+      dialog.showMessageBox({
+        type: "info",
+        title: L("发现新版本", "Update available"),
+        message: L("有新版本可用，是否下载？", "A new version is available. Download it?"),
+        buttons: [L("下载", "Download"), L("稍后", "Later")],
+        defaultId: 0,
+        cancelId: 1,
+      }).then((result) => {
+        if (result.response === 0) void autoUpdater.downloadUpdate()
+      })
+    })
+    autoUpdater.on("update-downloaded", () => {
+      dialog.showMessageBox({
+        type: "info",
+        title: L("更新已就绪", "Update ready"),
+        message: L("更新已下载，重启后生效。现在重启？", "The update is downloaded and installs on restart. Restart now?"),
+        buttons: [L("重启", "Restart"), L("稍后", "Later")],
+        defaultId: 0,
+        cancelId: 1,
+      }).then((result) => {
+        if (result.response === 0) {
+          quitting = true
+          autoUpdater.quitAndInstall()
+        }
+      })
+    })
+    if (app.isPackaged) setTimeout(() => checkForUpdates(false), 10000)
+  })
+}

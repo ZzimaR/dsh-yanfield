@@ -1,0 +1,56 @@
+/**
+ * Desktop smoke test: boots Electron in a temp data dir, verifies the local
+ * server, OS-bound key encryption through the repository, staged-backup
+ * handoff, and the single-instance lock (second launch must be blocked).
+ */
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { spawn } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import electronPath from "electron"
+import assert from "node:assert/strict"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const dir = await mkdtemp(path.join(tmpdir(), "yanfield-desktop-"))
+const dbPath = path.join(dir, "desktop.db")
+const main = path.join(root, "dist", "desktop", "main.cjs")
+const env = { ...process.env, YANFIELD_DB_PATH: dbPath, YANFIELD_PORT: "0", DEEPSEEK_API_KEY: "" }
+
+const child = spawn(electronPath, [main, "--yanfield-smoke"], { env, stdio: ["ignore", "pipe", "pipe"] })
+let stdout = ""
+let stderr = ""
+child.stdout.on("data", (chunk) => { stdout += String(chunk) })
+child.stderr.on("data", (chunk) => { stderr += String(chunk) })
+
+let failed = false
+try {
+  const code = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill(); resolve(-1) }, 120000)
+    child.on("exit", (value) => { clearTimeout(timer); resolve(value ?? -1) })
+  })
+  let result = null
+  for (const line of stdout.split(/\r?\n/)) {
+    try {
+      const parsed = JSON.parse(line)
+      if (parsed.event === "yanfield-desktop-smoke") result = parsed
+    } catch { /* log lines */ }
+  }
+  if (!result) console.error(stdout)
+  assert.equal(code, 0, `Electron smoke exited ${code}\n${stdout}\n${stderr}`)
+  assert.ok(result, "missing desktop smoke result")
+  assert.equal(result.ok, true, `desktop smoke failed: ${JSON.stringify(result)}`)
+  assert.equal(result.codecRoundtrip, true, "key codec roundtrip failed")
+  assert.equal(result.encryptedAtRest, true, "key was not encrypted at rest")
+  assert.equal(result.stagedRoundtrip, true, "staged backup roundtrip failed")
+  assert.equal(result.secondInstanceBlocked, true, "second instance was not blocked")
+  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock)`)
+} catch (error) {
+  failed = true
+  console.error("[yanfield] desktop smoke FAILED:", error.message)
+  if (stderr) console.error(stderr)
+} finally {
+  child.kill()
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+}
+if (failed) process.exit(1)

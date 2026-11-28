@@ -126,3 +126,7 @@ src/yanfield/
   lib/             领域类型、SQLite、repo、AI provider / agent / diff
 docs/              功能、AI 与费用、架构、开发、常见问题、截图
 ```
+
+## 九、独立版与桌面版（本 fork）
+
+M0/M1 增量构建、OS Key 加密、`.yanfield` 文件关联、更新器与分发说明见 [桌面版开发与分发](desktop.md)。插件构建与发布流程不变。

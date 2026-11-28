@@ -8,6 +8,7 @@ import { apiUrl, notifyBackupRestored, notifyDataChanged, parseResponse } from "
 import { useLocale, useT } from "@/lib/i18n"
 import { BACKUP_EXTENSION, MAX_BACKUP_FILE, type BackupImportResult, type BackupPreview } from "@/lib/backup-format"
 import { readBackupPreferences, writeBackupPreferences } from "@/lib/backup-preferences"
+import { takePendingImport } from "@/lib/backup-handoff"
 import { yanfieldPortal } from "@/lib/ui/portal"
 import type { Novel } from "@/lib/types"
 
@@ -75,6 +76,15 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
   const [error, setError] = React.useState("")
   const inFlight = React.useRef(false)
   const fileInput = React.useRef<HTMLInputElement>(null)
+
+  // A .yanfield file opened via the desktop shell lands here pre-selected.
+  React.useEffect(() => {
+    const staged = takePendingImport()
+    if (staged) {
+      setFile(staged)
+      setDialog("import")
+    }
+  }, [])
 
   const open = (type: "export" | "import") => {
     setScope("all")

@@ -87,7 +87,7 @@ await build({
 })
 
 await build({
-  entryPoints: [path.join(root, "standalone", "server.ts")],
+  entryPoints: [path.join(root, "standalone", "cli.ts")],
   outfile: path.join(outDir, "server.mjs"),
   bundle: true,
   format: "esm",

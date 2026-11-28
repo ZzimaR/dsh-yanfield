@@ -6,6 +6,7 @@ client/styles.generated.css
 src/generated/
 .tmp-test/
 /dist/
+/release/
 /site-dist/
 /*.tgz
 

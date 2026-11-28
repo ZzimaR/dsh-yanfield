@@ -24,6 +24,7 @@ import { downloadNovelExport } from "@/components/library/utils";
 import type { NovelListResponse } from "@/components/library/types";
 import { BackupSection } from "./BackupSection";
 import { navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
+import { isStandaloneApp } from "@/lib/app-mode";
 
 interface ImportTxtResponse {
   chapters: { title: string; content: string }[];
@@ -234,7 +235,9 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
         <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
           {tr("备份时先停服，再复制整个文件夹（含可能存在的 -wal / -shm 文件）；运行中请使用 SQLite 在线备份，不要直接复制文件。")}
           {" "}
-          {tr("数据库包含明文 API Key，请妥善保管。")}
+          {isStandaloneApp()
+            ? tr("桌面版 API Key 由操作系统加密后写入数据库，请仍妥善保管数据库与备份。")
+            : tr("数据库包含明文 API Key，请妥善保管。")}
         </p>
         <div className="mt-2.5 flex flex-wrap gap-2">
           <Button

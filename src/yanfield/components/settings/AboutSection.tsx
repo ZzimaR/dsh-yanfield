@@ -98,8 +98,12 @@ export function AboutSection() {
           {tr("你的数据属于你")}
         </h3>
         <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
-          {tr("书稿、设定与 API Key 都只保存在本机 SQLite 文件中，没有账号、没有云端同步、没有遥测。")}{" "}
-          {tr("停服后可以整库备份或迁移到另一台电脑；数据库含明文 API Key，请勿提交到公开仓库。")}
+          {isStandaloneApp()
+            ? tr("书稿与设定只保存在本机 SQLite；API Key 由操作系统加密后写入数据库，没有账号、没有云端同步、没有遥测。")
+            : tr("书稿、设定与 API Key 都只保存在本机 SQLite 文件中，没有账号、没有云端同步、没有遥测。")}{" "}
+          {isStandaloneApp()
+            ? tr("停服后可以整库备份或迁移到另一台电脑；迁移后请重新填写 API Key，并勿将数据库提交到公开仓库。")
+            : tr("停服后可以整库备份或迁移到另一台电脑；数据库含明文 API Key，请勿提交到公开仓库。")}
         </p>
       </Card>
 

@@ -124,3 +124,7 @@ src/yanfield/
   lib/             domain types, SQLite, repo, AI provider / agent / diff
 docs/              features, AI and cost, architecture, development, FAQ, screenshots
 ```
+
+## 9. Standalone and desktop builds (this fork)
+
+See [Desktop development and distribution](desktop.md) for M0/M1 builds, OS key encryption, `.yanfield` file association, updates, and distribution. The plugin build and release flow are unchanged.

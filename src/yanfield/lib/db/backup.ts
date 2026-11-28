@@ -11,6 +11,7 @@ import { applySchemaMigrations, getDb, getDbPath, openBackupDatabase, SCHEMA_VER
 import { invalidBackup } from "./backup-file"
 import { remapId, restoreActions, restoreAgentRun, restoreRelations } from "./backup-references"
 import { sanitizeBackupPreferences, remapBackupPreferences } from "@/lib/backup-preferences"
+import { decodeSecret, encodeSecret } from "@/lib/secrets"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -48,7 +49,7 @@ function columns(db: DB, table: Table): Column[] {
 function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows {
   const ids = novelIds === null ? [] : [JSON.stringify(novelIds)]
   const selected = "SELECT value FROM json_each(?)"
-  return Object.fromEntries(tables.map(table => {
+  const rows = Object.fromEntries(tables.map(table => {
     if (novelIds && globalTables.has(table)) return [table, []]
     const filter = novelIds === null ? "" : table === "novels" ? `WHERE id IN (${selected})` :
       table === "chat_messages" ? `WHERE session_id IN (SELECT id FROM chat_sessions WHERE novel_id IN (${selected}))` :
@@ -59,6 +60,11 @@ function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows
       : "*"
     return [table, db.prepare(`SELECT ${fields} FROM ${table} ${filter} ORDER BY rowid`).all(...ids)]
   })) as Rows
+  // Backups carry portable plaintext keys, never machine-bound ciphertext.
+  if (includesKeys) {
+    rows.providers = rows.providers.map(row => ({ ...row, api_key: decodeSecret(String(row.api_key ?? "")) }))
+  }
+  return rows
 }
 
 export function selectBackupBooks(value: unknown): string[] {
@@ -83,6 +89,13 @@ export function createSnapshot(novelIds: string[] | null, includesKeys: boolean,
 }
 
 function insertRows(db: DB, table: Table, rows: Row[], allowDefaults = false): void {
+  // Imported keys are re-encoded at rest; encoding is idempotent for values
+  // that are already ciphertext (restore keeps the current machine's keys).
+  if (table === "providers") {
+    rows = rows.map(row => object(row) && typeof row.api_key === "string" && row.api_key
+      ? { ...row, api_key: encodeSecret(row.api_key) }
+      : row)
+  }
   const definitions = columns(db, table)
   const names = new Set(definitions.map(column => column.name))
   const statements = new Map<string, ReturnType<DB["prepare"]>>()

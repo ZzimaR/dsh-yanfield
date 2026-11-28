@@ -528,4 +528,7 @@ export const settings: Record<string, TranslateValue> = {
   "填写 DeepSeek 官方 API Key，或把接口地址指向本地推理服务。": "Enter an official DeepSeek API key, or point the service URL at a local inference server.",
   "接口为 OpenAI 兼容协议：默认 DeepSeek 官方地址，也可指向本地推理服务。": "The service speaks the OpenAI-compatible protocol: the default is the official DeepSeek URL, but you can point it at a local inference server.",
   "砚田是本地运行的长篇写作台。书稿留在本机，模型用你配置的 DeepSeek 或本地推理服务。": "Yanfield is a locally running writing desk for long-form fiction. Manuscripts stay on this machine; models come from the DeepSeek or local inference services you configure.",
+  "桌面版 API Key 由操作系统加密后写入数据库，请仍妥善保管数据库与备份。": "Desktop API keys are encrypted by the operating system before they are written to the database. Keep the database and its backups safe.",
+  "书稿与设定只保存在本机 SQLite；API Key 由操作系统加密后写入数据库，没有账号、没有云端同步、没有遥测。": "Manuscripts and notes stay in a local SQLite file; API keys are encrypted by the operating system before being written to the database. No account, cloud sync, or telemetry.",
+  "停服后可以整库备份或迁移到另一台电脑；迁移后请重新填写 API Key，并勿将数据库提交到公开仓库。": "Back up or move the database after stopping the server. Re-enter API keys after migrating, and never commit the database to a public repository.",
 }

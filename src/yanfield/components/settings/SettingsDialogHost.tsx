@@ -16,7 +16,7 @@
 import * as React from "react";
 import { isSettingsSectionKey, type SettingsSectionKey } from "./sections";
 import { SettingsDialog } from "./SettingsDialog";
-import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from "./open";
+import { OPEN_SETTINGS_EVENT, markSettingsHostReady, markSettingsHostUnready, takeQueuedSettingsSection, type OpenSettingsDetail } from "./open";
 
 export { OPEN_SETTINGS_EVENT, openSettingsDialog } from "./open";
 export type { OpenSettingsDetail } from "./open";
@@ -27,6 +27,12 @@ export function SettingsDialogHost() {
   const [section, setSection] = React.useState<SettingsSectionKey | undefined>(undefined);
 
   React.useEffect(() => {
+    markSettingsHostReady();
+    const queued = takeQueuedSettingsSection();
+    if (queued) {
+      setSection(queued);
+      setOpen(true);
+    }
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<OpenSettingsDetail | undefined>).detail;
       const next = detail?.section;
@@ -34,7 +40,10 @@ export function SettingsDialogHost() {
       setOpen(true);
     };
     window.addEventListener(OPEN_SETTINGS_EVENT, handler);
-    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
+    return () => {
+      markSettingsHostUnready();
+      window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
+    };
   }, []);
 
   return <SettingsDialog open={open} onClose={() => setOpen(false)} section={section} />;

@@ -306,4 +306,5 @@ export const server: Record<string, TranslateValue> = {
   "目录结果过长，请减少 limit 或缩小检索范围。": "The results are too large. Lower the limit or narrow the search.",
   "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。": "The draft is shorter than the required minimum. Revise the same draft in the same mode.",
   "修订后找不到候选资料引用的原文，请更新对应依据": "A note's source quote is missing after revision. Update its source evidence.",
+  "备份不存在或已过期": "Backup not found or expired",
 }

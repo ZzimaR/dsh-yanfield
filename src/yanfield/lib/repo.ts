@@ -18,6 +18,7 @@ import { chatTitleFromMessage, isDefaultChatTitle } from "./chat-title";
 import { builtinAiPricing } from "./ai/deepseek-pricing";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
+import { decodeSecret, encodeSecret } from "./secrets";
 import { countWords } from "./ui/cn";
 import { DEFAULT_APP_SETTINGS, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "./types";
 import type {
@@ -1120,7 +1121,7 @@ function providerFromRow(r: Row): ProviderConfig {
     name: s(r.name),
     kind: normalizeProviderKind(r.kind),
     baseUrl: s(r.base_url),
-    apiKey: s(r.api_key),
+    apiKey: decodeSecret(s(r.api_key)),
     models: parseJson<ModelOption[]>(r.models, []),
     enabled: b(r.enabled),
     createdAt: s(r.created_at),
@@ -1144,7 +1145,7 @@ export function createProvider(input: Partial<ProviderConfig> & { name: string; 
     models: input.models ?? [], enabled: input.enabled ?? true, createdAt: now, updatedAt: now,
   };
   run("INSERT INTO providers (id,name,kind,base_url,api_key,models,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", [
-    p.id, p.name, p.kind, p.baseUrl, p.apiKey, toJson(p.models), p.enabled ? 1 : 0, now, now,
+    p.id, p.name, p.kind, p.baseUrl, encodeSecret(p.apiKey), toJson(p.models), p.enabled ? 1 : 0, now, now,
   ]);
   return p;
 }
@@ -1155,6 +1156,7 @@ export function updateProvider(id: ID, data: Partial<ProviderConfig>): ProviderC
   // apiKey 传空串表示不修改
   const payload = { ...data };
   if (!payload.apiKey) delete payload.apiKey;
+  else payload.apiKey = encodeSecret(payload.apiKey);
   patch("providers", id, { name: "name", kind: "kind", baseUrl: "base_url", apiKey: "api_key", models: "models", enabled: "enabled" }, payload as Record<string, unknown>, ["models"]);
   const next = getProvider(id);
   if (!next) throw new Error(`provider not found: ${id}`);

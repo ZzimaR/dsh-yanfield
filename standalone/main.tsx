@@ -12,6 +12,7 @@ import css from "../client/styles.generated.css"
 import { applyTheme, applyUiFont, getStoredTheme, getStoredUiFont, setThemeRoots, syncSurfaceTheme } from "@/lib/ui/theme"
 import { setYanfieldPortal } from "@/lib/ui/portal"
 import { installAppLocaleBridge } from "@/lib/i18n/app-locale"
+import { handleBackupHash } from "@/lib/backup-handoff"
 import { YanfieldApp } from "../client/app"
 
 /** Tailwind v4 @property rules must be registered at document level to work
@@ -77,4 +78,5 @@ installAppLocaleBridge()
 const container = document.getElementById("root")
 if (container) {
   createRoot(container).render(<StandaloneDesk />)
+  handleBackupHash()
 }
