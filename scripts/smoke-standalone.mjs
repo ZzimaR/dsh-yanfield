@@ -1,0 +1,116 @@
+/**
+ * Standalone smoke test: boots dist/standalone/server.mjs in a temp dir
+ * (no DSH anywhere) and exercises static serving, the API surface,
+ * provider fallbacks, and the local auth adapter.
+ */
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { spawn } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import assert from "node:assert/strict"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const dir = await mkdtemp(path.join(tmpdir(), "yanfield-standalone-"))
+const dbPath = path.join(dir, "custom.db")
+
+const child = spawn(process.execPath, [path.join(root, "dist", "standalone", "server.mjs")], {
+  env: { ...process.env, YANFIELD_DB_PATH: dbPath, YANFIELD_PORT: "0", DEEPSEEK_API_KEY: "" },
+  stdio: ["ignore", "pipe", "pipe"],
+})
+
+let stdout = ""
+let stderr = ""
+child.stdout.on("data", (chunk) => { stdout += String(chunk) })
+child.stderr.on("data", (chunk) => { stderr += String(chunk) })
+
+function waitForReady(timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`独立版服务未在 ${timeoutMs}ms 内就绪\n${stdout}\n${stderr}`)), timeoutMs)
+    const check = () => {
+      for (const line of stdout.split(/\r?\n/)) {
+        if (!line.startsWith("{")) continue
+        try {
+          const parsed = JSON.parse(line)
+          if (parsed.event === "yanfield-standalone-ready" && parsed.url) {
+            clearTimeout(timer)
+            resolve(parsed.url)
+            return
+          }
+        } catch { /* not the ready line */ }
+      }
+    }
+    child.stdout.on("data", check)
+    check()
+  })
+}
+
+let failed = false
+try {
+  const url = await waitForReady(30000)
+  assert.ok(url.startsWith("http://127.0.0.1:"), "服务必须只绑定回环地址")
+
+  const page = await fetch(`${url}/`)
+  assert.equal(page.status, 200)
+  assert.ok((await page.text()).includes('id="root"'), "首页 HTML 缺少挂载点")
+
+  const app = await fetch(`${url}/app.js`)
+  assert.equal(app.status, 200)
+  assert.ok(app.headers.get("content-type")?.includes("javascript"))
+  assert.ok((await app.text()).length > 10000, "浏览器产物过小")
+
+  const system = await (await fetch(`${url}/yanfield/api/system`)).json()
+  assert.ok(system.version, "system 缺少版本")
+  assert.equal(system.dbPath, dbPath, "数据库路径没有跟随 YANFIELD_DB_PATH")
+
+  const novels = await (await fetch(`${url}/yanfield/api/novels`)).json()
+  assert.ok(Array.isArray(novels.items) && novels.items.length >= 1, "首次启动应有示例作品")
+  const baseline = novels.items.length
+
+  const created = await fetch(`${url}/yanfield/api/novels`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "独立版冒烟作品" }),
+  })
+  assert.equal(created.status, 201)
+  const novel = await created.json()
+  assert.ok(novel.id)
+  const removed = await fetch(`${url}/yanfield/api/novels/${novel.id}`, { method: "DELETE" })
+  assert.equal(removed.status, 200)
+  const after = await (await fetch(`${url}/yanfield/api/novels`)).json()
+  assert.equal(after.items.length, baseline, "删除作品后数量应还原")
+
+  const harness = await (await fetch(`${url}/yanfield/api/providers/harness`)).json()
+  assert.deepEqual(harness.routes, [], "无宿主时不应有 DSH 路由")
+  assert.equal(harness.current, null)
+
+  const providers = await (await fetch(`${url}/yanfield/api/providers`)).json()
+  assert.ok(providers.items.some((item) => item.kind === "demo"), "应内置离线演示服务")
+
+  const crossSite = await fetch(`${url}/yanfield/api/system`, { headers: { origin: "http://evil.example" } })
+  assert.equal(crossSite.status, 403, "跨站 Origin 必须被拒绝")
+
+  const notJson = await fetch(`${url}/yanfield/api/system`, {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: "action=open-data-dir",
+  })
+  assert.equal(notJson.status, 415, "非 JSON 请求必须被拒绝")
+
+  const missing = await fetch(`${url}/nope`)
+  assert.equal(missing.status, 404)
+
+  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, demo provider, no harness routes, cross-site rejection, JSON-only guard)")
+} catch (error) {
+  failed = true
+  console.error("[yanfield] standalone smoke FAILED:", error.message)
+  if (stderr) console.error(stderr)
+} finally {
+  child.kill("SIGTERM")
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill("SIGKILL"); resolve() }, 5000)
+    child.on("exit", () => { clearTimeout(timer); resolve() })
+  })
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+}
+if (failed) process.exit(1)

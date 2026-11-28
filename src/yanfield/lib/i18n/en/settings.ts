@@ -516,4 +516,10 @@ export const settings: Record<string, TranslateValue> = {
   "「{name}」已移除": "“{name}” removed",
   "砚田演示模型（离线，无需 Key）": "Yanfield demo model (offline, no key)",
   "砚田演示模型 · 正文": "Yanfield demo model · prose",
+  "界面语言": "Interface language",
+  "中文": "Chinese",
+  "大": "Large",
+  "特大": "Extra large",
+  "语言已切换": "Language switched",
+  "独立版界面语言即时生效；书稿内容不会被翻译。": "The standalone app switches language instantly; manuscripts are never translated.",
 }

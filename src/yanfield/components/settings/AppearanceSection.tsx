@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Palette, Sun, SunMoon, Type } from "lucide-react";
+import { Languages, Moon, Palette, Sun, SunMoon, Type } from "lucide-react";
 import { Card, Input, Segmented, Slider, Switch, useToast } from "@/components/ui/kit";
-import { useT } from "@/lib/i18n";
+import { setAppLocale } from "@/lib/i18n/app-locale";
+import { translateFor, useLocale, useT } from "@/lib/i18n";
+import { isStandaloneApp } from "@/lib/app-mode";
 import { applyTheme, applyUiFont, UI_FONT_OPTIONS, type ThemeMode, type UiFont } from "@/lib/ui/theme";
 import type { AppSettings } from "@/lib/types";
 
@@ -20,6 +22,7 @@ const THEME_OPTIONS: { value: ThemeMode; icon: React.ReactNode; label: string }[
 
 export function AppearanceSection({ settings, update }: AppearanceSectionProps) {
   const tr = useT();
+  const locale = useLocale();
   const { toast } = useToast();
   if (!settings) return null;
 
@@ -69,6 +72,35 @@ export function AppearanceSection({ settings, update }: AppearanceSectionProps) 
         </div>
         <p className="mt-2 text-[11px] text-ink-3">{tr("宣纸是暖白纸感，夜航是低亮度深色；跟随系统会随操作系统切换。")}</p>
       </Card>
+
+      {isStandaloneApp() ? (
+        <Card className="p-4">
+          <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <Languages className="size-3.5 text-ink-3" aria-hidden />
+            {tr("界面语言")}
+          </h3>
+          <div className="mt-3">
+            <Segmented
+              options={[
+                { value: "zh", label: tr("中文") },
+                { value: "en", label: "English" },
+              ]}
+              value={locale}
+              onChange={(value) => {
+                const next = value === "en" ? "en" : "zh";
+                if (next === locale) return;
+                setAppLocale(next);
+                toast({
+                  title: translateFor(next, "语言已切换"),
+                  description: next === "en" ? "English" : translateFor(next, "中文"),
+                  tone: "success",
+                });
+              }}
+            />
+          </div>
+          <p className="mt-2 text-[11px] text-ink-3">{tr("独立版界面语言即时生效；书稿内容不会被翻译。")}</p>
+        </Card>
+      ) : null}
 
       <Card className="p-4">
         <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
