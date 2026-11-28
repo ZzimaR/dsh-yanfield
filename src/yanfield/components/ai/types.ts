@@ -23,6 +23,7 @@ export interface AgentRequestContext {
   context: ContextConfig;
   mentions: MentionRef[];
   selection?: string;
+  scenePackText?: string;
   snapshot?: {
     kind: "world" | "character" | "location" | "foreshadow";
     id: string | null;

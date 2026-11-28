@@ -61,7 +61,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   run.requestContext = {
     chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
-    snapshot: request.snapshot, previousRunId, writingPreset: request.writingPreset, locale: request.locale,
+    snapshot: request.snapshot, scenePackText: request.scenePackText, previousRunId, writingPreset: request.writingPreset, locale: request.locale,
   }
   const action = { id: run.id, type: "agent-run" as const, label: "任务与改动", payload: { runId: run.id, requestContext: run.requestContext }, applied: false }
   if(request.sessionId) {
@@ -94,6 +94,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       const messages: AiMessage[] = [
         { role: "system", content: `You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review.\n${styleAssetsPrompt(repo.getSettings())}` },
         { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}${ragText ? `\n${ragText}\n` : ""}\n作者请求：${request.message}` },
+        ...(request.scenePackText ? [{ role: "user" as const, content: `[SCENE PACK — REFERENCE ONLY]\n${request.scenePackText}` }] : []),
       ]
       for await (const chunk of complete(messages, { temperature: 0.6 })) {
         if (chunk.type !== "delta") continue
@@ -105,6 +106,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     } else {
       const workspace = openWorkspace(novel, request, config, run, priorRun)
       if (ragText) workspace.materials.set("semantic-retrieval", { text: ragText })
+      if (request.scenePackText) workspace.materials.set("scene-pack", { text: request.scenePackText })
       const chapterTool = requestedChapterTool(request.message)
       const tools = chapterTool ? agentTools.filter(tool => ["search", "read", chapterTool].includes(tool.name)) : agentTools
       const toolTokens = estimateTokens(JSON.stringify(tools))
@@ -119,7 +121,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         customInstruction: config.customInstruction || undefined,
         semanticContext: ragText || undefined,
         current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, selection,
-          mentions: request.mentions, snapshot: request.snapshot, writingPreset: request.writingPreset },
+          mentions: request.mentions, snapshot: request.snapshot, scenePackText: request.scenePackText, writingPreset: request.writingPreset },
       }
       const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -

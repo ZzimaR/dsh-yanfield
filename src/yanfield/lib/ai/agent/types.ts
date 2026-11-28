@@ -79,7 +79,7 @@ export interface AgentDiagnostic {
 export interface AgentRun {
   id: string; novelId: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
+  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "scenePackText" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
   status: "running" | "ready" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -107,6 +107,7 @@ export interface AgentRequest {
   mentions?: { type: string; id: string; label: string }[];
   selection?: string;
   selectionReference?: import("@/lib/editor/selection-reference").SelectionReference;
+  scenePackText?: string;
 }
 export const ENTITY_LABEL: Record<EntityKind, string> = {
   chapter: "正文", blueprint: "章纲", character: "角色", world: "设定", location: "地点", foreshadow: "伏笔", outline: "总纲", "volume-outline": "卷纲",

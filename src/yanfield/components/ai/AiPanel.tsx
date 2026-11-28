@@ -137,6 +137,7 @@ function readAgentRequestContext(message: UIMessage): AgentRequestContext | unde
     context: value.context,
     mentions,
     selection: typeof value.selection === "string" ? value.selection : undefined,
+    scenePackText: typeof value.scenePackText === "string" ? value.scenePackText : undefined,
     snapshot,
   };
 }
@@ -302,7 +303,7 @@ export function AiPanel({
   const [referenceSnapshots,setReferenceSnapshots]=React.useState<Record<string,HandOffDetail["snapshot"]>>({});
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
-  const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;targetChapterId?:string } | null>(null);
+  const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;scenePackText?:string;targetChapterId?:string } | null>(null);
   const pendingAutoSendRef=React.useRef<string|null>(null);
   const sendingRef=React.useRef(false);
   const [preparing,setPreparing]=React.useState(false);
@@ -381,7 +382,7 @@ export function AiPanel({
         setDrafts(prev=>({...prev,[activeKey]:detail.prompt}));
         setMentionMap(prev=>({...prev,[activeKey]:detail.reference?[detail.reference]:[]}));
         setReferenceSnapshots(prev=>({...prev,[activeKey]:undefined}));
-        setTask({id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot,selection:detail.selection,targetChapterId:detail.reference?.type==="chapter"?detail.reference.id:undefined});
+        setTask({id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot,selection:detail.selection,scenePackText:detail.scenePackText,targetChapterId:detail.reference?.type==="chapter"?detail.reference.id:undefined});
       }
       if(detail.autoSend)pendingAutoSendRef.current=detail.prompt;
       setFocusSignal((value) => value + 1);
@@ -487,6 +488,7 @@ export function AiPanel({
           ? (task ? task.selection : bridge?.getSelectionText().trim() || undefined)
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
+      scenePackText: retryMessage ? savedRequest?.scenePackText : task?.scenePackText,
     };
     const selection=requestContext.selection;
     const writingPreset = retryMessage ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
@@ -538,7 +540,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
+      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,scenePackText:requestContext.scenePackText,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;

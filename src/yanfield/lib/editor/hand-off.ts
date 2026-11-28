@@ -16,6 +16,8 @@ export interface HandOffDetail {
   autoSend?:boolean;
   referenceOnly?:boolean;
   prompt: string;
+  /** Structured reference material kept separate from the author's instruction. */
+  scenePackText?: string;
   snapshot?:{kind:"world"|"character"|"location"|"foreshadow";id:string|null;fields:Record<string,unknown>};
 }
 

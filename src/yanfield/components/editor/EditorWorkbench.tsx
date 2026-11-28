@@ -33,6 +33,7 @@ import type { AppSettings, Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
 import { WritingToolsPanel } from "./WritingToolsPanel";
 import { ReferenceWindowsHost } from "./ReferenceWindows";
+import { NarrativeWorkbenchHost } from "@/components/narrative/NarrativeWorkbenchHost";
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -823,14 +824,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         )}
 
         <div className="relative flex min-h-0 flex-1">
-          {/* 左栏：目录 / 章纲 / 设定 / 档案（仅 ≥768 内联）。
+          {/* 左栏：目录 / 章纲 / 设定 / 档案 / 叙事（仅 ≥768 内联）。
               桌面下始终挂载，折叠 / 沉浸只切显隐：各面板不卸载，页签、草稿与已拉取的数据都保留 */}
           {isDesktop ? (
             <>
               <aside
                 style={{ width: Math.min(leftPanel.width, panelWidth * 0.28) }}
                 className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
-                aria-label={tr("目录、章纲、设定、档案与图谱")}
+                aria-label={tr("目录、章纲、设定、档案与叙事")}
                 aria-hidden={leftInlineVisible ? undefined : true}
               >
                 <LeftPanel
@@ -988,7 +989,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           </aside>
         </div>
 
-        {/* 窄屏：目录 / 章纲 / 设定 / 档案 抽屉 */}
+        {/* 窄屏：目录 / 章纲 / 设定 / 档案 / 叙事 抽屉 */}
         <Sheet
           open={!isDesktop && drawerLeftOpen && !immersive}
           onClose={() => setDrawerLeftOpen(false)}
@@ -1013,6 +1014,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         </Sheet>
 
         <ReferenceWindowsHost novelId={novelId} />
+        <NarrativeWorkbenchHost novelId={novelId} currentChapterId={chapterId} onSelectChapter={selectChapter} />
 
         <WritingToolsPanel
           open={writingToolsOpen}

@@ -84,7 +84,7 @@ Settings → AI & context → Local RAG configures an OpenAI-compatible embeddin
 
 ## Knowledge graph and timeline
 
-The editor's left panel has a new Graph tab: character relationships, world/location hierarchy, and foreshadow planting/payoff edges with explicit structural bases. Dangling references, orphan archives, and duplicate archives appear as data notes. The timeline follows current volume/chapter order and preserves each archive's story time and events. This first version is read-only and does not infer relationships from free text.
+The editor's left panel has a new Story tab: character relationships, world/location hierarchy, and foreshadow planting/payoff edges with explicit structural bases. Dangling references, orphan archives, and duplicate archives appear as data notes. The timeline follows current volume/chapter order and preserves each archive's story time and events. This first version is read-only and does not infer relationships from free text.
 
 ## Multi-model comparison
 
@@ -98,6 +98,17 @@ The AI panel header has a Multi-model comparison Sheet. Choose 2–4 models to g
 - **Read-aloud proofreading**: sentence-level playback of the live draft with rate, system voice, and character voice rotation. Click a sentence to jump; stopping or changing chapters cancels playback.
 - **Tear-out reference windows**: outlines, reference packs, archives, and golden snippets can be detached into draggable, resizable, minimizable FloatWindows owned by the workbench rather than the left drawer.
 - **Style assets**: global style DNA, forbidden words, and private golden snippets are injected into agents and prose-writing calls with a total prompt budget. Snippets guide style only and never override author instructions.
+
+## Story workbench (M4.2)
+
+- **Foreshadow board**: four columns for planted, advancing, paid, and dropped items. Drag cards or use status buttons; saves reuse the foreshadow API's timestamp conflict checks.
+- **Story lanes**: compare main-plot beats and each foreshadow's planted-to-payoff span in global volume/chapter order.
+- **Pacing chart**: overlay chapter word count, estimated story intensity, and archive conflicts. Intensity combines suspense, twists, word count, and conflicts; chapters without an authored outline have no intensity point.
+- **Graph timeline slider**: hide future chapters and foreshadows by chapter progress in the relationship-graph Sheet and filter the story timeline with it. Book data is never modified.
+- **Scene pack**: gather revealed characters, places, related world settings, active foreshadows, and the previous chapter's archive from the current scene plan. Hidden, unrevealed, resolved, and future materials are excluded.
+- **Send to AI**: the pack travels as a separate context field, not as author instructions or chat history. The author confirms before sending, AI changes still require review, and retries restore the original pack.
+
+Narrative data is derived read-only without new database tables. The board changes existing foreshadow statuses but does not persist within-column ordering or lane layouts. Scene characters and places use exact name/alias matching; ambiguous or unmatched content is reported conservatively. Intensity is a pacing aid, not a writing-quality score.
 
 ## Updates and signing
 
@@ -117,9 +128,10 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 smoke.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
+- `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

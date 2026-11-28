@@ -36,7 +36,7 @@ export function buildNovelGraph(novelId: string): NovelGraph {
     for (const [index, relation] of character.relations.entries()) {
       const targetId = `character:${relation.targetId}`;
       if (!nodeIds.has(targetId)) {
-        issues.push({ code: "missing-target", message: `角色「${character.name}」的关系目标已不存在`, sourceId: `character:${character.id}`, targetId: relation.targetId })
+        issues.push({ code: "missing-target", message: `角色「${character.name}」的关系目标已不存在`, sourceId: `character:${character.id}`, sourceTitle: character.name, targetId: relation.targetId })
         continue
       }
       edges.push({ id: `character:${character.id}:${index}`, sourceId: `character:${character.id}`, targetId, kind: "character-relation", label: relation.relation, note: relation.note })
@@ -51,7 +51,7 @@ export function buildNovelGraph(novelId: string): NovelGraph {
     if (!world.parentId) continue
     const targetId = `world:${world.parentId}`;
     if (!nodeIds.has(targetId)) {
-      issues.push({ code: "missing-target", message: `设定「${world.title}」的父设定已不存在`, sourceId: `world:${world.id}`, targetId: world.parentId })
+      issues.push({ code: "missing-target", message: `设定「${world.title}」的父设定已不存在`, sourceId: `world:${world.id}`, sourceTitle: world.title, targetId: world.parentId })
       continue
     }
     edges.push({ id: `world-parent:${world.id}`, sourceId: `world:${world.id}`, targetId, kind: "world-parent" })
@@ -65,7 +65,7 @@ export function buildNovelGraph(novelId: string): NovelGraph {
     if (!location.parentId) continue
     const targetId = `location:${location.parentId}`;
     if (!nodeIds.has(targetId)) {
-      issues.push({ code: "missing-target", message: `地点「${location.name}」的父地点已不存在`, sourceId: `location:${location.id}`, targetId: location.parentId })
+      issues.push({ code: "missing-target", message: `地点「${location.name}」的父地点已不存在`, sourceId: `location:${location.id}`, sourceTitle: location.name, targetId: location.parentId })
       continue
     }
     edges.push({ id: `location-parent:${location.id}`, sourceId: `location:${location.id}`, targetId, kind: "location-parent" })
@@ -78,7 +78,7 @@ export function buildNovelGraph(novelId: string): NovelGraph {
       if (!chapterId) continue
       const targetId = `chapter:${chapterId}`;
       if (!nodeIds.has(targetId)) {
-        issues.push({ code: "missing-target", message: `伏笔「${foreshadow.title}」关联的章节已不存在`, sourceId: `foreshadow:${foreshadow.id}`, targetId: chapterId })
+        issues.push({ code: "missing-target", message: `伏笔「${foreshadow.title}」关联的章节已不存在`, sourceId: `foreshadow:${foreshadow.id}`, sourceTitle: foreshadow.title, targetId: chapterId })
         continue
       }
       edges.push({ id: `${kind}:${foreshadow.id}`, sourceId: `foreshadow:${foreshadow.id}`, targetId, kind })
@@ -89,9 +89,9 @@ export function buildNovelGraph(novelId: string): NovelGraph {
   for (const archive of repo.listArchives(novelId)) {
     const chapter = archive.chapterId ? chapterById.get(archive.chapterId) : undefined;
     if (!archive.chapterId || !chapter) {
-      issues.push({ code: "orphan-archive", message: `档案「${archive.chapterTitle}」未关联有效章节`, sourceId: archive.id })
+      issues.push({ code: "orphan-archive", message: `档案「${archive.chapterTitle}」未关联有效章节`, sourceId: archive.id, sourceTitle: archive.chapterTitle })
     } else if (seenArchives.has(archive.chapterId)) {
-      issues.push({ code: "duplicate-archive", message: `章节「${chapter.title}」存在多份档案`, sourceId: archive.id, targetId: archive.chapterId })
+      issues.push({ code: "duplicate-archive", message: `章节「${chapter.title}」存在多份档案`, sourceId: archive.id, sourceTitle: chapter.title, targetId: archive.chapterId })
     }
     if (archive.chapterId) seenArchives.add(archive.chapterId)
     const entries = archive.timeline.length ? archive.timeline : archive.chapterSummary ? [{ storyTime: "", event: archive.chapterSummary }] : []

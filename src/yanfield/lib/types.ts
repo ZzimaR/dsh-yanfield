@@ -832,6 +832,7 @@ export interface GraphIssue {
   message: string;
   sourceId?: string;
   targetId?: string;
+  sourceTitle?: string;
 }
 
 export interface NovelGraph {
@@ -840,6 +841,82 @@ export interface NovelGraph {
   edges: GraphEdge[];
   timeline: GraphTimelineEntry[];
   issues: GraphIssue[];
+}
+
+export type NarrativeIssueCode =
+  | "missing-planted-chapter"
+  | "missing-payoff-chapter"
+  | "payoff-before-planted"
+  | "paid-without-payoff"
+  | "advanced-without-planted"
+  | "orphan-archive"
+  | "duplicate-archive";
+
+export interface NarrativeIssue {
+  code: NarrativeIssueCode;
+  title: string;
+  chapterId?: string;
+  foreshadowId?: string;
+}
+
+export interface NarrativeChapter {
+  id: string;
+  title: string;
+  volumeId: string | null;
+  volumeTitle: string;
+  /** Zero-based order across volumes, followed by unassigned chapters. */
+  orderIndex: number;
+  status: ChapterStatus;
+  wordCount: number;
+  targetWords: number;
+  hasBlueprint: boolean;
+  sceneCount: number;
+  goal: string;
+  hasConflict: boolean;
+  suspense: "low" | "medium" | "high" | null;
+  twist: "low" | "medium" | "high" | null;
+  /** Archive continuity conflicts, not the chapter's dramatic conflict. */
+  conflictCount: number;
+  archiveStatus: ArchiveStatus | null;
+  plantedCount: number;
+  payoffCount: number;
+  /** 0–10 estimate; null when no authored blueprint exists. */
+  intensity: number | null;
+}
+
+export interface NarrativeForeshadow extends Foreshadow {
+  plantedOrder: number | null;
+  payoffOrder: number | null;
+  plantedTitle: string | null;
+  payoffTitle: string | null;
+  span: number | null;
+  hasValidEndpoints: boolean;
+}
+
+export interface NarrativeOverview {
+  novelId: string;
+  chapters: NarrativeChapter[];
+  foreshadows: NarrativeForeshadow[];
+  issues: NarrativeIssue[];
+}
+
+export interface ScenePackEntry {
+  kind: "character" | "location" | "world" | "foreshadow" | "archive";
+  id: string;
+  title: string;
+  summary: string;
+}
+
+export interface ScenePack {
+  novelId: string;
+  chapterId: string;
+  chapterTitle: string;
+  goal: string;
+  conflict: string;
+  emotionalArc: string;
+  scenes: ScenePlan[];
+  entries: ScenePackEntry[];
+  unresolved: string[];
 }
 
 export interface SearchResult {

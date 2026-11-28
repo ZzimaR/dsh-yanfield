@@ -161,6 +161,7 @@ export const server: Record<string, TranslateValue> = {
 
   // 作品、章节与所属关系
   "作品不存在": "Book not found",
+  "缺少章节参数": "A chapter parameter is required",
   "悬念强度只能是 low、medium、high": "Suspense level must be low, medium, or high",
   "转折强度只能是 low、medium、high": "Twist level must be low, medium, or high",
   "章节不存在": "Chapter not found",

@@ -9,10 +9,10 @@ import { ArchiveInlinePanel } from "./ArchiveInlinePanel";
 import { ChapterTree } from "./ChapterTree";
 import { CodexPanel } from "./CodexPanel";
 import { OutlineInlinePanel } from "./OutlineInlinePanel";
-import { RelationsPanel } from "./RelationsPanel";
+import { NarrativeWorkbenchPanel } from "@/components/narrative/NarrativeWorkbenchPanel";
 import { useT } from "@/lib/i18n";
 
-/** 左栏四个标签页：目录 / 章纲 / 设定 / 档案 */
+/** 左栏五个标签页：目录 / 章纲 / 设定 / 档案 / 叙事 */
 export type EditorLeftTab = EditorTab | "codex" | "relations";
 
 function isEditorLeftTab(value: unknown): value is EditorLeftTab {
@@ -31,7 +31,7 @@ interface LeftPanelProps {
   onSelectChapter: (chapterId: string) => Promise<boolean>;
 }
 
-/** 编辑器左栏：目录 / 章纲 / 设定 / 档案 四个标签页 */
+/** 编辑器左栏：目录 / 章纲 / 设定 / 档案 / 叙事 五个标签页 */
 export const LeftPanel = React.memo(function LeftPanel({
   novelId,
   tree,
@@ -57,7 +57,7 @@ export const LeftPanel = React.memo(function LeftPanel({
     { value: "outline", label: tr("章纲"), icon: <ScrollText className="size-3.5" /> },
     { value: "codex", label: tr("设定"), icon: <BookOpen className="size-3.5" /> },
     { value: "archives", label: tr("档案"), icon: <Archive className="size-3.5" /> },
-    { value: "relations", label: tr("图谱"), icon: <Network className="size-3.5" /> },
+    { value: "relations", label: tr("叙事"), icon: <Network className="size-3.5" /> },
   ];
 
   return (
@@ -122,8 +122,8 @@ export const LeftPanel = React.memo(function LeftPanel({
           </div>
         ) : null}
         {visited.has("relations") ? (
-          <div className={tab === "relations" ? "h-full min-h-0" : "hidden"}>
-            <RelationsPanel novelId={novelId} currentChapterId={currentChapterId} onSelectChapter={onSelectChapter} />
+          <div className={tab === "relations" ? "h-full min-h-0 overflow-y-auto scroll-thin" : "hidden"}>
+            <NarrativeWorkbenchPanel novelId={novelId} currentChapterId={currentChapterId} onSelectChapter={onSelectChapter} />
           </div>
         ) : null}
       </div>

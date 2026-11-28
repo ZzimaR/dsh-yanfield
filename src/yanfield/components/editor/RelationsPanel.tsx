@@ -5,7 +5,7 @@ import { Archive, GitBranch, Network, TriangleAlert } from "lucide-react";
 import { Badge, Button, Dialog, Spinner } from "@/components/ui/kit";
 import { useApi } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
-import type { GraphNode, NovelGraph } from "@/lib/types";
+import type { GraphIssue, GraphNode, NovelGraph } from "@/lib/types";
 import { KINDS, RelationGraph } from "./RelationGraph";
 
 const KIND_LABEL: Record<GraphNode["kind"], string> = {
@@ -22,6 +22,15 @@ export function RelationsPanel({ novelId, currentChapterId, onSelectChapter }: {
   const nodes = graph?.nodes.filter((node) => filter === "all" || node.kind === filter) ?? []
   const selected = graph?.nodes.find((node) => node.id === selectedId)
   const connections = graph?.edges.filter((edge) => edge.sourceId === selectedId || edge.targetId === selectedId) ?? []
+  const issueText = (issue: GraphIssue): string => {
+    const name = issue.sourceTitle ?? "";
+    if (issue.code === "orphan-archive") return tr("档案「{title}」未关联有效章节", { title: name });
+    if (issue.code === "duplicate-archive") return tr("章节「{title}」存在多份档案", { title: name });
+    if (issue.sourceId?.startsWith("character:")) return tr("角色「{title}」的关系目标已不存在", { title: name });
+    if (issue.sourceId?.startsWith("world:")) return tr("设定「{title}」的父设定已不存在", { title: name });
+    if (issue.sourceId?.startsWith("location:")) return tr("地点「{title}」的父地点已不存在", { title: name });
+    return tr("伏笔「{title}」关联的章节已不存在", { title: name });
+  };
 
   if (!graph) return <div className="p-3 text-[11px] text-ink-3">{api.loading ? <Spinner size="sm" /> : api.error || tr("无法读取关系数据")}</div>
 
@@ -83,7 +92,7 @@ export function RelationsPanel({ novelId, currentChapterId, onSelectChapter }: {
       {graph.issues.length ? (
         <details className="rounded-md border border-gold/30 bg-gold/5 p-2.5">
           <summary className="flex cursor-pointer items-center gap-1.5 text-[11px] text-gold"><TriangleAlert className="size-3.5" aria-hidden />{tr("数据提示")} · {graph.issues.length}</summary>
-          <ul className="mt-2 space-y-1 text-[10px] leading-5 text-ink-3">{graph.issues.slice(0, 30).map((issue, index) => <li key={`${issue.code}:${index}`}>{issue.message}</li>)}</ul>
+          <ul className="mt-2 space-y-1 text-[10px] leading-5 text-ink-3">{graph.issues.slice(0, 30).map((issue, index) => <li key={`${issue.code}:${index}`}>{issueText(issue)}</li>)}</ul>
         </details>
       ) : null}
 

@@ -41,7 +41,7 @@ const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:outline", tab: "outline", label: "打开章纲", hint: "总纲、卷纲、本章章纲", icon: <ScrollText className="size-4" /> },
   { kind: "tab", key: "tab:codex", tab: "codex", label: "打开设定", hint: "角色、地点、世界观、伏笔", icon: <BookOpen className="size-4" /> },
   { kind: "tab", key: "tab:archives", tab: "archives", label: "打开档案", hint: "逐章故事档案与冲突", icon: <Archive className="size-4" /> },
-  { kind: "tab", key: "tab:relations", tab: "relations", label: "打开图谱", hint: "结构化关系与故事时间线", icon: <Network className="size-4" /> },
+  { kind: "tab", key: "tab:relations", tab: "relations", label: "打开叙事", hint: "伏笔、关系图与故事时间线", icon: <Network className="size-4" /> },
 ];
 
 const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
