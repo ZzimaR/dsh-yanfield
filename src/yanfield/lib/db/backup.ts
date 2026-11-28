@@ -20,7 +20,7 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "volumes", "chapters", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "novels", "volumes", "chapters", "rag_chunks", "rag_vectors", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "chat_sessions",
   "chat_messages", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
   "providers", "app_settings", "word_snapshots",
@@ -123,6 +123,8 @@ function insertRows(db: DB, table: Table, rows: Row[], allowDefaults = false): v
 
 const scopedLinks = [
   ["chapters", "volume_id", "volumes"],
+  ["rag_chunks", "chapter_id", "chapters"],
+  ["rag_vectors", "chunk_id", "rag_chunks"],
   ["volume_outlines", "volume_id", "volumes"],
   ["chapter_blueprints", "chapter_id", "chapters"],
   ["chapter_versions", "chapter_id", "chapters"],
@@ -247,7 +249,7 @@ function selectRows(rows: Rows, selected: Set<string>): Rows {
   ])) as Rows
 }
 
-const rowLinks = ["id", "novel_id", "volume_id", "chapter_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id"]
+const rowLinks = ["id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id"]
 
 function copyIds(rows: Rows): Map<string, string> {
   const ids = new Map<string, string>()

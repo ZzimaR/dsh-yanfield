@@ -7,5 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = handle(async (request) => {
   const q = queryParam(request, "q")?.trim() ?? "";
-  return ok({ items: q ? repo.search(q) : [] });
+  const novelId = queryParam(request, "novelId")?.trim() || undefined;
+  return ok({ items: q ? repo.search(q, novelId) : [] });
 });

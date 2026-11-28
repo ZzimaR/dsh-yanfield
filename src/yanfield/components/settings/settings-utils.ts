@@ -80,6 +80,7 @@ export function mergeSettings(current: AppSettings, patch: Partial<AppSettings>)
       : current.models,
     customAgent: patch.customAgent ? { ...current.customAgent, ...patch.customAgent } : current.customAgent,
     aiPricing: patch.aiPricing ? { ...current.aiPricing, ...patch.aiPricing } : current.aiPricing,
+    rag: patch.rag ? { ...current.rag, ...patch.rag } : current.rag,
   };
 }
 
@@ -103,6 +104,9 @@ export function mergePatches(
   }
   if (pending.aiPricing || patch.aiPricing) {
     next.aiPricing = { ...(pending.aiPricing ?? {}), ...(patch.aiPricing ?? {}) } as AppSettings["aiPricing"];
+  }
+  if (pending.rag || patch.rag) {
+    next.rag = { ...(pending.rag ?? {}), ...(patch.rag ?? {}) } as AppSettings["rag"];
   }
   return next;
 }

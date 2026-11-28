@@ -11,6 +11,7 @@ import { DEFAULT_CONTEXT_CONFIG, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS, type App
 import { cn } from "@/lib/ui/cn";
 import { AiSpendLine } from "@/components/ai/AiSpendLine";
 import { BUDGET_OPTIONS } from "@/components/ai/model-info";
+import { RagSection } from "./RagSection";
 
 export interface ContextSectionProps {
   settings: AppSettings | undefined;
@@ -342,6 +343,7 @@ export function ContextSection({ settings, update }: ContextSectionProps) {
           hint={tr("{count}/{limit} 字 · 留空则不加", { count: context.customInstruction.length, limit: CUSTOM_INSTRUCTION_LIMIT })}
         />
       </Card>
+      <RagSection settings={settings} update={update} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, FileText, ListTree, MapPin, MapPinned, ScrollText, Search, User } from "lucide-react";
+import { Archive, BookOpen, FileText, ListTree, MapPin, MapPinned, Network, ScrollText, Search, User } from "lucide-react";
 import { Dialog, Input, Kbd, Spinner } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { cn } from "@/lib/ui/cn";
@@ -41,6 +41,7 @@ const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:outline", tab: "outline", label: "打开章纲", hint: "总纲、卷纲、本章章纲", icon: <ScrollText className="size-4" /> },
   { kind: "tab", key: "tab:codex", tab: "codex", label: "打开设定", hint: "角色、地点、世界观、伏笔", icon: <BookOpen className="size-4" /> },
   { kind: "tab", key: "tab:archives", tab: "archives", label: "打开档案", hint: "逐章故事档案与冲突", icon: <Archive className="size-4" /> },
+  { kind: "tab", key: "tab:relations", tab: "relations", label: "打开图谱", hint: "结构化关系与故事时间线", icon: <Network className="size-4" /> },
 ];
 
 const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
@@ -50,6 +51,7 @@ const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
   location: "地点",
   world: "设定",
   archive: "档案",
+  foreshadow: "伏笔",
 };
 
 function resultIcon(type: SearchResult["type"]): React.ReactNode {
@@ -109,7 +111,7 @@ export function CommandPalette({
     let cancelled = false;
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void apiGet<{ items: SearchResult[] }>(`/api/search?q=${encodeURIComponent(keyword)}`)
+      void apiGet<{ items: SearchResult[] }>(`/api/search?q=${encodeURIComponent(keyword)}&novelId=${encodeURIComponent(novelId)}`)
         .then((data) => {
           if (cancelled) return;
           const items = (data?.items ?? []).filter(
@@ -155,7 +157,7 @@ export function CommandPalette({
         onOpenChapter(result.chapterId ?? result.id);
         return;
       }
-      if (result.type === "character" || result.type === "world" || result.type === "location") {
+      if (result.type === "character" || result.type === "world" || result.type === "location" || result.type === "foreshadow") {
         onOpenTab("codex");
         // 切页签到 CodexPanel 挂载、再到 /api 数据返回之间有异步窗口：
         // 先暂存请求（面板挂载后取走重试），再派发事件；两者都做，避免竞态丢卡片。

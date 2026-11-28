@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CodexItem, CodexTurn } from "@/lib/ai/codex";
-import type { AiChatRequest, AiStreamEvent, AiTaskRequest } from "@/lib/types";
+import type { AiChatRequest, AiStreamEvent, AiTaskRequest, CompareRequest, CompareStreamEvent } from "@/lib/types";
 import { getYanfieldLocale, t } from "@/lib/i18n/core";
 
 export class ApiError extends Error {
@@ -124,12 +124,12 @@ export function useApi<T>(url: string | null, deps: unknown[] = []): UseApiState
 
 /* ============================== AI 流式请求 ============================== */
 
-export interface StreamHandlers {
-  onEvent: (event: AiStreamEvent) => void;
+export interface StreamHandlers<T = AiStreamEvent> {
+  onEvent: (event: T) => void;
   signal?: AbortSignal;
 }
 
-async function consumeSse(res: Response, handlers: StreamHandlers): Promise<void> {
+async function consumeSse<T = AiStreamEvent>(res: Response, handlers: StreamHandlers<T>): Promise<void> {
   if (!res.ok) {
     let message = t("AI 请求失败（{status}）", { status: res.status });
     try {
@@ -144,27 +144,35 @@ async function consumeSse(res: Response, handlers: StreamHandlers): Promise<void
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let split = buffer.indexOf("\n\n");
-    while (split >= 0) {
-      const chunk = buffer.slice(0, split);
-      buffer = buffer.slice(split + 2);
-      for (const line of chunk.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
-        try {
-          handlers.onEvent(JSON.parse(payload) as AiStreamEvent);
-        } catch {
-          /* 忽略无法解析的心跳行 */
-        }
-      }
-      split = buffer.indexOf("\n\n");
+  let completed = false;
+  const emit = (block: string) => {
+    for (const line of block.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      let event: T;
+      try { event = JSON.parse(payload) as T } catch { continue }
+      handlers.onEvent(event);
     }
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) { completed = true; break }
+      buffer += decoder.decode(value, { stream: true });
+      let split = /\r?\n\r?\n/.exec(buffer);
+      while (split) {
+        emit(buffer.slice(0, split.index));
+        buffer = buffer.slice(split.index + split[0].length);
+        split = /\r?\n\r?\n/.exec(buffer);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) emit(buffer);
+  } finally {
+    if (!completed) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
 }
 
@@ -179,6 +187,10 @@ export function streamAiChat(req: AiChatRequest, handlers: StreamHandlers): Prom
 
 export function streamAiAgent(req: import("@/lib/ai/agent/types").AgentRequest, handlers: StreamHandlers): Promise<void> {
   return fetch(apiUrl("/api/ai/agent"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ ...req, locale: getYanfieldLocale() }),signal:handlers.signal}).then(res=>consumeSse(res,handlers));
+}
+
+export function streamAiCompare(req: CompareRequest, handlers: StreamHandlers<CompareStreamEvent>): Promise<void> {
+  return fetch(apiUrl("/api/ai/compare"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ ...req, locale: getYanfieldLocale() }),signal:handlers.signal}).then(res=>consumeSse(res,handlers));
 }
 
 export function streamAiCodex(

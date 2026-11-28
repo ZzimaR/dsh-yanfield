@@ -5,7 +5,7 @@
 import { ApiError } from "@/lib/api-utils";
 import { MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "@/lib/types";
 import { unifyModelSettings } from "@/lib/model-settings";
-import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig } from "@/lib/types";
+import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig, RagConfig } from "@/lib/types";
 import { AGENT_IDS, isObject, pickEnum, pickFields, type FieldSpec, type Json } from "./http";
 
 type Models = AppSettings["models"];
@@ -176,6 +176,29 @@ function mergePricing(current: AiPricing, raw: unknown): AiPricing {
   return next;
 }
 
+function mergeRag(current: RagConfig, raw: unknown): RagConfig {
+  if (!isObject(raw)) throw new ApiError("rag 必须是对象", 400);
+  const next: RagConfig = { ...current };
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== "boolean") throw new ApiError("rag.enabled 必须是布尔值", 400);
+    next.enabled = raw.enabled;
+  }
+  if (raw.providerId !== undefined) {
+    if (raw.providerId !== null && typeof raw.providerId !== "string") throw new ApiError("rag.providerId 必须是字符串或 null", 400);
+    next.providerId = raw.providerId as string | null;
+  }
+  if (raw.model !== undefined) {
+    if (typeof raw.model !== "string") throw new ApiError("rag.model 必须是字符串", 400);
+    next.model = raw.model.trim().slice(0, 200);
+  }
+  if (raw.topK !== undefined) {
+    const value = Number(raw.topK);
+    if (!Number.isInteger(value) || value < 1 || value > 20) throw new ApiError("rag.topK 必须是 1 至 20", 400);
+    next.topK = value;
+  }
+  return next;
+}
+
 export function buildSettingsPatch(current: AppSettings, body: Json): Partial<AppSettings> {
   const patch = pickFields<AppSettings>(body, SIMPLE_FIELDS);
   if (patch.editorFontSize !== undefined) patch.editorFontSize = clampInt(patch.editorFontSize, 12, 36);
@@ -224,5 +247,6 @@ export function buildSettingsPatch(current: AppSettings, body: Json): Partial<Ap
     patch.agentOverrides = mergeAgentOverrides(current.agentOverrides, body.agentOverrides);
   }
   if (body.aiPricing !== undefined) patch.aiPricing = mergePricing(current.aiPricing, body.aiPricing);
+  if (body.rag !== undefined) patch.rag = mergeRag(current.rag, body.rag);
   return patch;
 }

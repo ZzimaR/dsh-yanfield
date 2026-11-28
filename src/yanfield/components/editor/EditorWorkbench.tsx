@@ -181,7 +181,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (!panelWidth || appliedTabLink.current === linkedTab) return;
     appliedTabLink.current = linkedTab;
     const tab = linkedTab === "bible" ? "codex" : linkedTab;
-    if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives") {
+    if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations") {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
       else setDrawerLeftOpen(true);
@@ -675,7 +675,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         event.preventDefault();
         toggleImmersive();
       },
-      // 直达左栏四个页签（浏览器保留 Ctrl/Cmd+1..9，改用 mod+shift+数字）
+      // 直达左栏页签（浏览器保留 Ctrl/Cmd+1..9，改用 mod+shift+数字）
       "mod+shift+1": (event) => {
         event.preventDefault();
         openLeftTab("toc");
@@ -691,6 +691,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       "mod+shift+4": (event) => {
         event.preventDefault();
         openLeftTab("archives");
+      },
+      "mod+shift+5": (event) => {
+        event.preventDefault();
+        openLeftTab("relations");
       },
       // 命令面板
       "mod+k": (event) => {
@@ -728,7 +732,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   React.useEffect(() => {
     const openPanel = (event: Event) => {
       const next = (event as CustomEvent<{ tab?: EditorLeftTab }>).detail?.tab;
-      if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives") return;
+      if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives" && next !== "relations") return;
       openLeftTab(next);
     };
     const openAi = () => {
@@ -819,7 +823,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
               <aside
                 style={{ width: Math.min(leftPanel.width, panelWidth * 0.28) }}
                 className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
-                aria-label={tr("目录、章纲、设定与档案")}
+                aria-label={tr("目录、章纲、设定、档案与图谱")}
                 aria-hidden={leftInlineVisible ? undefined : true}
               >
                 <LeftPanel

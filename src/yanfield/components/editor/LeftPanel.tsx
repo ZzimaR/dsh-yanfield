@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, ListTree, ScrollText } from "lucide-react";
+import { Archive, BookOpen, ListTree, Network, ScrollText } from "lucide-react";
 import { type TabItem } from "@/components/ui/kit";
 import type { EditorTab, NovelTree, TreeActions } from "@/lib/editor/types";
 import { cn } from "@/lib/ui/cn";
@@ -9,13 +9,14 @@ import { ArchiveInlinePanel } from "./ArchiveInlinePanel";
 import { ChapterTree } from "./ChapterTree";
 import { CodexPanel } from "./CodexPanel";
 import { OutlineInlinePanel } from "./OutlineInlinePanel";
+import { RelationsPanel } from "./RelationsPanel";
 import { useT } from "@/lib/i18n";
 
 /** 左栏四个标签页：目录 / 章纲 / 设定 / 档案 */
-export type EditorLeftTab = EditorTab | "codex";
+export type EditorLeftTab = EditorTab | "codex" | "relations";
 
 function isEditorLeftTab(value: unknown): value is EditorLeftTab {
-  return value === "toc" || value === "outline" || value === "codex" || value === "archives";
+  return value === "toc" || value === "outline" || value === "codex" || value === "archives" || value === "relations";
 }
 
 interface LeftPanelProps {
@@ -56,6 +57,7 @@ export const LeftPanel = React.memo(function LeftPanel({
     { value: "outline", label: tr("章纲"), icon: <ScrollText className="size-3.5" /> },
     { value: "codex", label: tr("设定"), icon: <BookOpen className="size-3.5" /> },
     { value: "archives", label: tr("档案"), icon: <Archive className="size-3.5" /> },
+    { value: "relations", label: tr("图谱"), icon: <Network className="size-3.5" /> },
   ];
 
   return (
@@ -117,6 +119,11 @@ export const LeftPanel = React.memo(function LeftPanel({
         {visited.has("archives") ? (
           <div className={tab === "archives" ? "h-full min-h-0" : "hidden"}>
             <ArchiveInlinePanel novelId={novelId} />
+          </div>
+        ) : null}
+        {visited.has("relations") ? (
+          <div className={tab === "relations" ? "h-full min-h-0" : "hidden"}>
+            <RelationsPanel novelId={novelId} currentChapterId={currentChapterId} onSelectChapter={onSelectChapter} />
           </div>
         ) : null}
       </div>

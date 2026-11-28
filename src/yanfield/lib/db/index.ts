@@ -420,6 +420,70 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   (db) => {
     db.exec(CHAPTER_VERSION_SCHEMA);
   },
+  // v8：FTS5 全文索引（trigram 适合中文子串；短查询仍走 LIKE）。
+  (db) => {
+    db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS yanfield_fts USING fts5(
+      novel_id UNINDEXED,
+      type UNINDEXED,
+      entity_id UNINDEXED,
+      title,
+      content,
+      tokenize='trigram'
+    )`);
+    const specs = [
+      ["novels", "novel", "NEW.id", "NEW.id", "NEW.title", "COALESCE(NEW.synopsis,'')"],
+      ["chapters", "chapter", "NEW.novel_id", "NEW.id", "NEW.title", "NEW.content"],
+      ["characters", "character", "NEW.novel_id", "NEW.id", "NEW.name", "COALESCE(NEW.aliases,'') || ' ' || COALESCE(NEW.identity,'') || ' ' || COALESCE(NEW.personality,'') || ' ' || COALESCE(NEW.current_state,'')"],
+      ["world_settings", "world", "NEW.novel_id", "NEW.id", "NEW.title", "COALESCE(NEW.summary,'') || ' ' || COALESCE(NEW.content,'') || ' ' || COALESCE(NEW.tags,'')"],
+      ["locations", "location", "NEW.novel_id", "NEW.id", "NEW.name", "COALESCE(NEW.aliases,'') || ' ' || COALESCE(NEW.summary,'') || ' ' || COALESCE(NEW.sensory,'') || ' ' || COALESCE(NEW.layout,'') || ' ' || COALESCE(NEW.occupants,'') || ' ' || COALESCE(NEW.rules,'') || ' ' || COALESCE(NEW.story_role,'') || ' ' || COALESCE(NEW.current_state,'')"],
+      ["foreshadows", "foreshadow", "NEW.novel_id", "NEW.id", "NEW.title", "COALESCE(NEW.description,'') || ' ' || COALESCE(NEW.notes,'')"],
+      ["story_archives", "archive", "NEW.novel_id", "NEW.id", "NEW.chapter_title", "COALESCE(NEW.chapter_summary,'')"],
+    ];
+    for (const [table, type, novelId, id, title, content] of specs) {
+      const values = `${novelId},'${type}',${id},${title},${content}`;
+      db.exec(`CREATE TRIGGER IF NOT EXISTS yf_fts_${table}_ai AFTER INSERT ON ${table} BEGIN
+        INSERT INTO yanfield_fts(novel_id,type,entity_id,title,content) VALUES (${values});
+      END`);
+      db.exec(`CREATE TRIGGER IF NOT EXISTS yf_fts_${table}_au AFTER UPDATE ON ${table} BEGIN
+        DELETE FROM yanfield_fts WHERE type='${type}' AND entity_id=OLD.id;
+        INSERT INTO yanfield_fts(novel_id,type,entity_id,title,content) VALUES (${values});
+      END`);
+      db.exec(`CREATE TRIGGER IF NOT EXISTS yf_fts_${table}_ad AFTER DELETE ON ${table} BEGIN
+        DELETE FROM yanfield_fts WHERE type='${type}' AND entity_id=OLD.id;
+      END`);
+    }
+    db.exec("DELETE FROM yanfield_fts");
+    for (const [table, type, novelId, id, title, content] of specs) {
+      const values = `${novelId},'${type}',${id},${title},${content}`.replaceAll("NEW.", "");
+      db.exec(`INSERT INTO yanfield_fts(novel_id,type,entity_id,title,content) SELECT ${values} FROM ${table}`);
+    }
+  },
+  // v9：本地 RAG 的章节分块与向量（向量用 TEXT JSON，保持备份格式兼容）。
+  (db) => {
+    db.exec(`CREATE TABLE IF NOT EXISTS rag_chunks (
+      id TEXT PRIMARY KEY,
+      novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+      chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+      chunk_index INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(novel_id, chapter_id, chunk_index)
+    )`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_rag_chunks_novel ON rag_chunks(novel_id, chapter_id, chunk_index)`);
+    db.exec(`CREATE TABLE IF NOT EXISTS rag_vectors (
+      chunk_id TEXT PRIMARY KEY REFERENCES rag_chunks(id) ON DELETE CASCADE,
+      novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      dimension INTEGER NOT NULL,
+      vector TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_rag_vectors_novel ON rag_vectors(novel_id, provider_id, model)`);
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

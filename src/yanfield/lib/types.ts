@@ -438,6 +438,36 @@ export type AiStreamEvent =
   | { type: "done"; usage: AiUsage; messageId?: ID }
   | { type: "error"; message: string; code?: string };
 
+export interface CompareTargetInput {
+  slotId: string;
+  providerId: string;
+  model: string;
+}
+
+export interface CompareTargetInfo extends CompareTargetInput {
+  providerName: string;
+}
+
+export type CompareStreamEvent =
+  | { type: "compare-start"; runId: string; targets: CompareTargetInfo[] }
+  | { type: "target-start"; slotId: string }
+  | { type: "target-delta"; slotId: string; text: string }
+  | { type: "target-reasoning"; slotId: string; text: string }
+  | { type: "target-end"; slotId: string; status: "complete" | "error" | "aborted" | "timeout"; usage: AiUsage; error?: string }
+  | { type: "compare-done"; status: "complete" | "partial" | "aborted"; usage: AiUsage }
+  | { type: "error"; message: string; code?: string };
+
+export interface CompareRequest {
+  novelId: string;
+  chapterId?: string | null;
+  message: string;
+  targets: CompareTargetInput[];
+  context?: Partial<ContextConfig>;
+  selection?: string;
+  mentions?: Array<{ type: "character" | "world" | "location" | "chapter" | "archive" | "foreshadow"; id: string; label: string }>;
+  locale?: "zh" | "en";
+}
+
 export type AiActionType =
   | "agent-run"
   | "selection-reference"
@@ -638,6 +668,13 @@ export interface AiLog {
 
 /* ============================== 设置 / 统计 / 导入导出 ============================== */
 
+export interface RagConfig {
+  enabled: boolean;
+  providerId: string | null;
+  model: string;
+  topK: number;
+}
+
 export interface AppSettings {
   theme: "light" | "dark" | "system";
   /** 界面字号档位（正文字号见 editorFontSize） */
@@ -684,6 +721,8 @@ export interface AppSettings {
   aiPricing: AiPricing;
   /** 独立版/桌面版首次运行向导是否已完成（插件模式不使用）。 */
   standaloneSetupCompleted: boolean;
+  /** 本地语义检索（独立 embedding 服务，索引时才会发送正文片段）。 */
+  rag: RagConfig;
 }
 
 export interface AiPricing {
@@ -731,8 +770,54 @@ export interface ImportOptions {
   generateSummary: boolean;
 }
 
+export interface GraphNode {
+  id: string;
+  kind: "character" | "world" | "location" | "foreshadow" | "chapter";
+  entityId: string;
+  label: string;
+  subtitle?: string;
+  chapterId?: string;
+  orderIndex?: number;
+  status?: string;
+}
+
+export interface GraphEdge {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  kind: "character-relation" | "world-parent" | "location-parent" | "foreshadow-planted" | "foreshadow-payoff";
+  label?: string;
+  note?: string;
+}
+
+export interface GraphTimelineEntry {
+  id: string;
+  archiveId: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  chapterOrder: number;
+  storyTime: string;
+  event: string;
+  archiveStatus: string;
+}
+
+export interface GraphIssue {
+  code: "missing-target" | "orphan-archive" | "duplicate-archive";
+  message: string;
+  sourceId?: string;
+  targetId?: string;
+}
+
+export interface NovelGraph {
+  novelId: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  timeline: GraphTimelineEntry[];
+  issues: GraphIssue[];
+}
+
 export interface SearchResult {
-  type: "novel" | "chapter" | "character" | "world" | "location" | "archive";
+  type: "novel" | "chapter" | "character" | "world" | "location" | "archive" | "foreshadow";
   id: ID;
   novelId: ID;
   title: string;
@@ -1045,6 +1130,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     outputPerMillion: 0,
   },
   standaloneSetupCompleted: false,
+  rag: { enabled: false, providerId: null, model: "", topK: 6 },
 };
 
 /** 预置封面渐变（不依赖外部图片） */

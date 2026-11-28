@@ -1443,28 +1443,51 @@ export function getStats(): DashboardStats {
 
 /* ============================== 全文检索 ============================== */
 
-export function search(q: string): SearchResult[] {
+export function search(q: string, novelId?: string): SearchResult[] {
   const query = q.trim();
   if (!query) return [];
-  const like = `%${query.replace(/[%_]/g, "")}%`;
+  const scope = novelId ? " AND novel_id = ?" : "";
+  const params = novelId ? [novelId] : [];
+  const clean = (text: string) => text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
   const items: SearchResult[] = [];
-  for (const r of all<Row>("SELECT id,title,synopsis FROM novels WHERE title LIKE ? OR synopsis LIKE ? LIMIT 10", [like, like])) {
-    items.push({ type: "novel", id: s(r.id), novelId: s(r.id), title: s(r.title), snippet: s(r.synopsis).slice(0, 80) });
+  if (query.length >= 3) {
+    const match = `"${query.replace(/"/g, '""')}"`;
+    const rows = all<Row>(`SELECT novel_id,type,entity_id,title,content,
+      snippet(yanfield_fts,4,'[',']','…',24) AS hit
+      FROM yanfield_fts WHERE yanfield_fts MATCH ?${scope}
+      ORDER BY bm25(yanfield_fts) LIMIT 40`, [match, ...params]);
+    for (const row of rows) {
+      const type = s(row.type) as SearchResult["type"];
+      const id = s(row.entity_id);
+      items.push({
+        type, id, novelId: s(row.novel_id), title: s(row.title),
+        snippet: clean(s(row.hit) || s(row.content)),
+        ...(type === "chapter" ? { chapterId: id } : {}),
+      });
+    }
+    return items;
   }
-  for (const r of all<Row>("SELECT id,novel_id,title,substr(content,1,200) AS c FROM chapters WHERE title LIKE ? OR content LIKE ? LIMIT 15", [like, like])) {
-    items.push({ type: "chapter", id: s(r.id), novelId: s(r.novel_id), title: s(r.title), snippet: s(r.c).replace(/<[^>]*>/g, "").slice(0, 80), chapterId: s(r.id) });
+  const like = `%${query.replace(/[%_]/g, "")}%`;
+  for (const r of all<Row>(`SELECT id,title,synopsis FROM novels WHERE (title LIKE ? OR synopsis LIKE ?)${novelId ? " AND id = ?" : ""} LIMIT 10`, [like, like, ...params])) {
+    items.push({ type: "novel", id: s(r.id), novelId: s(r.id), title: s(r.title), snippet: clean(s(r.synopsis)) });
   }
-  for (const r of all<Row>("SELECT id,novel_id,name,identity FROM characters WHERE name LIKE ? OR identity LIKE ? LIMIT 10", [like, like])) {
-    items.push({ type: "character", id: s(r.id), novelId: s(r.novel_id), title: s(r.name), snippet: s(r.identity).slice(0, 80) });
+  for (const r of all<Row>(`SELECT id,novel_id,title,substr(content,1,240) AS c FROM chapters WHERE (title LIKE ? OR content LIKE ?)${scope} LIMIT 15`, [like, like, ...params])) {
+    items.push({ type: "chapter", id: s(r.id), novelId: s(r.novel_id), title: s(r.title), snippet: clean(s(r.c)), chapterId: s(r.id) });
   }
-  for (const r of all<Row>("SELECT id,novel_id,title,summary FROM world_settings WHERE title LIKE ? OR summary LIKE ? LIMIT 10", [like, like])) {
-    items.push({ type: "world", id: s(r.id), novelId: s(r.novel_id), title: s(r.title), snippet: s(r.summary).slice(0, 80) });
+  for (const r of all<Row>(`SELECT id,novel_id,name,identity FROM characters WHERE (name LIKE ? OR identity LIKE ?)${scope} LIMIT 10`, [like, like, ...params])) {
+    items.push({ type: "character", id: s(r.id), novelId: s(r.novel_id), title: s(r.name), snippet: clean(s(r.identity)) });
   }
-  for (const r of all<Row>("SELECT id,novel_id,name,summary FROM locations WHERE name LIKE ? OR summary LIKE ? OR aliases LIKE ? LIMIT 10", [like, like, like])) {
-    items.push({ type: "location", id: s(r.id), novelId: s(r.novel_id), title: s(r.name), snippet: s(r.summary).slice(0, 80) });
+  for (const r of all<Row>(`SELECT id,novel_id,title,summary FROM world_settings WHERE (title LIKE ? OR summary LIKE ?)${scope} LIMIT 10`, [like, like, ...params])) {
+    items.push({ type: "world", id: s(r.id), novelId: s(r.novel_id), title: s(r.title), snippet: clean(s(r.summary)) });
   }
-  for (const r of all<Row>("SELECT id,novel_id,chapter_title,chapter_summary FROM story_archives WHERE chapter_summary LIKE ? LIMIT 10", [like])) {
-    items.push({ type: "archive", id: s(r.id), novelId: s(r.novel_id), title: s(r.chapter_title), snippet: s(r.chapter_summary).slice(0, 80) });
+  for (const r of all<Row>(`SELECT id,novel_id,name,summary FROM locations WHERE (name LIKE ? OR summary LIKE ? OR aliases LIKE ?)${scope} LIMIT 10`, [like, like, like, ...params])) {
+    items.push({ type: "location", id: s(r.id), novelId: s(r.novel_id), title: s(r.name), snippet: clean(s(r.summary)) });
+  }
+  for (const r of all<Row>(`SELECT id,novel_id,title,description FROM foreshadows WHERE (title LIKE ? OR description LIKE ?)${scope} LIMIT 10`, [like, like, ...params])) {
+    items.push({ type: "foreshadow", id: s(r.id), novelId: s(r.novel_id), title: s(r.title), snippet: clean(s(r.description)) });
+  }
+  for (const r of all<Row>(`SELECT id,novel_id,chapter_title,chapter_summary FROM story_archives WHERE chapter_summary LIKE ?${scope} LIMIT 10`, [like, ...params])) {
+    items.push({ type: "archive", id: s(r.id), novelId: s(r.novel_id), title: s(r.chapter_title), snippet: clean(s(r.chapter_summary)) });
   }
   return items.slice(0, 40);
 }

@@ -75,6 +75,22 @@ try {
   assert.equal(created.status, 201)
   const novel = await created.json()
   assert.ok(novel.id)
+  const chapter = await fetch(`${url}/yanfield/api/chapters`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ novelId: novel.id, title: "检索测试章", content: "<p>星河渡口秘语出现在这一章。</p>" }),
+  })
+  assert.equal(chapter.status, 201)
+  const chapterRow = await chapter.json()
+  const found = await (await fetch(`${url}/yanfield/api/search?q=${encodeURIComponent("星河渡口")}&novelId=${novel.id}`)).json()
+  assert.ok(found.items.some((item) => item.type === "chapter" && item.id === chapterRow.id), "FTS should find inserted chapter")
+  await fetch(`${url}/yanfield/api/chapters/${chapterRow.id}`, {
+    method: "PATCH", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content: "<p>潮汐灯塔新的线索。</p>" }),
+  })
+  const oldHit = await (await fetch(`${url}/yanfield/api/search?q=${encodeURIComponent("星河渡口")}&novelId=${novel.id}`)).json()
+  const newHit = await (await fetch(`${url}/yanfield/api/search?q=${encodeURIComponent("潮汐灯塔")}&novelId=${novel.id}`)).json()
+  assert.ok(!oldHit.items.some((item) => item.id === chapterRow.id), "FTS update trigger should remove old content")
+  assert.ok(newHit.items.some((item) => item.id === chapterRow.id), "FTS update trigger should index new content")
   const removed = await fetch(`${url}/yanfield/api/novels/${novel.id}`, { method: "DELETE" })
   assert.equal(removed.status, 200)
   const after = await (await fetch(`${url}/yanfield/api/novels`)).json()
@@ -120,7 +136,7 @@ try {
     method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }),
   })
 
-  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, demo provider, no harness routes, cross-site rejection, JSON-only guard, scheduled backups + retention)")
+  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, FTS insert/update triggers, demo provider, no harness routes, cross-site rejection, JSON-only guard, scheduled backups + retention)")
 } catch (error) {
   failed = true
   console.error("[yanfield] standalone smoke FAILED:", error.message)

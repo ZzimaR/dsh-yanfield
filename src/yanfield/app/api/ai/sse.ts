@@ -10,14 +10,14 @@ export function hasActiveAiStreams(): boolean {
  * 把 AiStreamEvent 异步生成器包装成 SSE Response。
  * 客户端断开会 abort 生成器，从而取消上游模型请求。
  */
-export function sseResponse(run: (signal: AbortSignal) => AsyncGenerator<AiStreamEvent>): Response {
+export function sseResponse<T = AiStreamEvent>(run: (signal: AbortSignal) => AsyncGenerator<T>): Response {
   const encoder = new TextEncoder();
   const controllerRef = new AbortController();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       activeStreams++;
-      const send = (event: AiStreamEvent) => {
+      const send = (event: T) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       };
       try {
@@ -27,7 +27,7 @@ export function sseResponse(run: (signal: AbortSignal) => AsyncGenerator<AiStrea
           type: "error",
           message: error instanceof Error ? error.message : "生成失败",
           code: "server",
-        });
+        } as T);
       } finally {
         activeStreams--;
         try {

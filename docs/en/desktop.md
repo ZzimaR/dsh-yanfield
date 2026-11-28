@@ -69,6 +69,27 @@ Settings → Data → Scheduled backups supports daily/weekly frequency, run tim
 
 Scheduled backups **exclude API keys**. Use the manual encrypted backup for a complete migration.
 
+## Full-text search (FTS5)
+
+Book-wide search uses a SQLite FTS5 trigram index for Chinese substring matching and BM25 ranking. Triggers keep novels, chapters, characters, world settings, locations, foreshadows, and archives in sync. Queries shorter than three characters fall back to LIKE. The editor's Ctrl/⌘ + K command palette uses the same endpoint.
+
+## Local RAG
+
+Settings → AI & context → Local RAG configures an OpenAI-compatible embedding service, model, and recall count, with per-book index rebuilding.
+
+- Prose is chunked into roughly 900-character overlapping passages; vectors are stored as TEXT JSON for backup compatibility.
+- Indexing sends text chunks to the selected embedding service, as disclosed in the UI.
+- Recall defaults to passages before the current chapter to avoid future spoilers; stale chunks are filtered by content hash.
+- Both the agent's initial context and prose-writing subcalls receive semantic reference material. Missing indexes or unavailable services fall back to the original flow.
+
+## Knowledge graph and timeline
+
+The editor's left panel has a new Graph tab: character relationships, world/location hierarchy, and foreshadow planting/payoff edges with explicit structural bases. Dangling references, orphan archives, and duplicate archives appear as data notes. The timeline follows current volume/chapter order and preserves each archive's story time and events. This first version is read-only and does not infer relationships from free text.
+
+## Multi-model comparison
+
+The AI panel header has a Multi-model comparison Sheet. Choose 2–4 models to generate the same prompt in parallel and inspect results side by side. Results are temporary, never written to sessions, and never applied automatically. Each lane has independent error/timeout handling; stopping cancels every in-flight request.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -87,6 +108,8 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 smoke.
+- `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

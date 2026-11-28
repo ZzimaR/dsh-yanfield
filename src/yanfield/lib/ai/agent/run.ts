@@ -18,6 +18,7 @@ import { displayAgentReply } from "./reply"
 import { getRun, saveRun } from "./store"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { openWorkspace } from "./workspace"
+import { formatRagContext, searchRag } from "@/lib/ai/rag"
 
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
   const novel=repo.getNovel(request.novelId)
@@ -36,6 +37,10 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const window = model?.contextWindow ?? 0
   const reserve = config.maxTokens || model?.maxOutputTokens || 8000
   const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
+  let ragText = ""
+  if (repo.getSettings().rag.enabled && target.provider.kind !== "demo") {
+    try { ragText = formatRagContext(await searchRag(novel.id, request.message, request.chapterId)) } catch { ragText = "" }
+  }
   const started = Date.now()
   const run: AgentRun = {
     id: uid("agent"), novelId: novel.id, chapterId: request.chapterId ?? null, request: request.message,
@@ -88,7 +93,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       const chapter = request.chapterId ? repo.getChapter(request.chapterId) : undefined
       const messages: AiMessage[] = [
         { role: "system", content: "You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review." },
-        { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}\n作者请求：${request.message}` },
+        { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}${ragText ? `\n${ragText}\n` : ""}\n作者请求：${request.message}` },
       ]
       for await (const chunk of complete(messages, { temperature: 0.6 })) {
         if (chunk.type !== "delta") continue
@@ -99,6 +104,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       run.status = "complete"
     } else {
       const workspace = openWorkspace(novel, request, config, run, priorRun)
+      if (ragText) workspace.materials.set("semantic-retrieval", { text: ragText })
       const chapterTool = requestedChapterTool(request.message)
       const tools = chapterTool ? agentTools.filter(tool => ["search", "read", chapterTool].includes(tool.name)) : agentTools
       const toolTokens = estimateTokens(JSON.stringify(tools))
@@ -111,6 +117,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending")
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
+        semanticContext: ragText || undefined,
         current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, selection,
           mentions: request.mentions, snapshot: request.snapshot, writingPreset: request.writingPreset },
       }

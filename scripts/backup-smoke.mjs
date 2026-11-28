@@ -65,7 +65,8 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const plain = await exportFile({ scope: "all", preferences })
     const manifest = decode(plain)
     const tableNames = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
-    assert.deepEqual(Object.keys(manifest.rows).sort(), tableNames.map(row => row.name), "Every persistent table must be exported")
+    const persistent = tableNames.filter(row => row.name !== "yanfield_fts" && !row.name.startsWith("yanfield_fts_"))
+    assert.deepEqual(Object.keys(manifest.rows).sort(), persistent.map(row => row.name), "Every persistent source table must be exported (FTS shadow tables are derived)")
     assert.equal(manifest.rows.providers.find(row => row.id === provider.id).api_key, "")
     assert.equal(manifest.rows.word_snapshots.find(row => row.date === "2000-01-01").words, 12)
     assert.equal(manifest.preferences.global["foreign-key"], undefined)
@@ -222,7 +223,7 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const restored = await importFile(encrypted, restoreOptions)
     assert.equal(restored.status, 200, JSON.stringify(restored.data))
     assert.equal(restored.data.preferences.global["yanfield:theme"], "dark")
-    for (const { name } of tableNames) {
+    for (const { name } of persistent) {
       const rows = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()
         .map(row => ({ ...row, ...(name === "providers" ? { api_key: "" } : {}) }))
       assert.deepEqual(rows, manifest.rows[name], `Full restore must round-trip ${name}`)

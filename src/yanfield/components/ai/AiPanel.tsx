@@ -17,7 +17,7 @@ import { copyText } from "@/lib/ui/clipboard";
 import * as React from "react";
 import { localizedAgentName } from "@/lib/ai/agent-display";
 import Link from "next/link";
-import { Check, CircleAlert, Cpu, MessagesSquare, Plus, Settings2, X } from "lucide-react";
+import { Check, CircleAlert, Columns2, Cpu, MessagesSquare, Plus, Settings2, X } from "lucide-react";
 import { DiffReview } from "@/components/diff/DiffReview";
 import { Button, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
@@ -47,6 +47,7 @@ import { UsageIndicator, ContextStatus } from "./UsageIndicator";
 import { BalanceIndicator } from "./BalanceIndicator";
 import { ChatHistorySheet } from "./ChatHistorySheet";
 import { ChatMessageView } from "./ChatMessageView";
+import { CompareView } from "./CompareView";
 import { ContextDrawer } from "./ContextDrawer";
 import { useContextPreview } from "./ContextMeter";
 import { isChapterOperation, type AgentRequest, type AgentRun } from "@/lib/ai/agent/types";
@@ -308,6 +309,15 @@ export function AiPanel({
   const activeTabKeyRef=React.useRef(chat.activeKey);activeTabKeyRef.current=chat.activeKey;
   const codexAbortRef = React.useRef<AbortController | null>(null);
   const editAbortRef = React.useRef<AbortController | null>(null);
+  const compareAbortRef = React.useRef<AbortController | null>(null);
+  const [compareOpen, setCompareOpen] = React.useState(false);
+  const [compareStreaming, setCompareStreaming] = React.useState(false);
+  const handleCompareStreaming = React.useCallback((streaming: boolean) => setCompareStreaming(streaming), []);
+  const wasCompareStreaming = React.useRef(false);
+  React.useEffect(() => {
+    if (wasCompareStreaming.current && !compareStreaming) void statsApi.refresh();
+    wasCompareStreaming.current = compareStreaming;
+  }, [compareStreaming, statsApi.refresh]);
   const agentRunIdRef = React.useRef(0);
   const continuation = React.useRef<{ tab: string; runId: string; prefix: string } | null>(null);
   const agentRunTabKeyRef = React.useRef<string | null>(null);
@@ -318,6 +328,7 @@ export function AiPanel({
         agentRunIdRef.current += 1;
         codexAbortRef.current?.abort();
         editAbortRef.current?.abort();
+        compareAbortRef.current?.abort();
         chat.stop();
         sendingRef.current = false;
       };
@@ -460,7 +471,7 @@ export function AiPanel({
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
   const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage) => {
-    if (!text.trim() || chat.streaming || sendingRef.current) return;
+    if (!text.trim() || chat.streaming || compareStreaming || sendingRef.current) return;
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
     const originalKey=chat.activeKey;
@@ -594,10 +605,10 @@ export function AiPanel({
   },[bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,tr]);
   React.useEffect(()=>{
     const text=pendingAutoSendRef.current;
-    if(!text||chat.streaming)return;
+    if(!text||chat.streaming||compareStreaming)return;
     pendingAutoSendRef.current=null;
     void sendAgent(text);
-  },[task,sendAgent,chat.streaming]);
+  },[task,sendAgent,chat.streaming,compareStreaming]);
   const handleSend=React.useCallback(()=>sendAgent(draft.trim()),[sendAgent,draft]);
   const sendAgentRef=React.useRef(sendAgent);
   sendAgentRef.current=sendAgent;
@@ -797,6 +808,11 @@ export function AiPanel({
                 {tr("未配置模型")}
               </Link>
             ) : null}
+            <Tooltip label={tr("多模型对比")} side="bottom" align="end">
+              <IconButton label={tr("多模型对比")} onClick={() => setCompareOpen(true)}>
+                <Columns2 className="size-4" />
+              </IconButton>
+            </Tooltip>
             <Tooltip label={tr("历史会话")} side="bottom" align="end">
               <IconButton label={tr("历史会话")} onClick={() => setHistoryOpen(true)}>
                 <MessagesSquare className="size-4" />
@@ -811,7 +827,7 @@ export function AiPanel({
               </IconButton>
             </Tooltip>
             {onClose ? (
-              <IconButton label={tr("关闭 AI 面板")} onClick={onClose}>
+              <IconButton label={tr("关闭 AI 面板")} onClick={() => { compareAbortRef.current?.abort(); onClose() }}>
                 <X className="size-4" />
               </IconButton>
             ) : null}
@@ -1023,9 +1039,10 @@ export function AiPanel({
           onStop={() => {
             codexAbortRef.current?.abort();
             editAbortRef.current?.abort();
+            compareAbortRef.current?.abort();
             chat.stop();
           }}
-          streaming={chat.streaming}
+          streaming={chat.streaming || compareStreaming}
           sending={preparing}
           novelId={novelId}
           chapterId={chapterId}
@@ -1049,7 +1066,7 @@ export function AiPanel({
               providers={providers?.items}
               target={target}
               onChanged={setSettingsData}
-              disabled={chat.streaming}
+              disabled={chat.streaming || compareStreaming}
             />
           }
           focusSignal={focusSignal}
@@ -1181,6 +1198,18 @@ export function AiPanel({
         applyDisabledHint={tr("当前编辑器未暴露整章替换能力（bridge.setHtml），请改用插入/替换选区或手动复制。")}
         onClose={() => setDiffState(null)}
         onApply={applyDiff}
+      />
+      <CompareView
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        novelId={novelId}
+        chapterId={chapterId}
+        selection={bridge?.getSelectionText().trim() || undefined}
+        mentions={mentions}
+        context={contextConfig}
+        initialPrompt={draft}
+        onStreamingChange={handleCompareStreaming}
+        abortRef={compareAbortRef}
       />
     </section>
   );
