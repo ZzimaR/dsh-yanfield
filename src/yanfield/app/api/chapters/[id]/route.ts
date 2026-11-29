@@ -4,7 +4,7 @@ import * as repo from "@/lib/repo";
 import type { Chapter } from "@/lib/types";
 import { countWords } from "@/app/api/_lib/text";
 import { countProvenanceByChapter } from "@/lib/review/repo";
-import { hasChapterLocks, reanchorChapterLocks } from "@/lib/locks/repo";
+import { hasChapterLocks, reanchorChapterLocks, type LockReanchorSummary } from "@/lib/locks/repo";
 import { CHAPTER_STATUSES, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
 
 export const runtime = "nodejs";
@@ -45,12 +45,13 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
       return bad("章节已有新修改。请复制需要保留的内容，再打开已保存版本合并。", 409);
     }
     const next = repo.updateChapter(params.id, patch);
+    let lockSummary: LockReanchorSummary | undefined;
     if (typeof patch.content === "string" && patch.content !== current.content) {
       repo.markArchiveStale(params.id);
       repo.markArchivesStaleAfter(current.novelId, current.orderIndex);
-      reanchorChapterLocks(params.id);
+      lockSummary = reanchorChapterLocks(params.id);
     }
-    return ok(next);
+    return ok(lockSummary ? { ...next, lockSummary } : next);
   });
 });
 

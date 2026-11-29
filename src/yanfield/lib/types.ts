@@ -83,6 +83,8 @@ export interface ChapterLock {
   prefix: string;
   /** 原句后 12 字，用于同句多次出现时消歧。 */
   suffix: string;
+  /** 创建时原句在章内是否出现多次；true 时必须用 prefix/suffix 定位。 */
+  ambiguous: boolean;
   /** 相对 normalizeManuscript(chapter.content) 的偏移。 */
   startOffset: number;
   endOffset: number;

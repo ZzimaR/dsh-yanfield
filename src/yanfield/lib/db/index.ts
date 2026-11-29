@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS chapter_versions (
   chapter_title TEXT NOT NULL,
   content TEXT NOT NULL,
   word_count INTEGER NOT NULL,
+  locks TEXT,
   source TEXT NOT NULL CHECK (source IN ('manual', 'before_restore')),
   created_at TEXT NOT NULL
 );
@@ -309,6 +310,7 @@ CREATE TABLE IF NOT EXISTS chapter_locks (
   quote_hash TEXT NOT NULL,
   prefix TEXT NOT NULL DEFAULT '',
   suffix TEXT NOT NULL DEFAULT '',
+  ambiguous INTEGER NOT NULL DEFAULT 0,
   start_offset INTEGER NOT NULL,
   end_offset INTEGER NOT NULL,
   chapter_hash TEXT NOT NULL,
@@ -791,6 +793,18 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   // v15：章节级不可变金句。
   (db) => {
     db.exec(CHAPTER_LOCK_SCHEMA);
+  },
+  // v16：记录锁金句创建时是否在同章重复，用于按上下文定位具体实例。
+  (db) => {
+    if (!columnsOf(db, "chapter_locks").has("ambiguous")) {
+      db.exec("ALTER TABLE chapter_locks ADD COLUMN ambiguous INTEGER NOT NULL DEFAULT 0");
+    }
+  },
+  // v17：章节快照保存当时的锁金句，回滚时一并恢复。
+  (db) => {
+    if (!columnsOf(db, "chapter_versions").has("locks")) {
+      db.exec("ALTER TABLE chapter_versions ADD COLUMN locks TEXT");
+    }
   },
 ];
 

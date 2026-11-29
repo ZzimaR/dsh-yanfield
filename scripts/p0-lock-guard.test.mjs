@@ -22,14 +22,15 @@ try {
   const { findLockViolations, selectionTouchesLock, resolveLockStatus, lockPromptText } =
     await import(pathToFileURL(outfile).href)
 
-  const lock = (quote, status = "active") => ({
+  const lock = (quote, status = "active", prefix = "", suffix = "", ambiguous = false) => ({
     id: `lock-${quote}`,
     novelId: "novel-1",
     chapterId: "chapter-1",
     quote,
     quoteHash: `hash-${quote}`,
-    prefix: "",
-    suffix: "",
+    prefix,
+    suffix,
+    ambiguous,
     startOffset: 0,
     endOffset: quote.length,
     chapterHash: "chapter-hash",
@@ -53,6 +54,23 @@ try {
   assert.equal(violations.length, 1)
   assert.equal(violations[0].quote, "他把信收进袖口。")
   assert.equal(violations[0].reason, "missing")
+
+  // T03/T04: 锚点还在，但原句被改了字或标点，应标成 changed。
+  const middleBefore = "<p>海风很冷。他把信收进袖口。夜色很深。</p>"
+  const middleLock = lock("他把信收进袖口。", "active", "海风很冷。", "夜色很深。")
+  const punctuationChanged = "<p>海风很冷。他把信收进袖口，夜色很深。</p>"
+  const changed = findLockViolations(middleBefore, punctuationChanged, [middleLock])
+  assert.equal(changed.length, 1)
+  assert.equal(changed[0].reason, "changed")
+
+  // T05: 同句在章内出现两次，只锁第二处；AI 删掉第二处但保留第一处，不能漏判。
+  const duplicateBefore = "<p>甲。他把信收进袖口。海风很冷。</p><p>乙。他把信收进袖口。夜色很深。</p>"
+  const secondLock = lock("他把信收进袖口。", "active", "乙。", "夜色很深。", true)
+  assert.equal(findLockViolations(duplicateBefore, duplicateBefore, [secondLock]).length, 0)
+  const keptFirstOnly = "<p>甲。他把信收进袖口。海风很冷。</p><p>乙。他把信塞进衣襟。夜色很深。</p>"
+  const duplicateViolation = findLockViolations(duplicateBefore, keptFirstOnly, [secondLock])
+  assert.equal(duplicateViolation.length, 1)
+  assert.equal(duplicateViolation[0].quote, "他把信收进袖口。")
 
   assert.ok(selectionTouchesLock("信收进", [lock("他把信收进袖口。")]))
   assert.ok(selectionTouchesLock("他把信收进袖口。", [lock("他把信收进袖口。")]))

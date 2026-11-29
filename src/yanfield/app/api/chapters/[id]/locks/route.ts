@@ -1,6 +1,6 @@
-import { handle, notFound, ok } from "@/lib/api-utils";
+import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import * as core from "@/lib/repo";
-import { createChapterLock, listChapterLocks } from "@/lib/locks/repo";
+import { createChapterLock, deleteStaleChapterLocks, listChapterLocks } from "@/lib/locks/repo";
 import { resolveLockStatus } from "@/lib/locks/guard";
 import { readBody, requireString } from "@/app/api/_lib/http";
 
@@ -20,5 +20,17 @@ export const POST = handle<{ id: string }>(async (request, { params }) => {
   if (!chapter) return notFound("章节不存在");
   const body = await readBody(request);
   const quote = requireString(body, "quote", "锁定句");
-  return ok(createChapterLock({ novelId: chapter.novelId, chapterId: chapter.id, quote }), { status: 201 });
+  const prefix = typeof body.prefix === "string" ? body.prefix : undefined;
+  const suffix = typeof body.suffix === "string" ? body.suffix : undefined;
+  if ((prefix && prefix.length > 40) || (suffix && suffix.length > 40)) return bad("前后文锚点不能超过 40 字");
+  return ok(createChapterLock({ novelId: chapter.novelId, chapterId: chapter.id, quote, prefix, suffix }), { status: 201 });
+});
+
+export const DELETE = handle<{ id: string }>(async (request, { params }) => {
+  const chapter = core.getChapter(params.id);
+  if (!chapter) return notFound("章节不存在");
+  if (new URL(request.url).searchParams.get("status") !== "stale") {
+    return bad("仅支持清理已漂移的锁", 400);
+  }
+  return ok({ deleted: deleteStaleChapterLocks(params.id) });
 });

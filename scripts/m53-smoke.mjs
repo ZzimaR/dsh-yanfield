@@ -107,7 +107,7 @@ const importPreview = async (bytes, password) => {
 
 let failed = false
 try {
-  assert.equal((await json("/system")).value.schemaVersion, 15)
+  assert.equal((await json("/system")).value.schemaVersion, 17)
   const created = await post("/providers", { name: "Security mock", kind: "deepseek", baseUrl: mockBase, apiKey: secret, models: [{ id: "mock", label: "Mock" }], enabled: true })
   assert.equal(created.status, 201, created.text)
   const provider = created.value

@@ -97,7 +97,7 @@ const importBackup = async (bytes, mode, novelIds = []) => {
 
 let failed = false
 try {
-  assert.equal((await get("/system")).schemaVersion, 15)
+  assert.equal((await get("/system")).schemaVersion, 17)
   const novel = await post("/novels", { title: "M4.4 审计作品", author: "作者甲" })
   const other = await post("/novels", { title: "另一部作品" })
   const volume = await post("/volumes", { novelId: novel.id, title: "第一卷" })
@@ -204,7 +204,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 15)
+  assert.equal(full.schema, 17)
   assert.ok(full.rows.audit_reports.length && full.rows.provenance_manifests.length && full.rows.reader_comments.length)
   const selectedBytes = await exportBackup("books", [novel.id])
   const copied = await importBackup(selectedBytes, "copy", [novel.id])
@@ -236,7 +236,7 @@ try {
   await del(`/chapters/${chapter1.id}`)
   assert.equal((await call(`/chapters/${chapter1.id}`)).status, 404)
 
-  console.log("[yanfield] M4.4 smoke ok (rules/model audit, evidence validation, cancel, provenance chain/export, trial/comments, v15 backup/remap, v13 import)")
+  console.log("[yanfield] M4.4 smoke ok (rules/model audit, evidence validation, cancel, provenance chain/export, trial/comments, v17 backup/remap, v13 import)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M4.4 smoke FAILED:", error.message)

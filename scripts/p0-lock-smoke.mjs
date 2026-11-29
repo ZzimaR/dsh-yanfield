@@ -79,6 +79,7 @@ try {
     content: "<p>他把信塞进衣襟。海风很冷。</p>",
   })
   assert.equal(changed.status, 200, changed.text)
+  assert.equal(changed.value.lockSummary?.newlyStale?.length, 1)
   const stale = await call(`/chapters/${chapterId}/locks`)
   assert.equal(stale.value.items[0].status, "stale")
 
@@ -88,6 +89,9 @@ try {
   assert.equal(restored.status, 200, restored.text)
   const activeAgain = await call(`/chapters/${chapterId}/locks`)
   assert.equal(activeAgain.value.items[0].status, "active")
+
+  const overlap = await call(`/chapters/${chapterId}/locks`, "POST", { quote: "他把信收进袖口。海风" })
+  assert.equal(overlap.status, 409, overlap.text)
 
   const blockedDelete = await call(`/chapters/${chapterId}`, "DELETE")
   assert.equal(blockedDelete.status, 409, blockedDelete.text)
@@ -164,6 +168,104 @@ try {
   assert.equal(ambiguousChapter.status, 201, ambiguousChapter.text)
   const ambiguous = await call(`/chapters/${ambiguousChapter.value.id}/locks`, "POST", { quote: "他把信收进袖口。" })
   assert.equal(ambiguous.status, 400, ambiguous.text)
+
+  // T05: identical sentence twice; lock the second by context, delete only it, keep the first.
+  const duplicateChapter = await call("/chapters", "POST", {
+    novelId,
+    title: "第三章 同句",
+    content: "<p>甲。他把信收进袖口。海风很冷。</p><p>乙。他把信收进袖口。夜色很深。</p>",
+  })
+  assert.equal(duplicateChapter.status, 201, duplicateChapter.text)
+  const duplicateLock = await call(`/chapters/${duplicateChapter.value.id}/locks`, "POST", {
+    quote: "他把信收进袖口。",
+    prefix: "乙。",
+    suffix: "夜色很深。",
+  })
+  assert.equal(duplicateLock.status, 201, duplicateLock.text)
+  assert.equal(duplicateLock.value.ambiguous, true)
+
+  const duplicateRunId = "run_p0_duplicate_gate"
+  const duplicateDb = new DatabaseSync(dbPath)
+  try {
+    duplicateDb.prepare("INSERT INTO agent_runs (id,novel_id,data,created_at) VALUES (?,?,?,?)").run(
+      duplicateRunId,
+      novelId,
+      JSON.stringify({
+        id: duplicateRunId,
+        novelId,
+        chapterId: duplicateChapter.value.id,
+        request: "P0 duplicate gate",
+        status: "ready",
+        summary: "",
+        error: "",
+        steps: [],
+        changes: [{
+          id: "change_p0_duplicate_gate",
+          kind: "chapter",
+          targetId: duplicateChapter.value.id,
+          title: duplicateChapter.value.title,
+          reason: "P0 duplicate gate",
+          before: duplicateChapter.value,
+          after: { content: "<p>甲。他把信收进袖口。海风很冷。</p><p>乙。他把信塞进衣襟。夜色很深。</p>" },
+          state: "pending",
+        }],
+        references: [],
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: 0 },
+        model: "test",
+        provider: "test",
+        preview: "",
+        createdAt: now,
+        updatedAt: now,
+      }),
+      now,
+    )
+  } finally {
+    duplicateDb.close()
+  }
+  const duplicateApply = await call(`/ai/agent/${duplicateRunId}/apply`, "POST", {
+    novelId,
+    selections: [{ id: "change_p0_duplicate_gate" }],
+  })
+  assert.equal(duplicateApply.status, 409, duplicateApply.text)
+
+  const rebound = await call(`/chapters/${duplicateChapter.value.id}/locks/${duplicateLock.value.id}`, "PATCH", {
+    quote: "他把信收进袖口。",
+    prefix: "乙。",
+    suffix: "夜色很深。",
+  })
+  assert.equal(rebound.status, 200, rebound.text)
+  assert.equal(rebound.value.status, "active")
+
+  const cleanupBad = await call(`/chapters/${duplicateChapter.value.id}/locks`, "DELETE")
+  assert.equal(cleanupBad.status, 400, cleanupBad.text)
+  const cleanup = await call(`/chapters/${duplicateChapter.value.id}/locks?status=stale`, "DELETE")
+  assert.equal(cleanup.status, 200, cleanup.text)
+
+  // Snapshot rollback should restore both the manuscript and its lock state.
+  const versionChapter = await call("/chapters", "POST", {
+    novelId,
+    title: "第四章 快照",
+    content: "<p>他把信收进袖口。海风很冷。</p>",
+  })
+  assert.equal(versionChapter.status, 201, versionChapter.text)
+  const versionLock = await call(`/chapters/${versionChapter.value.id}/locks`, "POST", { quote: "他把信收进袖口。" })
+  assert.equal(versionLock.status, 201, versionLock.text)
+  const version = await call(`/chapters/${versionChapter.value.id}/versions`, "POST", {
+    expectedUpdatedAt: versionChapter.value.updatedAt,
+  })
+  assert.equal(version.status, 201, version.text)
+  const versionChanged = await call(`/chapters/${versionChapter.value.id}`, "PATCH", {
+    content: "<p>他把信塞进衣襟。海风很冷。</p>",
+  })
+  assert.equal(versionChanged.status, 200, versionChanged.text)
+  const versionStale = await call(`/chapters/${versionChapter.value.id}/locks`)
+  assert.equal(versionStale.value.items[0].status, "stale")
+  const versionRestored = await call(`/chapters/${versionChapter.value.id}/versions/${version.value.id}`, "PATCH", {
+    expectedUpdatedAt: versionChanged.value.updatedAt,
+  })
+  assert.equal(versionRestored.status, 200, versionRestored.text)
+  const versionActive = await call(`/chapters/${versionChapter.value.id}/locks`)
+  assert.equal(versionActive.value.items[0].status, "active")
 
   console.log("P0 lock API: ok")
   failed = false

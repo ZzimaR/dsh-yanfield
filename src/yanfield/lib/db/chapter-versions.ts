@@ -1,9 +1,12 @@
 import { ApiError } from "@/lib/api-utils"
 import type { ChapterVersion, ChapterVersionSummary } from "@/lib/chapter-version"
 import * as repo from "@/lib/repo"
-import type { Chapter } from "@/lib/types"
+import type { Chapter, ChapterLock } from "@/lib/types"
 import { countWords, uid } from "@/lib/ui/cn"
+import { listChapterLocks, reanchorChapterLocks, replaceChapterLocks } from "@/lib/locks/repo"
 import { all, get, nowIso, run, tx } from "./index"
+
+type VersionRow = ChapterVersionSummary & { content: string; locks: string | null }
 
 const summary = "id, chapter_title AS chapterTitle, word_count AS wordCount, source, created_at AS createdAt"
 
@@ -34,12 +37,14 @@ export function listChapterVersions(chapterId: string): ChapterVersionSummary[] 
 }
 
 export function getChapterVersion(chapterId: string, versionId: string): ChapterVersion {
-  const version = get<ChapterVersion>(
-    `SELECT ${summary}, content FROM chapter_versions WHERE chapter_id = ? AND id = ?`,
+  const version = get<VersionRow>(
+    `SELECT ${summary}, content, locks FROM chapter_versions WHERE chapter_id = ? AND id = ?`,
     [chapterId, versionId],
   )
   if (!version) throw new ApiError("章节版本不存在", 404)
-  return version
+  const { locks, ...rest } = version
+  const parsed = locks ? JSON.parse(locks) : undefined
+  return { ...rest, locks: Array.isArray(parsed) ? parsed as ChapterLock[] : undefined }
 }
 
 function insertVersion(chapter: Chapter, source: ChapterVersion["source"]): ChapterVersionSummary {
@@ -51,9 +56,9 @@ function insertVersion(chapter: Chapter, source: ChapterVersion["source"]): Chap
     createdAt: nowIso(),
   }
   run(
-    `INSERT INTO chapter_versions (id, novel_id, chapter_id, chapter_title, content, word_count, source, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [version.id, chapter.novelId, chapter.id, version.chapterTitle, chapter.content, version.wordCount, source, version.createdAt],
+    `INSERT INTO chapter_versions (id, novel_id, chapter_id, chapter_title, content, word_count, locks, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [version.id, chapter.novelId, chapter.id, version.chapterTitle, chapter.content, version.wordCount, JSON.stringify(listChapterLocks(chapter.id)), source, version.createdAt],
   )
   return version
 }
@@ -69,6 +74,8 @@ export function restoreChapterVersion(chapterId: string, versionId: string, expe
     if (chapter.content === version.content) return chapter
     insertVersion(chapter, "before_restore")
     const restored = repo.updateChapter(chapterId, { content: version.content, wordCount: countWords(version.content) })
+    if (version.locks !== undefined) replaceChapterLocks(chapterId, version.locks)
+    reanchorChapterLocks(chapterId)
     repo.markArchiveStale(chapterId)
     // Directory order can span volumes with the same local chapter indexes.
     repo.markArchivesStaleAfter(chapter.novelId, -1)

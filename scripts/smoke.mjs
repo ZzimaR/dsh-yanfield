@@ -393,7 +393,8 @@ try {
   })
   assert.equal(staleSave.status, 409)
   assert.equal((await api("PATCH", chapterRoute, { expectedUpdatedAt: null, content: concurrentChapter.content })).status, 409)
-  assert.deepEqual((await api("GET", chapterRoute)).data, firstSave.data)
+  const { lockSummary: _lockSummary, ...firstSavedChapter } = firstSave.data
+  assert.deepEqual((await api("GET", chapterRoute)).data, firstSavedChapter)
   const nextSave = await api("PATCH", chapterRoute, { expectedUpdatedAt: firstSave.data.updatedAt, title: "Merged title" })
   assert.equal(nextSave.status, 200)
   assert.equal(nextSave.data.content, "<p>Newer draft</p>")

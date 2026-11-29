@@ -9,14 +9,66 @@ import type { ChapterLock } from "@/lib/types";
 export interface LockViolation {
   lockId: string;
   quote: string;
-  /** P0 只判断“锁定句是否仍逐字存在”；格式/位置不在此列。 */
-  reason: "missing";
+  /** missing = 原句被删；changed = 原句附近还在，但字句/标点被改。 */
+  reason: "missing" | "changed";
 }
 
 function textOf(html: string): string {
   return stripHtml(html ?? "")
     .replace(/\r\n?/g, "\n")
     .normalize("NFC");
+}
+
+function occurrences(text: string, quote: string): number[] {
+  const result: number[] = [];
+  let index = text.indexOf(quote);
+  while (index >= 0) {
+    result.push(index);
+    index = text.indexOf(quote, index + Math.max(1, quote.length));
+  }
+  return result;
+}
+
+function contextMatches(text: string, start: number, lock: Pick<ChapterLock, "quote" | "prefix" | "suffix">): boolean {
+  const end = start + lock.quote.length;
+  return (!lock.prefix || text.slice(Math.max(0, start - lock.prefix.length), start) === lock.prefix)
+    && (!lock.suffix || text.slice(end, end + lock.suffix.length) === lock.suffix);
+}
+
+/**
+ * 找到“被锁的那一处”，而不是任意一处相同文本。
+ * 同句出现多次时必须由 prefix/suffix 消歧；消歧失败返回 undefined。
+ */
+export function locateLockedInstance(
+  text: string,
+  lock: Pick<ChapterLock, "quote" | "prefix" | "suffix" | "ambiguous" | "startOffset" | "endOffset">,
+  requireContext = lock.ambiguous,
+): { start: number; end: number } | undefined {
+  const positions = occurrences(text, lock.quote);
+  if (!positions.length) return undefined;
+  if (positions.length === 1) {
+    if (requireContext && !contextMatches(text, positions[0], lock)) return undefined;
+    return { start: positions[0], end: positions[0] + lock.quote.length };
+  }
+  if (lock.startOffset >= 0 && text.slice(lock.startOffset, lock.endOffset) === lock.quote
+    && contextMatches(text, lock.startOffset, lock)) {
+    return { start: lock.startOffset, end: lock.endOffset };
+  }
+  const matched = positions.filter((start) => contextMatches(text, start, lock));
+  if (matched.length !== 1) return undefined;
+  return { start: matched[0], end: matched[0] + lock.quote.length };
+}
+
+function classifyChange(after: string, lock: ChapterLock): LockViolation["reason"] {
+  if (!lock.prefix || !lock.suffix) return "missing";
+  const start = after.indexOf(lock.prefix);
+  if (start < 0) return "missing";
+  const contentStart = start + lock.prefix.length;
+  const end = after.indexOf(lock.suffix, contentStart);
+  if (end < 0) return "missing";
+  const between = after.slice(contentStart, end);
+  // 原句被删时 prefix 与 suffix 会相邻；被改写时中间通常仍留有一段等长文字。
+  return between.length > 0 && Math.abs(between.length - lock.quote.length) <= 2 ? "changed" : "missing";
 }
 
 /** 锁定句在 before 中存在、但在 after 中消失，即违约。 */
@@ -30,8 +82,19 @@ export function findLockViolations(
   const after = textOf(afterHtml);
   return locks.flatMap((lock) => {
     if (lock.status !== "active" || !lock.quote) return [];
-    if (!before.includes(lock.quote) || after.includes(lock.quote)) return [];
-    return [{ lockId: lock.id, quote: lock.quote, reason: "missing" as const }];
+    const beforePositions = occurrences(before, lock.quote);
+    if (!beforePositions.length) return [];
+    // 同句多处出现时，必须能定位到作者锁的那一处；定位失败说明锁已漂移，按跳过处理。
+    if (!locateLockedInstance(before, lock, lock.ambiguous)) return [];
+    if (!after.includes(lock.quote)) {
+      return [{ lockId: lock.id, quote: lock.quote, reason: classifyChange(after, lock) }];
+    }
+    // 原章只有一处且创建时无歧义：候选里仍存在该文本，视为保留（位置移动不拦）。
+    if (beforePositions.length === 1 && !lock.ambiguous) return [];
+    // 原章有多处：候选里必须仍有“锚点匹配的那一处”，否则可能是另一处顶替。
+    return locateLockedInstance(after, lock, lock.ambiguous)
+      ? []
+      : [{ lockId: lock.id, quote: lock.quote, reason: classifyChange(after, lock) }];
   });
 }
 
@@ -51,7 +114,7 @@ export function selectionTouchesLock(
 /** 按当前正文计算展示状态；不修改数据库。 */
 export function resolveLockStatus(lock: ChapterLock, chapterHtml: string): ChapterLock["status"] {
   if (!lock.quote) return "stale";
-  return textOf(chapterHtml).includes(lock.quote) ? "active" : "stale";
+  return locateLockedInstance(textOf(chapterHtml), lock, lock.ambiguous) ? "active" : "stale";
 }
 
 /** 给写手提示词用的锁定句清单；没有锁时返回空串。 */
