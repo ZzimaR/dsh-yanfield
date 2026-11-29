@@ -11,13 +11,22 @@ import { applyChapterDirectoryAction, chapterDependencies, undoChapterDirectoryA
 import { applyChapterPair, undoChapterPair } from "./chapter-pair";
 import { applyChapterBatch, undoChapterBatch } from "./chapter-batch";
 import { isChapterOperation } from "./types";
-import { findLockViolations } from "@/lib/locks/guard";
+import { findLockViolations, type LockViolation } from "@/lib/locks/guard";
 import { hasChapterLocks, listChapterLocks, reanchorChapterLocks } from "@/lib/locks/repo";
 
 function assertNoChapterLocks(ids: Array<string | null | undefined>): void {
   if (ids.some((id) => id && hasChapterLocks(id))) {
     throw new ApiError("这些章节有锁定金句，请先解锁或导出备份", 409);
   }
+}
+
+function lockConflict(message: string, violations: LockViolation[]): ApiError {
+  return new ApiError(message, 409, {
+    code: "LOCK_VIOLATION",
+    violations: violations.map(({ lockId, reason, occurrenceIndex, paragraphIndex }) => ({
+      lockId, reason, occurrenceIndex, paragraphIndex,
+    })),
+  });
 }
 
 const linkReaders = {
@@ -367,7 +376,7 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       }
       if (change.kind === "chapter" && target && typeof patch.content === "string") {
         const violations = findLockViolations(String(current?.content ?? ""), patch.content, listChapterLocks(target));
-        if (violations.length) throw new ApiError("改动会修改锁定金句，请先解锁或缩小改动范围", 409);
+        if (violations.length) throw lockConflict("改动会修改锁定金句，请先解锁或缩小改动范围", violations);
       }
       validatePatch(change.kind,patch);
       if(!target && ["chapter","character","world","location","foreshadow"].includes(change.kind) && !patch.title && !patch.name) throw new ApiError("新建对象必须保留名称字段",400);
@@ -426,7 +435,7 @@ export function undoChanges(id: string): AgentRun {
         const patch=Object.fromEntries(Object.keys(c.after).map(k=>[k,c.before![k]]));
         if (c.kind === "chapter" && typeof patch.content === "string") {
           const violations = findLockViolations(String(readEntity("chapter", c.appliedId, value.novelId)?.content ?? ""), patch.content, listChapterLocks(c.appliedId));
-          if (violations.length) throw new ApiError("撤回会修改锁定金句，请先解锁或缩小改动范围", 409);
+          if (violations.length) throw lockConflict("撤回会修改锁定金句，请先解锁或缩小改动范围", violations);
         }
         write(c.kind,c.appliedId,value.novelId,patch);
         if (c.kind === "chapter" && typeof patch.content === "string") reanchorChapterLocks(c.appliedId);

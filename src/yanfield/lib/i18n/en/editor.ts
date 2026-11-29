@@ -425,6 +425,8 @@ export const editor: Record<string, TranslateValue> = {
   "请重新划选原句": "Select the original sentence again",
   "生效中": "Active",
   "已失效": "Drifted",
+  "第 {count} 处": "Occurrence {count}",
+  "第 {count} 段": "Paragraph {count}",
   "原文已改动，重新锁定或解锁后再继续。": "The manuscript changed. Re-lock or unlock before continuing.",
   "清理失效锁": "Clean up drifted locks",
   "已清理 {count} 条失效锁": "Cleaned up {count} drifted locks",

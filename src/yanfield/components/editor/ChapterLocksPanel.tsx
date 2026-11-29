@@ -5,7 +5,7 @@ import { LockKeyhole, RotateCcw, Trash2 } from "lucide-react";
 import { Badge, Button, Card, Spinner, useToast } from "@/components/ui/kit";
 import { apiDelete, apiPatch, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
-import type { ChapterLock } from "@/lib/types";
+import type { ChapterLockView } from "@/lib/types";
 
 interface ChapterLocksPanelProps {
   chapterId: string;
@@ -15,7 +15,7 @@ interface ChapterLocksPanelProps {
 export function ChapterLocksPanel({ chapterId, active }: ChapterLocksPanelProps) {
   const tr = useT();
   const { toast } = useToast();
-  const locks = useApi<{ items: ChapterLock[] }>(
+  const locks = useApi<{ items: ChapterLockView[] }>(
     active && chapterId ? `/api/chapters/${chapterId}/locks` : null,
     [chapterId, active],
   );
@@ -31,7 +31,7 @@ export function ChapterLocksPanel({ chapterId, active }: ChapterLocksPanelProps)
   const items = locks.data?.items ?? [];
   const stale = items.filter((lock) => lock.status === "stale");
 
-  async function unlock(lock: ChapterLock): Promise<void> {
+  async function unlock(lock: ChapterLockView): Promise<void> {
     if (busy) return;
     setBusy(lock.id);
     try {
@@ -50,7 +50,7 @@ export function ChapterLocksPanel({ chapterId, active }: ChapterLocksPanelProps)
     }
   }
 
-  async function relock(lock: ChapterLock): Promise<void> {
+  async function relock(lock: ChapterLockView): Promise<void> {
     if (busy) return;
     setBusy(lock.id);
     try {
@@ -116,6 +116,8 @@ export function ChapterLocksPanel({ chapterId, active }: ChapterLocksPanelProps)
                 <Badge tone={lock.status === "active" ? "jade" : "gold"}>
                   {lock.status === "active" ? tr("生效中") : tr("已失效")}
                 </Badge>
+                {lock.ambiguous ? <span className="text-[10.5px] text-ink-3">{tr("第 {count} 处", { count: lock.occurrenceIndex + 1 })}</span> : null}
+                {lock.paragraphIndex >= 0 ? <span className="text-[10.5px] text-ink-3">{tr("第 {count} 段", { count: lock.paragraphIndex + 1 })}</span> : null}
                 {lock.status === "stale" ? (
                   <span className="text-[10.5px] text-ink-3">{tr("原文已改动，重新锁定或解锁后再继续。")}</span>
                 ) : null}

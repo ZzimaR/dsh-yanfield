@@ -5,9 +5,12 @@ import { redactSecrets } from "./security/redact";
 /** 业务错误：带 HTTP 状态码，handle() 会原样返回给客户端 */
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  /** 可选的机器可读错误详情；只放非敏感的结构化信息。 */
+  details?: unknown;
+  constructor(message: string, status = 400, details?: unknown) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -15,8 +18,8 @@ export function ok<T>(data: T, init?: ResponseInit): NextResponse {
   return NextResponse.json(data, init);
 }
 
-export function bad(message: string, status = 400): NextResponse {
-  return NextResponse.json({ error: message }, { status });
+export function bad(message: string, status = 400, details?: unknown): NextResponse {
+  return NextResponse.json({ error: message, ...(details === undefined ? {} : { details }) }, { status });
 }
 
 export function notFound(message = "资源不存在"): NextResponse {
@@ -54,7 +57,7 @@ export function handle<P extends Record<string, string> = Record<string, string>
       const params = (ctx && ctx.params ? await ctx.params : ({} as Record<string, string>)) as P;
       return await fn(req, { params });
     } catch (err) {
-      if (err instanceof ApiError) return bad(redactSecrets(err.message), err.status);
+      if (err instanceof ApiError) return bad(redactSecrets(err.message), err.status, err.details);
       const message = redactSecrets(err instanceof Error ? err.message : "服务器内部错误");
       console.error("[yanfield] route error:", redactSecrets(err instanceof Error ? err.stack ?? err.message : String(err)));
       return bad(message, 500);

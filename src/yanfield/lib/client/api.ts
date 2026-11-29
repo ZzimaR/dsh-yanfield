@@ -11,10 +11,13 @@ import { getYanfieldLocale, t } from "@/lib/i18n/core";
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** 服务端结构化错误详情（如锁金句违约清单）。 */
+  details?: unknown;
+  constructor(message: string, status: number, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -35,8 +38,9 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   }
   if (!res.ok) {
     const serverError = data && typeof data === "object" && data !== null && "error" in data ? String((data as { error: unknown }).error) : "";
+    const details = data && typeof data === "object" && data !== null && "details" in data ? (data as { details: unknown }).details : undefined;
     const message = serverError ? t(serverError) : t("请求失败（{status}）", { status: res.status });
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, details);
   }
   return data as T;
 }

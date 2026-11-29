@@ -11,6 +11,10 @@ export interface LockViolation {
   quote: string;
   /** missing = 原句被删；changed = 原句附近还在，但字句/标点被改。 */
   reason: "missing" | "changed";
+  /** 同一句在违约前正文中的第几次出现，0 基。 */
+  occurrenceIndex: number;
+  /** 所在自然段，0 基；-1 表示无法定位。 */
+  paragraphIndex: number;
 }
 
 function textOf(html: string): string {
@@ -59,6 +63,42 @@ export function locateLockedInstance(
   return { start: matched[0], end: matched[0] + lock.quote.length };
 }
 
+function paragraphIndexAt(text: string, offset: number): number {
+  const starts = [0];
+  for (const match of text.matchAll(/\n+/g)) {
+    const at = match.index ?? 0;
+    starts.push(at + match[0].length);
+  }
+  let index = 0;
+  for (const start of starts) {
+    if (start > offset) break;
+    index = starts.indexOf(start);
+  }
+  return index;
+}
+
+/** 只读展示位置：第几次出现 + 第几段；不修改锁。 */
+export function lockPosition(
+  text: string,
+  lock: Pick<ChapterLock, "quote" | "prefix" | "suffix" | "ambiguous" | "startOffset" | "endOffset">,
+): { occurrenceIndex: number; paragraphIndex: number } | undefined {
+  const at = locateLockedInstance(text, lock, lock.ambiguous);
+  if (!at) return undefined;
+  const occurrenceIndex = Math.max(0, occurrences(text, lock.quote).indexOf(at.start));
+  return { occurrenceIndex, paragraphIndex: paragraphIndexAt(text, at.start) };
+}
+
+function violation(before: string, lock: ChapterLock, reason: LockViolation["reason"]): LockViolation {
+  const position = lockPosition(before, lock);
+  return {
+    lockId: lock.id,
+    quote: lock.quote,
+    reason,
+    occurrenceIndex: position?.occurrenceIndex ?? 0,
+    paragraphIndex: position?.paragraphIndex ?? -1,
+  };
+}
+
 function classifyChange(after: string, lock: ChapterLock): LockViolation["reason"] {
   if (!lock.prefix || !lock.suffix) return "missing";
   const start = after.indexOf(lock.prefix);
@@ -87,14 +127,14 @@ export function findLockViolations(
     // 同句多处出现时，必须能定位到作者锁的那一处；定位失败说明锁已漂移，按跳过处理。
     if (!locateLockedInstance(before, lock, lock.ambiguous)) return [];
     if (!after.includes(lock.quote)) {
-      return [{ lockId: lock.id, quote: lock.quote, reason: classifyChange(after, lock) }];
+      return [violation(before, lock, classifyChange(after, lock))];
     }
     // 原章只有一处且创建时无歧义：候选里仍存在该文本，视为保留（位置移动不拦）。
     if (beforePositions.length === 1 && !lock.ambiguous) return [];
     // 原章有多处：候选里必须仍有“锚点匹配的那一处”，否则可能是另一处顶替。
     return locateLockedInstance(after, lock, lock.ambiguous)
       ? []
-      : [{ lockId: lock.id, quote: lock.quote, reason: classifyChange(after, lock) }];
+      : [violation(before, lock, classifyChange(after, lock))];
   });
 }
 

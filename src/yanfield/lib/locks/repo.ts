@@ -2,7 +2,8 @@ import { all, get, nowIso, run, type Row } from "@/lib/db";
 import { ApiError } from "@/lib/api-utils";
 import { normalizeManuscript, sha256 } from "@/lib/provenance/hash";
 import { uid } from "@/lib/ui/cn";
-import type { ChapterLock } from "@/lib/types";
+import type { ChapterLock, ChapterLockView } from "@/lib/types";
+import { lockPosition } from "./guard";
 
 const MAX_LOCKS_PER_CHAPTER = 20;
 const MIN_QUOTE_LENGTH = 4;
@@ -76,6 +77,24 @@ export function listChapterLocks(chapterId: string): ChapterLock[] {
 export function getChapterLock(id: string): ChapterLock | undefined {
   const row = get<Row>("SELECT * FROM chapter_locks WHERE id = ?", [id]);
   return row ? lockFromRow(row) : undefined;
+}
+
+function lockView(lock: ChapterLock, text: string): ChapterLockView {
+  const position = lockPosition(text, lock);
+  return { ...lock, occurrenceIndex: position?.occurrenceIndex ?? 0, paragraphIndex: position?.paragraphIndex ?? -1 };
+}
+
+export function listChapterLockViews(chapterId: string): ChapterLockView[] {
+  const chapter = chapterRow(chapterId);
+  const text = normalizeManuscript(s(chapter?.content));
+  return listChapterLocks(chapterId).map((lock) => lockView(lock, text));
+}
+
+export function getChapterLockView(id: string): ChapterLockView | undefined {
+  const lock = getChapterLock(id);
+  if (!lock) return undefined;
+  const chapter = chapterRow(lock.chapterId);
+  return lockView(lock, normalizeManuscript(s(chapter?.content)));
 }
 
 export function hasChapterLocks(chapterId: string): boolean {

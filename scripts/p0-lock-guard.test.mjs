@@ -93,6 +93,8 @@ try {
   const duplicateViolation = findLockViolations(duplicateBefore, keptFirstOnly, [secondLock])
   assert.equal(duplicateViolation.length, 1)
   assert.equal(duplicateViolation[0].quote, "他把信收进袖口。")
+  assert.equal(duplicateViolation[0].occurrenceIndex, 1)
+  assert.equal(duplicateViolation[0].paragraphIndex, 1)
 
   assert.ok(selectionTouchesLock("信收进", [lock("他把信收进袖口。")]))
   assert.ok(selectionTouchesLock("他把信收进袖口。", [lock("他把信收进袖口。")]))

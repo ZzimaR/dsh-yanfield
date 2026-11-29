@@ -9,7 +9,7 @@ import { useEditorBridge } from "@/lib/editor/bridge";
 import { apiGet, apiPatch, notifyDataChanged, useApi } from "@/lib/client/api";
 import { AGENT_UPDATED, broadcastRun, commitAgent } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
-import type { ChapterLock } from "@/lib/types";
+import type { ChapterLockView } from "@/lib/types";
 import { findLockViolations } from "@/lib/locks/guard";
 import { useT } from "@/lib/i18n";
 
@@ -43,7 +43,7 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   const change = scope?.change;
   const before = scope?.before ?? "";
   const units = scope?.units ?? [];
-  const locksApi = useApi<{ items: ChapterLock[] }>(
+  const locksApi = useApi<{ items: ChapterLockView[] }>(
     scope?.chapterId ? `/api/chapters/${scope.chapterId}/locks` : null,
     [scope?.chapterId],
   );
@@ -134,7 +134,7 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
       <div className="mb-4 flex flex-wrap items-center gap-2 font-sans text-[11px]">
         <span className="mr-1 font-mono text-accent">{String(index+1).padStart(2,"0")}</span>
         <span className="text-ink-4">{item.beforeText?(item.afterText?tr("文字修订"):tr("删去段落")):tr("新增正文")}</span>
-        {locked?<span className="inline-flex items-center gap-1 rounded-full border border-gold/25 bg-gold-soft px-2 py-0.5 text-[10px] text-gold" title={itemLocks.map(lock=>`「${lock.quote}」`).join("\n")}><LockKeyhole className="size-3"/>{tr("锁定金句")}</span>:null}
+        {locked?<span className="inline-flex items-center gap-1 rounded-full border border-gold/25 bg-gold-soft px-2 py-0.5 text-[10px] text-gold" title={itemLocks.map(lock=>`「${lock.quote}」${lock.ambiguous?`（${tr("第 {count} 处",{count:lock.occurrenceIndex+1})}）`:""}`).join("\n")}><LockKeyhole className="size-3"/>{tr("锁定金句")}</span>:null}
         {violated?<span className="inline-flex items-center gap-1 rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-[10px] text-danger"><TriangleAlert className="size-3"/>{tr("违反锁金句")}</span>:null}
         {pending && !wholeBatch?<div className="ml-auto flex items-center gap-1">
           <button type="button" disabled={busy||violated} title={violated?tr("此段会修改锁定金句，请先还原或解锁"):undefined} className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-3 py-1 text-accent transition-colors hover:bg-accent/20 disabled:opacity-40" onClick={()=>choose(item.id,true)}><Check className="size-3"/>{tr("保留")}</button>

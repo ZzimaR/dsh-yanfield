@@ -183,6 +183,9 @@ try {
   })
   assert.equal(duplicateLock.status, 201, duplicateLock.text)
   assert.equal(duplicateLock.value.ambiguous, true)
+  const duplicateList = await call(`/chapters/${duplicateChapter.value.id}/locks`)
+  assert.equal(duplicateList.value.items[0].occurrenceIndex, 1)
+  assert.equal(duplicateList.value.items[0].paragraphIndex, 1)
 
   const duplicateRunId = "run_p0_duplicate_gate"
   const duplicateDb = new DatabaseSync(dbPath)
@@ -227,6 +230,9 @@ try {
     selections: [{ id: "change_p0_duplicate_gate" }],
   })
   assert.equal(duplicateApply.status, 409, duplicateApply.text)
+  assert.equal(duplicateApply.value.details?.code, "LOCK_VIOLATION")
+  assert.equal(duplicateApply.value.details?.violations?.[0]?.occurrenceIndex, 1)
+  assert.equal(duplicateApply.value.details?.violations?.[0]?.paragraphIndex, 1)
 
   const rebound = await call(`/chapters/${duplicateChapter.value.id}/locks/${duplicateLock.value.id}`, "PATCH", {
     quote: "他把信收进袖口。",

@@ -95,6 +95,14 @@ export interface ChapterLock {
   updatedAt: string;
 }
 
+/** 锁列表/违约回执的只读展示字段；不落库，按当前正文实时计算。 */
+export interface ChapterLockView extends ChapterLock {
+  /** 同一句在章内的第几次出现，0 基。 */
+  occurrenceIndex: number;
+  /** 所在自然段，0 基；-1 表示无法定位。 */
+  paragraphIndex: number;
+}
+
 /* ============================== 三级大纲 ============================== */
 
 export interface NovelOutline {
