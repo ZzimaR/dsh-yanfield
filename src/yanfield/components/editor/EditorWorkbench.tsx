@@ -1162,6 +1162,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           open={writingToolsOpen}
           onClose={() => setWritingToolsOpen(false)}
           novelId={novelId}
+          chapterId={chapterId ?? ""}
           chapterTitle={title}
           content={activeDraft?.content ?? chapter?.content ?? ""}
           ambient={ambient}

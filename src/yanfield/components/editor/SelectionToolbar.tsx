@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Bold, BookmarkPlus, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
-import { apiGet, apiPatch } from "@/lib/client/api";
+import { Bold, BookmarkPlus, Copy, Highlighter, Italic, LockKeyhole, Sparkles } from "lucide-react";
+import { apiGet, apiPatch, apiPost } from "@/lib/client/api";
 import { useToast } from "@/components/ui/kit";
 import type { AppSettings } from "@/lib/types";
 import type { Editor } from "@tiptap/react";
@@ -13,6 +13,7 @@ import { useT } from "@/lib/i18n";
 interface SelectionToolbarProps {
   editor: Editor | null;
   selection: SelectionInfo;
+  chapterId: string;
   onAskAi: () => void;
 }
 
@@ -30,7 +31,7 @@ const ACTION_CLASS =
  * 选中文字时浮出的迷你工具条：加粗 / 斜体 / 高亮 / 复制 / 问 AI。
  * 用 mousedown + preventDefault 保住选区，避免点击工具条时选区丢失。
  */
-export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolbarProps) {
+export function SelectionToolbar({ editor, selection, chapterId, onAskAi }: SelectionToolbarProps) {
   const tr = useT();
   const { toast } = useToast();
   const [position, setPosition] = React.useState<ToolbarPosition | null>(null);
@@ -113,6 +114,31 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
         onMouseDown={run(() => editor.chain().focus().toggleHighlight().run())}
       >
         <Highlighter className="size-3.5" aria-hidden />
+      </button>
+      <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
+      <button
+        type="button"
+        className={cn(ACTION_CLASS, "text-accent")}
+        title={tr("锁定金句")}
+        aria-label={tr("锁定金句")}
+        onMouseDown={run(() => {
+          const quote = selection.text.trim();
+          if (!quote || !chapterId) return;
+          void apiPost(`/api/chapters/${chapterId}/locks`, { quote })
+            .then(() => {
+              toast({ title: tr("已锁定金句"), tone: "success" });
+              window.dispatchEvent(new CustomEvent("yanfield:chapter-locks-changed"));
+            })
+            .catch((error: unknown) => {
+              toast({
+                title: tr("锁定失败"),
+                description: error instanceof Error ? error.message : tr("请稍后重试"),
+                tone: "error",
+              });
+            });
+        })}
+      >
+        <LockKeyhole className="size-3.5" aria-hidden />
       </button>
       <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
       <button

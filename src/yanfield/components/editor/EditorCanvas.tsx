@@ -497,7 +497,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} onAskAi={onAskAi} />
+      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} onAskAi={onAskAi} />
     </div>
   );
 }

@@ -1,14 +1,16 @@
 "use client";
 import * as React from "react";
-import { ArrowDown, ArrowUp, Check, FilePenLine, LocateFixed, RotateCcw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, FilePenLine, LocateFixed, LockKeyhole, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
 import { chapterReviewSections, reviewUnits } from "@/lib/editor/agent-review";
 import { useEditorBridge } from "@/lib/editor/bridge";
-import { apiGet, apiPatch, notifyDataChanged } from "@/lib/client/api";
+import { apiGet, apiPatch, notifyDataChanged, useApi } from "@/lib/client/api";
 import { AGENT_UPDATED, broadcastRun, commitAgent } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
+import type { ChapterLock } from "@/lib/types";
+import { findLockViolations } from "@/lib/locks/guard";
 import { useT } from "@/lib/i18n";
 
 export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeId:string;onClose:()=>void}) {
@@ -41,6 +43,11 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   const change = scope?.change;
   const before = scope?.before ?? "";
   const units = scope?.units ?? [];
+  const locksApi = useApi<{ items: ChapterLock[] }>(
+    scope?.chapterId ? `/api/chapters/${scope.chapterId}/locks` : null,
+    [scope?.chapterId],
+  );
+  const chapterLocks = locksApi.data?.items ?? [];
   const active = scope?.key === position?.key ? Math.min(position?.index ?? 0, Math.max(0, units.length - 1)) : 0;
   const pending = change?.state === "pending";
   const wholeBatch = Boolean(change?.chapterBatch);
@@ -85,6 +92,17 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   };
   const finish=async(mode:"reviewed"|"all"|"none")=>{
     if(!change||busyRef.current||!pending)return;
+    if (mode !== "none") {
+      const selected = units.filter(unit => mode === "all" || choices[choiceKey(unit.id)] === true);
+      const blocked = selected.some(unit => {
+        const locks = chapterLocks.filter(lock => lock.status === "active" && (unit.beforeText ?? "").includes(lock.quote));
+        return findLockViolations(unit.beforeText ?? "", unit.afterText ?? "", locks).length > 0;
+      });
+      if (blocked) {
+        setError(tr("存在会修改锁定金句的段落，请先还原或解锁"));
+        return;
+      }
+    }
     busyRef.current=true;setBusy(true);setError("");
     const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[choiceKey(unit.id)]===true)).flatMap(unit=>unit.ids);
     try {
@@ -105,6 +123,9 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   const choose=(id:string,keep:boolean)=>setChoices(current=>({...current,[choiceKey(id)]:keep}));
   const renderChange=(item:(typeof units)[number])=>{
     const index=units.indexOf(item),decision=choices[choiceKey(item.id)];
+    const itemLocks=chapterLocks.filter(lock=>lock.status==="active"&&(item.beforeText??"").includes(lock.quote));
+    const itemViolations=findLockViolations(item.beforeText??"",item.afterText??"",itemLocks);
+    const locked=itemLocks.length>0,violated=itemViolations.length>0;
     if(pending && decision!==undefined)return <section key={item.id} data-change-index={index} className={cn("my-5 border-l-2 pl-4", decision?"border-jade/50":"border-danger/40")}>
       <button type="button" disabled={busy} className={cn("mb-1 font-sans text-[10px]", decision?"text-jade":"text-danger/80")} onClick={()=>setChoices(current=>{const next={...current};delete next[choiceKey(item.id)];return next;})}>{decision?tr("已保留 · 重新审阅"):tr("已还原 · 重新审阅")}</button>
       <p className={cn("whitespace-pre-wrap", decision?"":"text-ink-3")}>{decision?item.afterText:item.beforeText}</p>
@@ -113,8 +134,10 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
       <div className="mb-4 flex flex-wrap items-center gap-2 font-sans text-[11px]">
         <span className="mr-1 font-mono text-accent">{String(index+1).padStart(2,"0")}</span>
         <span className="text-ink-4">{item.beforeText?(item.afterText?tr("文字修订"):tr("删去段落")):tr("新增正文")}</span>
+        {locked?<span className="inline-flex items-center gap-1 rounded-full border border-gold/25 bg-gold-soft px-2 py-0.5 text-[10px] text-gold" title={itemLocks.map(lock=>`「${lock.quote}」`).join("\n")}><LockKeyhole className="size-3"/>{tr("锁定金句")}</span>:null}
+        {violated?<span className="inline-flex items-center gap-1 rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-[10px] text-danger"><TriangleAlert className="size-3"/>{tr("违反锁金句")}</span>:null}
         {pending && !wholeBatch?<div className="ml-auto flex items-center gap-1">
-          <button type="button" disabled={busy} className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-3 py-1 text-accent transition-colors hover:bg-accent/20 disabled:opacity-40" onClick={()=>choose(item.id,true)}><Check className="size-3"/>{tr("保留")}</button>
+          <button type="button" disabled={busy||violated} title={violated?tr("此段会修改锁定金句，请先还原或解锁"):undefined} className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-3 py-1 text-accent transition-colors hover:bg-accent/20 disabled:opacity-40" onClick={()=>choose(item.id,true)}><Check className="size-3"/>{tr("保留")}</button>
           <button type="button" disabled={busy} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-ink-3 transition-colors hover:bg-surface-2 disabled:opacity-40" onClick={()=>choose(item.id,false)}><RotateCcw className="size-3"/>{tr("还原")}</button>
         </div>:!pending?<span className="ml-auto text-ink-4">{tr("历史快照")}</span>:null}
       </div>
