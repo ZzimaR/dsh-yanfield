@@ -14,6 +14,7 @@ import type { AgentRequest, AgentRun, Fields } from "./types"
 import type { Workspace } from "./workspace"
 import { listChapterLocks } from "@/lib/locks/repo"
 import { selectionTouchesLock } from "@/lib/locks/guard"
+import { hasResidualLockToken, maskLockedText, restoreLockedText } from "@/lib/locks/mask"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
   workspace: Workspace, complete: Complete, budget: number, previous?: AgentRun, signal?: AbortSignal) {
@@ -78,6 +79,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const appendBase = mode === "append" ? priorAppendBase ?? sourceHtml : ""
     const appendDraft = mode === "append" && priorAppendBase !== undefined ? sourceHtml.slice(appendBase.length) : undefined
     const manuscript=stripHtml(sourceHtml)
+    const lockMask = mode === "rewrite" && chapterLocks.length ? maskLockedText(manuscript, chapterLocks) : undefined
     const selectedFrom=request.selectionReference?.from ?? (proseSelection ? manuscript.indexOf(proseSelection) : -1)
     const writerSource=mode==="append"?{title:source?.title,content:stripHtml(appendBase).slice(-2800),wordCount:countWords(appendBase)}:mode==="selection"?{
       title:source?.title,content:proseSelection,
@@ -85,7 +87,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         before:manuscript.slice(Math.max(0,selectedFrom-600),selectedFrom),
         after:manuscript.slice(selectedFrom+proseSelection.length,selectedFrom+proseSelection.length+600),
       }:{}),
-    }:source
+    }:lockMask ? { ...source, content: lockMask.text } : source
     if(mode==="append"&&actualId&&config.includeChapterBlueprint&&!material.has(`blueprint:${actualId}`)) read("blueprint",actualId)
     run.preview=""
     let content: string
@@ -166,8 +168,10 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
           }
         }
         if (!best) throw new Error("模型未返回内容")
-        generated = countWords(best)
-        content = (mode === "append" ? appendBase : "") + proseHtml(best)
+        const restored = lockMask ? restoreLockedText(best, lockMask) : best
+        if (lockMask && hasResidualLockToken(restored)) throw new Error("模型输出损坏了锁定金句占位符，请重试")
+        generated = countWords(restored)
+        content = (mode === "append" ? appendBase : "") + proseHtml(restored)
       }
     }
 

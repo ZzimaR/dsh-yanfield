@@ -173,6 +173,7 @@ export const server: Record<string, TranslateValue> = {
   "新章已有锁定金句，请先解锁后再撤回": "This new chapter has locked sentences; unlock them before undoing",
   "选区包含锁定金句，请先解锁或缩小选区": "The selection contains a locked sentence; unlock it or narrow the selection first",
   "补丁会修改锁定金句，请先解锁或调整范围": "The patch would alter a locked sentence; unlock it or adjust the range first",
+  "模型输出损坏了锁定金句占位符，请重试": "The model damaged a locked-sentence placeholder; try again",
   "锁定句太短，请选择至少 4 个字的完整句子": "The locked sentence is too short; select a complete sentence of at least 4 characters",
   "锁定句不能超过 500 字": "A locked sentence cannot exceed 500 characters",
   "锁定句不能跨段，请按单句锁定": "A locked sentence cannot span paragraphs; lock a single sentence",
