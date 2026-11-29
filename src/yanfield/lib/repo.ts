@@ -20,6 +20,7 @@ import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
 import { decodeSecret, encodeSecret } from "./secrets";
 import { countWords } from "./ui/cn";
+import { currentStreak, fillDailySeries } from "./stats/trends";
 import { DEFAULT_APP_SETTINGS, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "./types";
 import type {
   AiFeature,
@@ -336,6 +337,7 @@ export function getChaptersByIds(ids: ID[]): Chapter[] {
 export function createChapter(
   novelId: ID,
   input: { title?: string; volumeId?: ID | null; orderIndex?: number; content?: string } = {},
+  options: { trackWriting?: boolean } = {},
 ): Chapter {
   const now = nowIso();
   const siblings = input.volumeId
@@ -357,6 +359,7 @@ export function createChapter(
     updatedAt: now,
   };
   restoreChapter(chapter);
+  if (options.trackWriting !== false && chapter.wordCount) recordWordDelta(chapter.wordCount, novelId);
   return chapter;
 }
 
@@ -381,11 +384,14 @@ export function updateChapter(id: ID, data: Partial<Chapter>): Chapter {
   patch("chapters", id, CHAPTER_COLS, data as Record<string, unknown>, [], true, nextChapterStamp(current.updatedAt));
   const next = getChapter(id);
   if (!next) throw new Error(`chapter not found: ${id}`);
+  if (next.wordCount !== current.wordCount) recordWordDelta(next.wordCount - current.wordCount, current.novelId);
   return next;
 }
 
 export function deleteChapter(id: ID): void {
+  const current = getChapter(id);
   run("DELETE FROM chapters WHERE id = ?", [id]);
+  if (current?.wordCount) recordWordDelta(-current.wordCount, current.novelId);
 }
 
 /** The caller owns the transaction for the manuscript and directory changes. */
@@ -1354,13 +1360,21 @@ export function listAiLogs(limit = 50): AiLog[] {
 
 /* ============================== 字数统计 ============================== */
 
-function bumpWordSnapshot(delta: number, tokens = 0): void {
+function bumpWordSnapshot(delta: number, tokens = 0, novelId?: ID): void {
   const date = new Date().toISOString().slice(0, 10);
   run(
     `INSERT INTO word_snapshots (date, words, ai_tokens) VALUES (?, ?, ?)
-     ON CONFLICT(date) DO UPDATE SET words = words + excluded.words, ai_tokens = ai_tokens + excluded.ai_tokens`,
+     ON CONFLICT(date) DO UPDATE SET words = MAX(0, words + excluded.words), ai_tokens = ai_tokens + excluded.ai_tokens`,
     [date, delta, tokens],
   );
+  if (novelId && delta) {
+    const now = nowIso();
+    run(
+      `INSERT INTO writing_daily (novel_id,date,words,created_at,updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT(novel_id,date) DO UPDATE SET words = MAX(0, words + excluded.words), updated_at = excluded.updated_at`,
+      [novelId, date, delta, now, now],
+    );
+  }
 }
 
 function localDayRange(now = new Date()): { start: string; end: string } {
@@ -1383,9 +1397,9 @@ function tokenBucket(where: string, params: unknown[] = []): { calls: number; pr
   };
 }
 
-export function recordWordDelta(delta: number): void {
+export function recordWordDelta(delta: number, novelId?: ID): void {
   if (!delta) return;
-  bumpWordSnapshot(delta, 0);
+  bumpWordSnapshot(delta, 0, novelId);
 }
 
 export function recordAiTokens(tokens: number): void {
@@ -1400,26 +1414,18 @@ export function getStats(): DashboardStats {
   const novelCount = n(get<{ v: number }>("SELECT COUNT(*) AS v FROM novels")?.v);
   const today = new Date().toISOString().slice(0, 10);
   const todayWords = n(get<{ v: number }>("SELECT COALESCE(words,0) AS v FROM word_snapshots WHERE date = ?", [today])?.v);
-  const weekRows = all<Row>("SELECT date, words, ai_tokens FROM word_snapshots ORDER BY date DESC LIMIT 30");
-  const weekWords = weekRows.slice(0, 7).reduce((acc, r) => acc + n(r.words), 0);
+  const snapshotRows = all<Row>("SELECT date, words, ai_tokens FROM word_snapshots ORDER BY date DESC LIMIT 365");
+  const snapshotPoints = snapshotRows.map((row) => ({ date: s(row.date), words: n(row.words) }));
+  const weekWords = fillDailySeries(snapshotPoints, today, 7).reduce((sum, point) => sum + point.words, 0);
   const aiCalls = n(get<{ v: number }>("SELECT COUNT(*) AS v FROM ai_logs")?.v);
   const totals = tokenBucket("");
   const todayRange = localDayRange();
   const todayAi = tokenBucket("WHERE created_at >= ? AND created_at < ?", [todayRange.start, todayRange.end]);
   const aiTokens = totals.promptTokens + totals.completionTokens;
-  const daily = weekRows
-    .slice(0, 14)
-    .map((r) => ({ date: s(r.date), words: n(r.words), aiTokens: n(r.ai_tokens) }))
-    .reverse();
-  let streakDays = 0;
-  const map = new Map(weekRows.map((r) => [s(r.date), n(r.words)]));
-  const cursor = new Date();
-  for (let i = 0; i < 365; i++) {
-    const key = cursor.toISOString().slice(0, 10);
-    if ((map.get(key) ?? 0) > 0) streakDays++;
-    else if (i > 0) break;
-    cursor.setDate(cursor.getDate() - 1);
-  }
+  const tokensByDate = new Map(snapshotRows.map((row) => [s(row.date), n(row.ai_tokens)]));
+  const daily = fillDailySeries(snapshotPoints, today, 14)
+    .map((point) => ({ ...point, aiTokens: tokensByDate.get(point.date) ?? 0 }));
+  const streakDays = currentStreak(fillDailySeries(snapshotPoints, today, 365));
   return {
     totalWords,
     todayWords,

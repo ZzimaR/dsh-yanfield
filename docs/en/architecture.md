@@ -64,7 +64,8 @@ SQLite, default `$DSH_HOME/yanfield/yanfield.db`; override with `YANFIELD_DB_PAT
 | `chat_sessions` / `chat_messages` | AI conversations |
 | `agent_runs` (with change payloads) | multi-step runs, candidate changes, state |
 | `providers` / `app_settings` / `prompt_presets` | model services, settings, presets |
-| `ai_logs` / `word_snapshots` | usage log, word snapshots |
+| `ai_logs` / `word_snapshots` | usage log, global word snapshots |
+| `writing_daily` | per-book daily net manuscript changes; UTC day boundaries, included in book backups |
 
 The database is the single source of truth; the UI keeps no draft copy (review state is restored from the run record on the server).
 

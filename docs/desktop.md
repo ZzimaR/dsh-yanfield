@@ -1,6 +1,6 @@
 # 独立版与桌面版（本 fork）
 
-本文对应 `duxiangli/dsh-yanfield` 的 M0–M5.1 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
+本文对应 `duxiangli/dsh-yanfield` 的 M0–M5.2 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
 
 ## 构建与运行
 
@@ -161,6 +161,14 @@ AI 面板顶部新增「多模型对比」Sheet：选择 2–4 个模型，对�
 - 服务端用 `sanitize-html` 重新净化正文，移除脚本、事件属性、远程图片与危险 URL；FFlate 生成确定性 ZIP，元数据时间取所选作品/章节的最大更新时间。
 - 首版不嵌入封面图片、音频、章纲、设定、批注、聊天、AI 日志、API Key 或本地路径。导出经过 `GET /api/export/{novelId}`，renderer 只触发浏览器下载。
 
+## 写作统计（M5.2）
+
+- v14 新增 `writing_daily(novel_id,date,words)`，在正文提交事务中记录 `next.wordCount - current.wordCount`；普通保存、创建带正文的章节、导入、版本恢复与 Agent 应用共用同一记录链路，重复保存不累计。
+- 字数快照按 UTC 日界；当前书稿总量仍来自 `chapters.word_count`，每日写作量是净变化，两者不混用。删除章节记负变化，日累计最低为 0；示例数据与备份恢复不回填历史。
+- 作品概览展示今日/近 7 天/近 30 天、每日与周趋势、连续创作日、章节平均/中位/最长字数、状态分布、每日/全书目标和完成日期估算。
+- 图表使用纯 SVG 与现有主题 token，不引入图表库；统计报表支持 JSON 与带 UTF-8 BOM、公式注入防护的 CSV。
+- `writing_daily` 随作品备份复制并重映射 `novel_id`；v13 及更早备份按空历史迁移，不伪造趋势。
+
 ## 自动更新与签名
 
 - 使用 `electron-updater`，发布渠道配置为 GitHub Releases：`duxiangli/dsh-yanfield`。
@@ -178,14 +186,15 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 ## 验证清单
 
 - `npm test`：插件构建、清单、i18n、备份与完整冒烟。
-- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 冒烟。
+- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 冒烟。
 - `npm run smoke:m3`：FTS、RAG 索引/检索/Agent 注入、关系图/时间线、多模型并行与错误隔离。
 - `npm run smoke:m4`：闪念 CRUD/校验、文风资产持久化、Agent 提示词注入。
 - `npm run smoke:m42`：全书顺序、强度派生、伏笔问题、看板冲突校验、场景包可见性、图谱时间线与 AI 资料包重试。
-- `npm run smoke:m43`：v13 数据库中的宇宙/地图/资产、跨书/跨宇宙校验、地图成环、资产安全、资产备份/复制重映射与 v11 旧备份兼容。
-- `npm run smoke:m44`：规则/模型审计、引文校验、取消、存证链、试读脱敏、批注冲突、v13 备份重映射与 v12 兼容。
-- `npm run smoke:m45`：沙盘临时结果/显式保存、分支防环与唯一选中、圆桌、双文风、取消恢复、MCP 协议/白名单/不可信回执、v13 备份重映射与 v12 兼容。
+- `npm run smoke:m43`：v14 数据库中的宇宙/地图/资产、跨书/跨宇宙校验、地图成环、资产安全、资产备份/复制重映射与 v13 旧备份兼容。
+- `npm run smoke:m44`：规则/模型审计、引文校验、取消、存证链、试读脱敏、批注冲突、v14 备份重映射与 v13 兼容。
+- `npm run smoke:m45`：沙盘临时结果/显式保存、分支防环与唯一选中、圆桌、双文风、取消恢复、MCP 协议/白名单/不可信回执、v14 备份重映射与 v13 兼容。
 - `npm run smoke:m51`：EPUB ZIP/mimetype/OPF/NAV/NCX、整书/分卷/单章/范围顺序、XHTML 净化、元数据、确定性与 Markdown 兼容。
+- `npm run smoke:m52`：v14 作品级正文 delta、保存/导入/版本恢复/删除、趋势/连续日/目标、CSV/JSON 安全、备份重映射与 v13 兼容。
 - `npm run test:desktop`：Electron 运行时、OS 加密、备份暂存、单实例锁、便携迁移。
 - 向导与能力探测：用 mock OpenAI 服务验证流式/工具/非流式/无工具降级；定时备份验证立即执行与保留份数。
 - 打包产物额外建议用 CDP 验证窗口渲染、第二次启动退出、`.yanfield` 握手与导入弹窗。

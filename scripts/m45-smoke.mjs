@@ -152,7 +152,7 @@ const importBackup = async (bytes, mode, novelIds = []) => {
 
 let failed = false
 try {
-  assert.equal((await get("/system")).schemaVersion, 13)
+  assert.equal((await get("/system")).schemaVersion, 14)
   const novel = await post("/novels", { title: "M4.5 沙盘作品" })
   const other = await post("/novels", { title: "另一部作品" })
   const chapter = await post("/chapters", { novelId: novel.id, title: "第一章", content: "<p>潮水退去，账本出现。</p>" })
@@ -334,7 +334,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 13)
+  assert.equal(full.schema, 14)
   assert.ok(full.rows.story_sandboxes.some((row) => row.id === sandbox.id))
   assert.ok(full.rows.sandbox_branches.length >= 3)
   const mcpBackup = JSON.parse(full.rows.app_settings.find((row) => row.key === "mcpServers").value)
@@ -353,7 +353,8 @@ try {
   assert.notEqual(copiedBranches.items.find((item) => item.label === "子分支").parentId, child.id)
 
   const old = structuredClone(full)
-  old.schema = 12
+  old.schema = 13
+  delete old.rows.writing_daily
   delete old.rows.story_sandboxes
   delete old.rows.sandbox_branches
   assert.equal((await importBackup(encodeManifest(old), "preview")).status, 200)
@@ -380,7 +381,7 @@ try {
   }
   assert.ok(fixtureStopped, "MCP child process survived manager shutdown")
 
-  console.log("[yanfield] M4.5 smoke ok (sandbox CRUD/temp save/cycle/select, roundtable, style arena, cancel, MCP policy/Agent reference/cleanup, v13 backup/remap, v12 import)")
+  console.log("[yanfield] M4.5 smoke ok (sandbox CRUD/temp save/cycle/select, roundtable, style arena, cancel, MCP policy/Agent reference/cleanup, v14 backup/remap, v13 import)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M4.5 smoke FAILED:", error.message)

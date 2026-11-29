@@ -195,7 +195,7 @@ export function seedDemo(): Novel {
       title: ch.title,
       volumeId: volume?.id ?? null,
       content: ch.content,
-    });
+    }, { trackWriting: false });
     if (ch.summary || ch.status !== "draft") {
       repo.updateChapter(chapter.id, { summary: ch.summary, status: ch.status });
     }

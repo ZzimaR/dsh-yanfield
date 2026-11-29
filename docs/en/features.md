@@ -17,6 +17,7 @@ Everything the Yanfield plugin can do, by area. The interface follows the Harnes
 - "Continue writing" jumps back to the most recently edited chapter.
 - Volume progress and recent chapters.
 - Writing goal: target words, daily target, completion.
+- **Writing statistics**: per-book today/7-day/30-day net changes, daily and weekly trends, writing streaks, chapter-length distribution, daily/book goal progress, and completion forecasts. Export JSON or CSV reports. Daily statistics use UTC day boundaries and net changes after manuscript saves; historical trends are never fabricated for older data.
 - Story archive summary: latest archive, stale, pending extraction.
 
 ## 3. Writing desk

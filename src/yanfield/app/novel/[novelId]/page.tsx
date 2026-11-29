@@ -10,8 +10,8 @@ import { useApi, useDataChanged } from "@/lib/client/api";
 import {
   NOVEL_STATUS_LABEL,
   type ChapterSummary,
-  type DashboardStats,
   type Novel,
+  type NovelWritingStats,
   type StoryArchive,
   type Volume,
 } from "@/lib/types";
@@ -22,6 +22,7 @@ import { EditNovelDialog } from "@/components/library/EditNovelDialog";
 import { editorHref } from "@/components/library/types";
 import { downloadNovelExport } from "@/components/library/utils";
 import { ExportEpubDialog } from "@/components/library/ExportEpubDialog";
+import { WritingStatsCard } from "@/components/library/WritingStatsCard";
 import {
   ContinueWritingCard,
   OverviewStats,
@@ -51,7 +52,7 @@ export default function NovelOverviewPage() {
   const archivesApi = useApi<ArchivesResponse>(
     novelId ? `/api/archives?novelId=${encodeURIComponent(novelId)}` : null,
   );
-  const statsApi = useApi<DashboardStats>("/api/stats");
+  const [writingStats, setWritingStats] = React.useState<NovelWritingStats | null>(null);
   const [editOpen, setEditOpen] = React.useState(false);
   const [epubOpen, setEpubOpen] = React.useState(false);
   const [focusWordGoal, setFocusWordGoal] = React.useState(false);
@@ -66,6 +67,7 @@ export default function NovelOverviewPage() {
   );
 
   const novel = novelApi.data ?? treeApi.data?.novel;
+  const todayWords = writingStats && writingStats.novelId === novelId ? writingStats.todayWords : 0;
   const volumes = treeApi.data?.volumes ?? [];
   const looseChapters = treeApi.data?.looseChapters ?? [];
 
@@ -231,9 +233,11 @@ export default function NovelOverviewPage() {
             volumeCount={volumes.length}
             archiveCount={archiveCount}
             archiveRate={archiveRate}
-            todayWords={statsApi.data?.todayWords ?? 0}
+            todayWords={todayWords}
           />
         )}
+
+        <WritingStatsCard key={novel.id} novelId={novel.id} onStats={setWritingStats} />
 
         {treeApi.error ? (
           <Card className="flex items-center justify-between gap-3 border-danger/30 bg-danger/5 p-3.5">
@@ -247,7 +251,7 @@ export default function NovelOverviewPage() {
         <ContinueWritingCard
           editorHref={lastChapter ? editorHref(novelId, lastChapter.chapter.id) : editorBase}
           lastChapter={lastChapter}
-          todayWords={statsApi.data?.todayWords ?? 0}
+          todayWords={todayWords}
         />
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">

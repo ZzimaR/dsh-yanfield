@@ -26,7 +26,7 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "universes", "volumes", "chapters", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "novels", "universes", "volumes", "chapters", "writing_daily", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "audit_reports",
   "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
   "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
@@ -323,6 +323,10 @@ function verifyJson(rows: Rows): void {
       || !/^[a-f0-9]{64}$/.test(String(row.content_hash))
       || !["valid", "stale"].includes(String(row.anchor_state))
       || !["open", "resolved"].includes(String(row.status))) throw invalidBackup()
+  }
+  for (const row of rows.writing_daily) {
+    if (typeof row.novel_id !== "string" || !row.novel_id || typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)
+      || !Number.isInteger(row.words) || row.words < 0 || typeof row.created_at !== "string" || typeof row.updated_at !== "string") throw invalidBackup()
   }
   for (const row of rows.story_sandboxes) {
     if (!["draft", "running", "complete", "failed", "aborted"].includes(String(row.status))

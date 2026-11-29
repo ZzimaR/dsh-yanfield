@@ -253,6 +253,18 @@ CREATE INDEX IF NOT EXISTS idx_reader_comments_chapter ON reader_comments(novel_
 CREATE INDEX IF NOT EXISTS idx_reader_comments_parent ON reader_comments(parent_id);
 `;
 
+const WRITING_DAILY_SCHEMA = `
+CREATE TABLE IF NOT EXISTS writing_daily (
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  words INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (novel_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_writing_daily_date ON writing_daily(date);
+`;
+
 const SANDBOX_SCHEMA = `
 CREATE TABLE IF NOT EXISTS story_sandboxes (
   id TEXT PRIMARY KEY,
@@ -552,6 +564,7 @@ CREATE TABLE IF NOT EXISTS word_snapshots (
   words INTEGER NOT NULL DEFAULT 0,
   ai_tokens INTEGER NOT NULL DEFAULT 0
 );
+${WRITING_DAILY_SCHEMA}
 CREATE TABLE IF NOT EXISTS agent_runs (
   id TEXT PRIMARY KEY,
   novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
@@ -747,6 +760,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   // v13：编剧圆桌与剧情沙盘分支。
   (db) => {
     db.exec(SANDBOX_SCHEMA);
+  },
+  // v14：按作品记录每日正文净变化，用于趋势、连续创作日与目标预测。
+  (db) => {
+    db.exec(WRITING_DAILY_SCHEMA);
   },
 ];
 

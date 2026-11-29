@@ -15,7 +15,6 @@ const CHAPTER_FIELDS: FieldSpec = {
   summary: "str",
   notes: "str",
   orderIndex: "num",
-  wordCount: "num",
 };
 
 export const GET = handle<{ id: string }>(async (_request, { params }) => {
@@ -37,8 +36,6 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
   if (typeof patch.content === "string") {
     // 正文变化时字数以服务端 countWords 为准，忽略客户端上报值
     patch.wordCount = countWords(patch.content);
-  } else if (patch.wordCount !== undefined) {
-    patch.wordCount = Math.max(0, Math.round(patch.wordCount));
   }
   return tx(() => {
     const current = repo.getChapter(params.id);

@@ -186,7 +186,7 @@ Requires Node.js ≥ 22.19 (build and checks only; the runtime comes from Harnes
 ```bash
 npm ci      # install build dependencies from package-lock.json
 npm test                    # build dist/, check the manifest and run smoke tests
-npm run test:standalone    # full standalone regression, including sandbox, MCP, and EPUB smokes
+npm run test:standalone    # full standalone regression, including sandbox, MCP, EPUB, and statistics smokes
 ```
 
 ```bash
@@ -206,8 +206,8 @@ The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: 
 
 ## Roadmap
 
-- **v0.2.0 (current)**: writing desk, notes, chapter history, AI review, cost visibility, story sandbox, style arena, read-only MCP references, and EPUB export;
-- **Next**: more detailed writing statistics;
+- **v0.2.0 (current)**: writing desk, notes, chapter history, AI review, cost visibility, story sandbox, style arena, read-only MCP references, EPUB export, and writing statistics;
+- **Next**: collaborative review and remote MCP transports;
 - **Later**: collaborative review and remote MCP transports.
 
 ## Credits

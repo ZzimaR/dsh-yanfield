@@ -796,6 +796,51 @@ export interface DashboardStats {
   daily: { date: string; words: number; aiTokens: number }[];
 }
 
+export interface NovelWritingStats {
+  novelId: string;
+  generatedAt: string;
+  timeZone: "UTC";
+  range: { days: number; endDay: string };
+  totalWords: number;
+  todayWords: number;
+  weekWords: number;
+  monthWords: number;
+  recordedWords: number;
+  currentStreak: number;
+  daily: { date: string; words: number }[];
+  weekly: { start: string; end: string; words: number; activeDays: number }[];
+  summary: {
+    totalWords: number;
+    activeDays: number;
+    averagePerCalendarDay: number;
+    averagePerActiveDay: number;
+    longestStreak: number;
+    bestDay: { date: string; words: number } | null;
+  };
+  chapters: Array<{ id: string; title: string; volumeTitle: string; order: number; wordCount: number; status: string }>;
+  distribution: {
+    count: number;
+    totalWords: number;
+    averageWords: number;
+    medianWords: number;
+    minWords: number;
+    maxWords: number;
+    shortCount: number;
+    longCount: number;
+    statusCounts: Record<string, number>;
+  };
+  goal: {
+    targetWords: number;
+    dailyTargetWords: number;
+    todayWords: number;
+    dailyPercent: number;
+    totalPercent: number;
+    remainingWords: number;
+    estimatedDaysRemaining: number | null;
+    estimatedCompletionDate: string | null;
+  };
+}
+
 export interface ImportChapterDraft {
   title: string;
   content: string;

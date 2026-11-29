@@ -26,6 +26,7 @@ import { review } from "./en/review"
 import { mcp } from "./en/mcp"
 import { sandbox } from "./en/sandbox"
 import { exportUi } from "./en/export"
+import { statsUi } from "./en/stats"
 
 export const en: Record<string, TranslateValue> = {
   ...common,
@@ -44,4 +45,5 @@ export const en: Record<string, TranslateValue> = {
   ...mcp,
   ...sandbox,
   ...exportUi,
+  ...statsUi,
 }

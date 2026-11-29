@@ -93,7 +93,7 @@ const importBackup = async (bytes, mode, novelIds = [], password = "") => {
 let failed = false
 try {
   const system = await get("/system")
-  assert.equal(system.schemaVersion, 13)
+  assert.equal(system.schemaVersion, 14)
   const novelA = await post("/novels", { title: "M4.3 Book A" })
   const novelB = await post("/novels", { title: "M4.3 Book B" })
   const volumeA = await post("/volumes", { novelId: novelA.id, title: "Volume A" })
@@ -161,7 +161,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 13)
+  assert.equal(full.schema, 14)
   assert.ok(full.rows.universes.some(row => row.id === universe.id))
   assert.ok(full.rows.asset_files.some(row => row.id === asset.id))
   assert.equal(full.assets.length, 1)
@@ -212,10 +212,10 @@ try {
   delete missingPayload.assets
   assert.equal((await importBackup(encodeManifest(missingPayload), "preview")).status, 400)
 
-  const v13Tables = ["story_sandboxes", "sandbox_branches"]
+  const v14Tables = ["writing_daily", "story_sandboxes", "sandbox_branches"]
   const old = structuredClone(full)
-  old.schema = 12
-  for (const table of v13Tables) delete old.rows[table]
+  old.schema = 13
+  for (const table of v14Tables) delete old.rows[table]
   const oldPreview = await importBackup(encodeManifest(old), "preview")
   assert.equal(oldPreview.status, 200, JSON.stringify(oldPreview.data))
   const oldCopy = await importBackup(encodeManifest(old), "copy", [novelA.id])
@@ -244,7 +244,7 @@ try {
   const missingAssetExport = await call("/backup/export", { method: "POST", body: { scope: "books", novelIds: [novelA.id] }, raw: true })
   assert.equal(missingAssetExport.status, 500)
 
-  console.log("[yanfield] M4.3 smoke ok (schema v13, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v12 import)")
+  console.log("[yanfield] M4.3 smoke ok (schema v14, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v13 import)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M4.3 smoke FAILED:", error.message)

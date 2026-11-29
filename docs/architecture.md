@@ -66,7 +66,8 @@ SQLite，默认 `$DSH_HOME/yanfield/yanfield.db`；可用 `YANFIELD_DB_PATH` 或
 | `chat_sessions` / `chat_messages` | AI 会话与消息 |
 | `agent_runs`（及 changes 载荷） | 多步任务的运行记录、候选改动与状态 |
 | `providers` / `app_settings` / `prompt_presets` | 模型服务、设置、提示词预设 |
-| `ai_logs` / `word_snapshots` | 用量日志、字数快照 |
+| `ai_logs` / `word_snapshots` | 用量日志、全局字数快照 |
+| `writing_daily` | 作品级每日正文净变化；UTC 日界、备份随作品迁移 |
 
 数据库是唯一事实来源；前端不存草稿副本（AI 审阅状态由服务端的 run 记录恢复）。
 

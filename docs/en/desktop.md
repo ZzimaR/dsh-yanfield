@@ -1,6 +1,6 @@
 # Standalone and desktop builds (this fork)
 
-This document covers the M0–M5.1 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
+This document covers the M0–M5.2 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
 
 ## Build and run
 
@@ -161,6 +161,14 @@ Settings has a separate **MCP** section. The first version is a stdio client onl
 - The server sanitizes manuscript HTML with `sanitize-html`, removing scripts, event attributes, remote images, and dangerous URLs. FFlate produces deterministic ZIP bytes, and metadata time uses the latest selected book/chapter update.
 - The first version embeds no cover image, audio, blueprints, notes, comments, chats, AI logs, API keys, or local paths. Export uses `GET /api/export/{novelId}`; the renderer only triggers a browser download.
 
+## Writing statistics (M5.2)
+
+- v14 adds `writing_daily(novel_id,date,words)` and records `next.wordCount - current.wordCount` in the manuscript commit path. Normal saves, chapter creation with prose, imports, version restores, and Agent applies share the same chain; identical saves are not counted twice.
+- Word snapshots use UTC day boundaries. Current manuscript totals still come from `chapters.word_count`, while daily writing is a net change; the two are never mixed. Chapter deletion records a negative change, daily totals are clamped at zero, and demo data or backup restores do not backfill history.
+- The novel overview shows today/7-day/30-day totals, daily and weekly trends, writing streaks, average/median/longest chapter lengths, status distribution, daily/book goals, and completion forecasts.
+- Charts use pure SVG and existing theme tokens, with no chart library. Reports export as JSON or CSV with a UTF-8 BOM and spreadsheet-formula neutralization.
+- `writing_daily` travels in book backups with remapped `novel_id`; v13 and older backups migrate with empty history rather than fabricated trends.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -179,14 +187,15 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
-- `npm run smoke:m43`: universes/maps/assets on v13, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v11 backup compatibility.
-- `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v13 backup remapping, and v12 compatibility.
-- `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v13 backup remapping, and v12 compatibility.
+- `npm run smoke:m43`: universes/maps/assets on v14, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v13 backup compatibility.
+- `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v14 backup remapping, and v13 compatibility.
+- `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v14 backup remapping, and v13 compatibility.
 - `npm run smoke:m51`: EPUB ZIP/mimetype/OPF/NAV/NCX, book/volume/chapter/range order, XHTML sanitization, metadata, determinism, and Markdown compatibility.
+- `npm run smoke:m52`: v14 per-book manuscript deltas, save/import/version-restore/delete, trends/streaks/goals, CSV/JSON safety, backup remapping, and v13 compatibility.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.
