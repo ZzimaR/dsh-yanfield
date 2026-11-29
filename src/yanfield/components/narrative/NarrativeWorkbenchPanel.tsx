@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Activity, Columns3, GitBranch, Globe, Network, PackageOpen } from "lucide-react";
+import { Activity, Columns3, GitBranch, Globe, Network, PackageOpen, ShieldCheck } from "lucide-react";
 import { Badge, Button, Card, Spinner } from "@/components/ui/kit";
 import { useApi, useDataChanged } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
@@ -9,6 +9,7 @@ import type { NarrativeIssue, NarrativeOverview } from "@/lib/types";
 import { RelationsPanel } from "@/components/editor/RelationsPanel";
 import { openNarrativeView, type NarrativeView } from "./open";
 import { openUniverseWorkbench } from "@/components/universe/open";
+import { openReviewWorkbench } from "@/components/review/open";
 
 export function NarrativeWorkbenchPanel({ novelId, currentChapterId, onSelectChapter }: {
   novelId: string;
@@ -79,6 +80,18 @@ export function NarrativeWorkbenchPanel({ novelId, currentChapterId, onSelectCha
           </Button>
         ))}
       </div>
+      <Button
+        variant="secondary"
+        fullWidth
+        className="h-auto min-h-12 justify-start gap-2 px-2.5 py-2 text-left"
+        icon={<ShieldCheck className="size-4" />}
+        onClick={() => openReviewWorkbench({ novelId, tab: "audit" })}
+      >
+        <span className="min-w-0">
+          <span className="block text-[11.5px] text-ink">{tr("审阅与试读")}</span>
+          <span className="mt-0.5 block text-[9.5px] font-normal leading-4 text-ink-3">{tr("吃书体检、本地存证与试读批注")}</span>
+        </span>
+      </Button>
       <Button
         variant="secondary"
         fullWidth

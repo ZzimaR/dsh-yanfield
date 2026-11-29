@@ -9,13 +9,14 @@ import type { AiAction } from "@/lib/types"
 import { uid } from "@/lib/ui/cn"
 import { applySchemaMigrations, getDb, getDbPath, openBackupDatabase, SCHEMA_VERSION, tx, type DB } from "./index"
 import { invalidBackup } from "./backup-file"
-import { remapId, restoreActions, restoreAgentRun, restoreRelations, restoreUniverseDetails } from "./backup-references"
+import { remapId, restoreActions, restoreAgentRun, restoreRelations, restoreReviewFindings, restoreUniverseDetails } from "./backup-references"
 import { sanitizeBackupPreferences, remapBackupPreferences } from "@/lib/backup-preferences"
 import { decodeSecret, encodeSecret } from "@/lib/secrets"
 import { assetRelativePath, validAssetMetadata } from "@/lib/universe/asset-policy"
 import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetBytes } from "@/lib/universe/assets"
 import { listAllAssets } from "@/lib/universe/repo"
-import type { AssetFile } from "@/lib/types"
+import type { AssetFile, ProvenanceManifestData } from "@/lib/types"
+import { hashManifest } from "@/lib/provenance/hash"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -24,8 +25,8 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "universes", "volumes", "chapters", "rag_chunks", "rag_vectors", "chapter_versions", "novel_outlines", "volume_outlines", "chapter_blueprints",
-  "characters", "world_settings", "locations", "foreshadows", "story_archives",
+  "novels", "universes", "volumes", "chapters", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "characters", "world_settings", "locations", "foreshadows", "story_archives", "audit_reports",
   "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
   "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
   "chat_messages", "spark_notes", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
@@ -173,6 +174,10 @@ const scopedLinks = [
   ["item_ledger_entries", "holder_character_id", "characters"],
   ["moodboard_cards", "moodboard_id", "moodboards"],
   ["moodboard_cards", "asset_id", "asset_files"],
+  ["audit_reports", "chapter_id", "chapters"],
+  ["provenance_manifests", "chapter_id", "chapters"],
+  ["provenance_manifests", "version_id", "chapter_versions"],
+  ["reader_comments", "chapter_id", "chapters"],
 ] as const
 
 function verifyLinks(db: DB): void {
@@ -217,11 +222,14 @@ function verifyLinks(db: DB): void {
   if (invalidMigrationMap) throw invalidBackup()
   if (db.prepare(`SELECT 1 FROM story_items AS i LEFT JOIN world_settings AS w ON w.id = i.source_world_id
     WHERE i.source_world_id IS NOT NULL AND (w.id IS NULL OR w.novel_id <> i.novel_id OR w.category <> 'item') LIMIT 1`).get()) throw invalidBackup()
+  if (db.prepare(`SELECT 1 FROM reader_comments AS child JOIN reader_comments AS parent ON child.parent_id = parent.id
+    WHERE child.novel_id <> parent.novel_id OR child.chapter_id <> parent.chapter_id LIMIT 1`).get()) throw invalidBackup()
 }
 
 const jsonArrays: Partial<Record<Table, string[]>> = {
   novels: ["tags", "forbidden_words"],
   universes: ["rules"],
+  audit_reports: ["findings"],
   story_items: ["tags"],
   moodboard_cards: ["tags"],
   novel_outlines: ["subplots", "character_arcs", "world_rules", "hooks"],
@@ -251,6 +259,46 @@ function verifyJson(rows: Rows): void {
     if (!validAssetMetadata({ id: asset.id, mime: asset.mime, size: asset.size, sha256: asset.sha256, relativePath: asset.relativePath })) throw invalidBackup()
     if ((asset.width !== null && (!Number.isInteger(asset.width) || asset.width <= 0 || asset.width > 20000))
       || (asset.height !== null && (!Number.isInteger(asset.height) || asset.height <= 0 || asset.height > 20000))) throw invalidBackup()
+  }
+  for (const row of rows.audit_reports) {
+    const findings = JSON.parse(String(row.findings))
+    if (!Array.isArray(findings) || findings.length > 500 || findings.some((finding) => !object(finding)
+      || typeof finding.id !== "string" || !["continuity", "timeline", "foreshadow", "spoiler", "setting", "character"].includes(String(finding.kind))
+      || !["info", "warning", "critical"].includes(String(finding.severity))
+      || !["open", "resolved", "dismissed"].includes(String(finding.status))
+      || !Number.isInteger(finding.confidence) || Number(finding.confidence) < 0 || Number(finding.confidence) > 100
+      || typeof finding.title !== "string" || finding.title.length > 500
+      || !Array.isArray(finding.evidence) || finding.evidence.length > 20
+      || finding.evidence.some((evidence) => !object(evidence) || typeof evidence.sourceId !== "string" || typeof evidence.quote !== "string" || evidence.quote.length > 4000))) throw invalidBackup()
+  }
+  const provenanceChains = new Map<string, Row[]>()
+  for (const row of rows.provenance_manifests) {
+    const manifest = JSON.parse(String(row.manifest)) as ProvenanceManifestData
+    const contentText = String(row.content_text ?? "")
+    if (!object(manifest) || manifest.canonicalization !== "yanfield-text-v1" || manifest.hashAlgorithm !== "SHA-256"
+      || !/^[a-f0-9]{64}$/.test(String(row.content_hash)) || createHash("sha256").update(contentText).digest("hex") !== row.content_hash
+      || manifest.contentHash !== row.content_hash || hashManifest(manifest) !== row.manifest_hash) throw invalidBackup()
+    const key = `${row.novel_id}:${row.chapter_id}`
+    provenanceChains.set(key, [...(provenanceChains.get(key) ?? []), row])
+  }
+  for (const chain of provenanceChains.values()) {
+    let previousHash: string | null = null
+    let sequence = 1
+    for (const row of chain.sort((a, b) => Number(a.sequence) - Number(b.sequence))) {
+      const manifest = JSON.parse(String(row.manifest)) as ProvenanceManifestData
+      if (Number(row.sequence) !== sequence || String(row.previous_hash ?? "") !== String(previousHash ?? "") || manifest.previousHash !== previousHash) throw invalidBackup()
+      previousHash = String(row.manifest_hash)
+      sequence += 1
+    }
+  }
+  for (const row of rows.reader_comments) {
+    if (!Number.isInteger(row.start_offset) || !Number.isInteger(row.end_offset) || Number(row.start_offset) < 0 || Number(row.end_offset) <= Number(row.start_offset)
+      || typeof row.body !== "string" || !row.body || row.body.length > 4000
+      || typeof row.author_name !== "string" || !row.author_name || row.author_name.length > 80
+      || (row.external_id !== null && (typeof row.external_id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(row.external_id)))
+      || !/^[a-f0-9]{64}$/.test(String(row.content_hash))
+      || !["valid", "stale"].includes(String(row.anchor_state))
+      || !["open", "resolved"].includes(String(row.status))) throw invalidBackup()
   }
   for (const row of rows.agent_runs) {
     const run = JSON.parse(String(row.data))
@@ -371,7 +419,7 @@ function selectRows(rows: Rows, selected: Set<string>): Rows {
 
 const rowLinks = [
   "id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id",
-  "universe_id", "source_novel_id", "source_entity_id", "source_location_id", "source_world_id", "character_id", "item_id",
+  "universe_id", "source_novel_id", "source_entity_id", "source_location_id", "source_world_id", "character_id", "item_id", "version_id",
   "actor_character_id", "holder_character_id", "from_location_id", "to_location_id", "moodboard_id", "asset_id",
 ]
 
@@ -413,6 +461,9 @@ function prepareRow(table: Table, source: Row, ids: Map<string, string>): Row {
       row.source_entity_id = null
     }
     row.details = JSON.stringify(restoreUniverseDetails(JSON.parse(String(row.details)), ids))
+  }
+  if (ids.size && table === "audit_reports") {
+    row.findings = JSON.stringify(restoreReviewFindings(JSON.parse(String(row.findings)), ids))
   }
   if (ids.size && table === "asset_files") {
     const relativePath = assetRelativePath(String(row.id), String(row.mime), String(row.sha256))

@@ -195,6 +195,64 @@ CREATE TRIGGER IF NOT EXISTS universe_entity_source_item_delete AFTER DELETE ON 
 END;
 `;
 
+const REVIEW_SCHEMA = `
+CREATE TABLE IF NOT EXISTS audit_reports (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('running','complete','partial','aborted','error')),
+  source TEXT NOT NULL CHECK (source IN ('rules','model','mixed')),
+  summary TEXT NOT NULL DEFAULT '',
+  findings TEXT NOT NULL DEFAULT '[]',
+  provider TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  input_fingerprint TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_reports_novel ON audit_reports(novel_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_reports_chapter ON audit_reports(chapter_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS provenance_manifests (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  version_id TEXT REFERENCES chapter_versions(id) ON DELETE SET NULL,
+  sequence INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  previous_hash TEXT,
+  manifest_hash TEXT NOT NULL,
+  manifest TEXT NOT NULL,
+  content_text TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (novel_id, chapter_id, sequence),
+  UNIQUE (novel_id, chapter_id, manifest_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_provenance_chapter ON provenance_manifests(novel_id, chapter_id, sequence);
+CREATE TABLE IF NOT EXISTS reader_comments (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES reader_comments(id) ON DELETE CASCADE,
+  start_offset INTEGER NOT NULL,
+  end_offset INTEGER NOT NULL,
+  quote TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  author_name TEXT NOT NULL DEFAULT '',
+  external_id TEXT,
+  content_hash TEXT NOT NULL DEFAULT '',
+  anchor_state TEXT NOT NULL CHECK (anchor_state IN ('valid','stale')),
+  status TEXT NOT NULL CHECK (status IN ('open','resolved')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (novel_id, external_id),
+  CHECK (start_offset >= 0 AND end_offset > start_offset)
+);
+CREATE INDEX IF NOT EXISTS idx_reader_comments_chapter ON reader_comments(novel_id, chapter_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_reader_comments_parent ON reader_comments(parent_id);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,
@@ -646,6 +704,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   // v11：系列宇宙、地图迁徙、道具账本、情绪板与私有图片资产。
   (db) => {
     db.exec(UNIVERSE_SCHEMA);
+  },
+  // v12：吃书体检、原创存证与试读批注。
+  (db) => {
+    db.exec(REVIEW_SCHEMA);
   },
 ];
 

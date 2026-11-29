@@ -468,6 +468,19 @@ export interface CompareRequest {
   locale?: "zh" | "en";
 }
 
+export interface AiAuditRequest {
+  novelId: string;
+  chapterId?: string | null;
+  mode: "model" | "hybrid";
+  locale?: "zh" | "en";
+}
+
+export type AiAuditStreamEvent =
+  | { type: "audit-start"; reportId: string }
+  | { type: "audit-progress"; text: string }
+  | { type: "audit-done"; report: AuditReport }
+  | { type: "error"; message: string; code?: string };
+
 export type AiActionType =
   | "agent-run"
   | "selection-reference"
@@ -1043,6 +1056,137 @@ export interface AssetFile {
   width: number | null;
   height: number | null;
   createdAt: string;
+}
+
+export type AuditSeverity = "info" | "warning" | "critical";
+export type AuditFindingStatus = "open" | "resolved" | "dismissed";
+export type AuditFindingKind = "continuity" | "timeline" | "foreshadow" | "spoiler" | "setting" | "character";
+
+export interface AuditEvidence {
+  sourceId: string;
+  sourceTitle: string;
+  quote: string;
+  chapterId?: string;
+}
+
+export interface AuditFinding {
+  id: string;
+  chapterId: string | null;
+  kind: AuditFindingKind;
+  code: string;
+  params: Record<string, string | number>;
+  severity: AuditSeverity;
+  confidence: number;
+  title: string;
+  detail: string;
+  suggestion: string;
+  evidence: AuditEvidence[];
+  status: AuditFindingStatus;
+}
+
+export interface AuditReport {
+  id: string;
+  novelId: string;
+  chapterId: string | null;
+  title: string;
+  status: "running" | "complete" | "partial" | "aborted" | "error";
+  source: "rules" | "model" | "mixed";
+  summary: string;
+  findings: AuditFinding[];
+  provider: string;
+  model: string;
+  inputFingerprint: string;
+  error: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProvenanceManifestData {
+  version: 1;
+  canonicalization: "yanfield-text-v1";
+  hashAlgorithm: "SHA-256";
+  novelId: string;
+  chapterId: string;
+  chapterTitle: string;
+  versionId: string | null;
+  sequence: number;
+  contentHash: string;
+  previousHash: string | null;
+  createdAt: string;
+  sourceUpdatedAt: string;
+  wordCount: number;
+}
+
+export interface ProvenanceManifest {
+  id: string;
+  novelId: string;
+  chapterId: string;
+  versionId: string | null;
+  sequence: number;
+  contentHash: string;
+  previousHash: string | null;
+  manifestHash: string;
+  manifest: ProvenanceManifestData;
+  contentText: string;
+  createdAt: string;
+}
+
+export type ReaderCommentStatus = "open" | "resolved";
+
+export interface ReaderComment {
+  id: string;
+  novelId: string;
+  chapterId: string;
+  parentId: string | null;
+  startOffset: number;
+  endOffset: number;
+  quote: string;
+  body: string;
+  authorName: string;
+  externalId: string | null;
+  contentHash: string;
+  anchorState: "valid" | "stale";
+  status: ReaderCommentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrialChapter {
+  id: string;
+  title: string;
+  contentHtml: string;
+  contentText: string;
+  contentHash: string;
+}
+
+export interface TrialComment {
+  id: string;
+  chapterId: string;
+  parentId: string | null;
+  startOffset: number;
+  endOffset: number;
+  quote: string;
+  body: string;
+  authorName: string;
+  status: ReaderCommentStatus;
+  createdAt: string;
+}
+
+export interface TrialCommentImport {
+  format: "yanfield-comments";
+  version: 1;
+  novelId: string;
+  exportedAt: string;
+  comments: TrialComment[];
+}
+
+export interface TrialPack {
+  format: "yanfield-trial";
+  version: 1;
+  novelId: string;
+  title: string;
+  exportedAt: string;
+  chapters: TrialChapter[];
 }
 
 export interface SearchResult {

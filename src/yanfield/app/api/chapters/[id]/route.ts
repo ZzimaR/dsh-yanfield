@@ -3,6 +3,7 @@ import { tx } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import type { Chapter } from "@/lib/types";
 import { countWords } from "@/app/api/_lib/text";
+import { countProvenanceByChapter } from "@/lib/review/repo";
 import { CHAPTER_STATUSES, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
 
 export const runtime = "nodejs";
@@ -56,6 +57,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
   if (!repo.getChapter(params.id)) return notFound("章节不存在");
+  if (countProvenanceByChapter(params.id)) return bad("章节存在本地存证，请先导出或删除存证记录");
   repo.deleteChapter(params.id);
   return ok({ ok: true });
 });

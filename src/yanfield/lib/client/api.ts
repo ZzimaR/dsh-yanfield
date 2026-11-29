@@ -189,6 +189,10 @@ export function streamAiAgent(req: import("@/lib/ai/agent/types").AgentRequest, 
   return fetch(apiUrl("/api/ai/agent"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ ...req, locale: getYanfieldLocale() }),signal:handlers.signal}).then(res=>consumeSse(res,handlers));
 }
 
+export function streamAiAudit(req: import("@/lib/types").AiAuditRequest, handlers: StreamHandlers<import("@/lib/types").AiAuditStreamEvent>): Promise<void> {
+  return fetch(apiUrl("/api/ai/audit"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: handlers.signal }).then((res) => consumeSse(res, handlers));
+}
+
 export function streamAiCompare(req: CompareRequest, handlers: StreamHandlers<CompareStreamEvent>): Promise<void> {
   return fetch(apiUrl("/api/ai/compare"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ ...req, locale: getYanfieldLocale() }),signal:handlers.signal}).then(res=>consumeSse(res,handlers));
 }

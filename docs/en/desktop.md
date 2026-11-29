@@ -122,6 +122,18 @@ Narrative data is derived read-only without new database tables. The board chang
 
 A map node can project an existing place card or stand alone. The item ledger uses dedicated entries that may link to existing `item` lore. Migration and ledger history is preserved rather than overwritten by a single current location. Missing or damaged assets are reported explicitly; backup export never silently omits images.
 
+## Continuity audits, local provenance, and reader review (M4.4)
+
+- **Continuity audit**: rules inspect archive conflicts, stale archives, foreshadow endpoints/statuses, and references that appear before their planned reveal chapter; the model audits a bounded evidence pack and returns structured issues, evidence, confidence, and suggestions.
+- **Read-only auditing**: model quotes must exist verbatim in server-side sources, so hallucinated evidence is discarded. Rules and model findings can be combined. Cancellation or failure preserves completed rule results and never labels an unfinished audit as “no issues.”
+- **Revision candidates**: audit reports never edit the manuscript directly. Generate revision candidates through the existing Agent review/apply flow.
+- **Local provenance**: chapter-level SHA-256 chains store normalized text, algorithm identifiers, source update time, and the previous hash. Current chapters and historical versions can be recorded, verified, and exported as JSON evidence packages.
+- **Evidence boundary**: local integrity evidence does not prove authorship, originality, creation time, or ownership, and is not notarization or a trusted timestamp. Chapters/books with provenance records cannot be deleted until those records are exported or removed.
+- **Trial packs**: exports contain only chapter titles and sanitized manuscript text in JSON, never API keys, absolute paths, outlines, cards, archives, chats, or AI logs.
+- **Reader comments**: comments anchor to normalized text ranges and quotes, support one reply level, open/resolved states, and stale-anchor warnings. Imports are transactional, deduplicated by external ID, and reject conflicts without editing the manuscript.
+
+The first model audit uses a bounded chapter sample and clearly marks truncation for very long books; rules still cover the full book. Trial packs over 500 chapters are rejected and should be split.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -140,11 +152,12 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
-- `npm run smoke:m43`: v11 migration, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v10 backup compatibility.
+- `npm run smoke:m43`: v12 migration, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v11 backup compatibility.
+- `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v12 backup remapping, and v11 compatibility.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

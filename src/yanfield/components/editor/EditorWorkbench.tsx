@@ -15,6 +15,7 @@ import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/e
 import { toOne } from "@/lib/editor/normalize";
 import { readEditorLayoutSettings } from "@/lib/editor/settings";
 import { findChapter, findVolumeOfChapter, flattenChapters } from "@/lib/editor/types";
+import { collectTextSegments, findMatches } from "@/lib/editor/find";
 import type { ChapterVersionSummary } from "@/lib/chapter-version";
 import type { ChapterPatch, SelectionInfo } from "@/lib/editor/types";
 import { useChapterContent } from "@/lib/editor/useChapterContent";
@@ -36,6 +37,8 @@ import { ReferenceWindowsHost } from "./ReferenceWindows";
 import { NarrativeWorkbenchHost } from "@/components/narrative/NarrativeWorkbenchHost";
 import { UniverseWorkbenchHost } from "@/components/universe/UniverseWorkbenchHost";
 import { listenUniverseWorkbench, openUniverseWorkbench } from "@/components/universe/open";
+import { ReviewWorkbenchHost, type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
+import { listenReviewWorkbench, openReviewWorkbench } from "@/components/review/open";
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -110,11 +113,23 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
   const [paletteOpen, setPaletteOpen] = React.useState(false);
-  React.useEffect(() => listenUniverseWorkbench(() => {
-    setDrawerLeftOpen(false);
-    setPaletteOpen(false);
-    setWritingToolsOpen(false);
-  }), []);
+  const [pendingCommentLocation, setPendingCommentLocation] = React.useState<ReviewLocateTarget | null>(null);
+  React.useEffect(() => {
+    const disposeUniverse = listenUniverseWorkbench(() => {
+      setDrawerLeftOpen(false);
+      setPaletteOpen(false);
+      setWritingToolsOpen(false);
+    });
+    const disposeReview = listenReviewWorkbench(() => {
+      setDrawerLeftOpen(false);
+      setPaletteOpen(false);
+      setWritingToolsOpen(false);
+    });
+    return () => {
+      disposeUniverse();
+      disposeReview();
+    };
+  }, []);
 
   /* ---------------- 应用设置（字号/行高/自动保存策略） ---------------- */
 
@@ -183,10 +198,12 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const linkedChapterId = (searchParams.get("chapterId") ?? searchParams.get("chapter"))?.trim() || null;
   const linkedTab = searchParams.get("tab");
   const linkedUniverse = searchParams.get("universe") === "1";
+  const linkedReview = searchParams.get("review") === "1";
   const routeRef = React.useRef({ router, pathname, searchString });
   routeRef.current = { router, pathname, searchString };
   const appliedTabLink = React.useRef<string | null>(null);
   const appliedUniverseLink = React.useRef(false);
+  const appliedReviewLink = React.useRef(false);
   const seenChapterLink = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -209,7 +226,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
   }, [linkedTab, linkedUniverse, panelWidth, isDesktop, setTab, setLeftOpen]);
 
-  React.useEffect(() => { appliedUniverseLink.current = false }, [novelId]);
+  React.useEffect(() => {
+    appliedUniverseLink.current = false;
+    appliedReviewLink.current = false;
+  }, [novelId]);
   React.useEffect(() => {
     if (!linkedUniverse) {
       appliedUniverseLink.current = false;
@@ -226,6 +246,24 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     route.searchString = params.toString();
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
   }, [linkedUniverse, panelWidth, novelId]);
+
+  React.useEffect(() => {
+    if (!linkedReview) {
+      appliedReviewLink.current = false;
+      return;
+    }
+    if (appliedReviewLink.current || !panelWidth) return;
+    appliedReviewLink.current = true;
+    setDrawerLeftOpen(false);
+    setPaletteOpen(false);
+    setWritingToolsOpen(false);
+    openReviewWorkbench({ novelId, tab: "audit" });
+    const route = routeRef.current;
+    const params = new URLSearchParams(route.searchString);
+    params.delete("review");
+    route.searchString = params.toString();
+    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
+  }, [linkedReview, panelWidth, novelId]);
 
   React.useEffect(() => {
     if ((tab as string) === "research") setTab("archives");
@@ -377,6 +415,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const chapterPositions = React.useRef(new Map<string, ChapterEditorPosition>());
   const selectChapter = React.useCallback(async (nextId: string): Promise<boolean> => {
     const selection = ++chapterSelection.current;
+    setPendingCommentLocation(null);
     try {
       if (nextId !== chapterId) {
         await flush();
@@ -390,6 +429,35 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       return false;
     }
   }, [chapterId, flush, setChapterId, syncChapterRoute]);
+
+  const locateComment = React.useCallback(async (target: ReviewLocateTarget): Promise<boolean> => {
+    if (!chapters.some((item) => item.id === target.chapterId)) return false;
+    const selected = await selectChapter(target.chapterId);
+    if (!selected) return false;
+    setPendingCommentLocation(target);
+    const title = chapters.find((item) => item.id === target.chapterId)?.title ?? tr("当前章节");
+    toast({
+      title: tr("已切换到「{title}」", { title }),
+      description: tr("正在定位批注引用；只会选中文字，不会修改正文。"),
+    });
+    return true;
+  }, [chapters, selectChapter, toast, tr]);
+
+  React.useEffect(() => {
+    if (!pendingCommentLocation || pendingCommentLocation.chapterId !== chapterId || !editor || editor.isDestroyed) return;
+    const matches = findMatches(collectTextSegments(editor.state.doc), pendingCommentLocation.quote);
+    if (matches.length === 1) {
+      const match = matches[0];
+      editor.commands.setTextSelection({ from: match.from, to: match.to });
+      editor.commands.scrollIntoView();
+      toast({ title: tr("已定位批注引用"), description: tr("引用已选中，正文未改动。"), tone: "success" });
+    } else if (matches.length > 1) {
+      toast({ title: tr("引用不唯一"), description: tr("已切换章节，请手动查找这段文字；正文未改动。"), tone: "error" });
+    } else {
+      toast({ title: tr("未找到精确引用"), description: tr("已切换章节，请手动核对这段文字；正文未改动。"), tone: "error" });
+    }
+    setPendingCommentLocation(null);
+  }, [pendingCommentLocation, chapterId, editor, toast, tr]);
 
   const initializedChapter = React.useRef(false);
   React.useEffect(() => {
@@ -1043,6 +1111,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         <ReferenceWindowsHost novelId={novelId} />
         <NarrativeWorkbenchHost novelId={novelId} currentChapterId={chapterId} onSelectChapter={selectChapter} />
         <UniverseWorkbenchHost key={novelId} novelId={novelId} />
+        <ReviewWorkbenchHost
+          key={novelId}
+          novelId={novelId}
+          currentChapterId={chapterId}
+          chapters={chapters}
+          flush={flush}
+          selection={selection}
+          locateComment={locateComment}
+        />
 
         <WritingToolsPanel
           open={writingToolsOpen}
@@ -1064,6 +1141,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           chapters={chapters}
           onOpenChapter={selectChapter}
           onOpenTab={openLeftTab}
+          onOpenReview={() => openReviewWorkbench({ novelId, tab: "audit" })}
         />
 
         {/* 选区状态给屏幕阅读器（视觉上已在正文状态条展示） */}

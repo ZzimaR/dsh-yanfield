@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, FileText, Globe, ListTree, MapPin, MapPinned, Network, ScrollText, Search, User } from "lucide-react";
+import { Archive, BookOpen, FileText, Globe, ListTree, MapPin, MapPinned, Network, ScrollText, Search, ShieldCheck, User } from "lucide-react";
 import { Dialog, Input, Kbd, Spinner } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { cn } from "@/lib/ui/cn";
@@ -18,6 +18,7 @@ interface CommandPaletteProps {
   chapters: Chapter[];
   onOpenChapter: (chapterId: string) => void;
   onOpenTab: (tab: EditorLeftTab) => void;
+  onOpenReview: () => void;
 }
 
 interface TabAction {
@@ -37,13 +38,21 @@ interface UniverseAction {
   icon: React.ReactNode;
 }
 
+interface ReviewAction {
+  kind: "review";
+  key: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+}
+
 interface ResultItem {
   kind: "result";
   key: string;
   result: SearchResult;
 }
 
-type PaletteItem = TabAction | UniverseAction | ResultItem;
+type PaletteItem = TabAction | UniverseAction | ReviewAction | ResultItem;
 
 const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:toc", tab: "toc", label: "打开目录", hint: "章节结构、新建 / 重命名章节", icon: <ListTree className="size-4" /> },
@@ -59,6 +68,14 @@ const UNIVERSE_ACTION: UniverseAction = {
   label: "宇宙与资产",
   hint: "共享宇宙、地图、道具与情绪板",
   icon: <Globe className="size-4" />,
+};
+
+const REVIEW_ACTION: ReviewAction = {
+  kind: "review",
+  key: "review:workbench",
+  label: "审阅与试读",
+  hint: "吃书体检、本地存证与试读批注",
+  icon: <ShieldCheck className="size-4" />,
 };
 
 const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
@@ -99,6 +116,7 @@ export function CommandPalette({
   chapters,
   onOpenChapter,
   onOpenTab,
+  onOpenReview,
 }: CommandPaletteProps) {
   const tr = useT();
   const [query, setQuery] = React.useState("");
@@ -150,9 +168,11 @@ export function CommandPalette({
   }, [open, query, novelId]);
 
   const items: PaletteItem[] = React.useMemo(() => {
-    if (!query.trim()) return [...TAB_ACTIONS, UNIVERSE_ACTION];
-    const actionText = `${tr(UNIVERSE_ACTION.label)} ${tr(UNIVERSE_ACTION.hint)}`.toLowerCase();
-    const actions = actionText.includes(query.trim().toLowerCase()) ? [UNIVERSE_ACTION] : [];
+    if (!query.trim()) return [...TAB_ACTIONS, UNIVERSE_ACTION, REVIEW_ACTION];
+    const keyword = query.trim().toLowerCase();
+    const actions = [UNIVERSE_ACTION, REVIEW_ACTION].filter((action) =>
+      `${tr(action.label)} ${tr(action.hint)}`.toLowerCase().includes(keyword),
+    );
     return [...actions, ...results.map((result) => ({
       kind: "result" as const,
       key: `${result.type}:${result.id}`,
@@ -173,6 +193,10 @@ export function CommandPalette({
       }
       if (item.kind === "universe") {
         openUniverseWorkbench({ novelId, view: "universes" });
+        return;
+      }
+      if (item.kind === "review") {
+        onOpenReview();
         return;
       }
       const { result } = item;
@@ -196,7 +220,7 @@ export function CommandPalette({
       }
       if (result.type === "archive") onOpenTab("archives");
     },
-    [novelId, onOpenChange, onOpenChapter, onOpenTab],
+    [novelId, onOpenChange, onOpenChapter, onOpenTab, onOpenReview],
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -221,7 +245,7 @@ export function CommandPalette({
       open={open}
       onClose={() => onOpenChange(false)}
       title={tr("快速跳转")}
-      description={tr("搜章节、角色、设定、档案；没输入时可以直接切左栏页签")}
+      description={tr("搜章节、角色、设定、档案；没输入时可直接打开页签与工作台")}
       width={580}
     >
       <div className="space-y-2.5">

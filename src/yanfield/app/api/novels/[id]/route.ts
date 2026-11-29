@@ -5,6 +5,7 @@ import type { Novel } from "@/lib/types";
 import { NOVEL_STATUSES, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
 import { removeAssetFiles } from "@/lib/universe/assets";
 import { listAssets } from "@/lib/universe/repo";
+import { countProvenanceByNovel } from "@/lib/review/repo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +50,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
   if (!repo.getNovel(params.id)) return notFound("作品不存在");
+  if (countProvenanceByNovel(params.id)) return bad("作品存在本地存证，请先导出或删除存证记录");
   const assets = listAssets(params.id);
   repo.deleteNovel(params.id);
   await removeAssetFiles(assets);

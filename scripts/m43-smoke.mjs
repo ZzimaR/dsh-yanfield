@@ -93,7 +93,7 @@ const importBackup = async (bytes, mode, novelIds = [], password = "") => {
 let failed = false
 try {
   const system = await get("/system")
-  assert.equal(system.schemaVersion, 11)
+  assert.equal(system.schemaVersion, 12)
   const novelA = await post("/novels", { title: "M4.3 Book A" })
   const novelB = await post("/novels", { title: "M4.3 Book B" })
   const volumeA = await post("/volumes", { novelId: novelA.id, title: "Volume A" })
@@ -161,7 +161,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 11)
+  assert.equal(full.schema, 12)
   assert.ok(full.rows.universes.some(row => row.id === universe.id))
   assert.ok(full.rows.asset_files.some(row => row.id === asset.id))
   assert.equal(full.assets.length, 1)
@@ -212,11 +212,10 @@ try {
   delete missingPayload.assets
   assert.equal((await importBackup(encodeManifest(missingPayload), "preview")).status, 400)
 
-  const v11Tables = ["universes", "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries", "moodboards", "asset_files", "moodboard_cards"]
+  const v12Tables = ["audit_reports", "provenance_manifests", "reader_comments"]
   const old = structuredClone(full)
-  old.schema = 10
-  old.assets = []
-  for (const table of v11Tables) delete old.rows[table]
+  old.schema = 11
+  for (const table of v12Tables) delete old.rows[table]
   const oldPreview = await importBackup(encodeManifest(old), "preview")
   assert.equal(oldPreview.status, 200, JSON.stringify(oldPreview.data))
   const oldCopy = await importBackup(encodeManifest(old), "copy", [novelA.id])
@@ -245,7 +244,7 @@ try {
   const missingAssetExport = await call("/backup/export", { method: "POST", body: { scope: "books", novelIds: [novelA.id] }, raw: true })
   assert.equal(missingAssetExport.status, 500)
 
-  console.log("[yanfield] M4.3 smoke ok (schema v11, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v10 import)")
+  console.log("[yanfield] M4.3 smoke ok (schema v12, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v11 import)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M4.3 smoke FAILED:", error.message)

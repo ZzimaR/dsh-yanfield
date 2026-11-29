@@ -12,6 +12,7 @@ import {
   ListTree,
   PenLine,
   ScrollText,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { Badge, Card, Progress } from "@/components/ui/kit";
@@ -304,6 +305,7 @@ const QUICK_LINKS: { href: (id: string) => string; icon: LucideIcon; title: stri
   { href: (id) => `/editor/${id}?tab=codex`, icon: BookOpen, title: "设定", description: "角色、世界、伏笔" },
   { href: (id) => `/editor/${id}?tab=archives`, icon: Archive, title: "档案", description: "五块档案与冲突" },
   { href: (id) => `/editor/${id}?tab=relations&universe=1`, icon: Globe, title: "宇宙与资产", description: "共享宇宙、地图、道具与情绪板" },
+  { href: (id) => `/editor/${id}?tab=relations&review=1`, icon: ShieldCheck, title: "审阅与试读", description: "吃书体检、本地存证与试读批注" },
   { href: (id) => `/editor/${id}`, icon: ScrollText, title: "写作", description: "三栏编辑器" },
 ];
 
