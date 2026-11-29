@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Download, Ellipsis, Pencil, PenLine, Trash } from "lucide-react";
 import { InkstoneMark } from "@/components/brand/InkstoneMark";
-import { Dropdown, IconButton } from "@/components/ui/kit";
+import { Dropdown, IconButton, useToast } from "@/components/ui/kit";
 import { resolveCoverStyle } from "@/lib/cover";
 import { NOVEL_STATUS_LABEL } from "@/lib/types";
 import { formatRelativeTime, formatWords } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
-import { downloadNovelExport } from "./utils";
+import { downloadNovelEpub, downloadNovelExport } from "./utils";
 import { editorHref, type NovelListItem } from "./types";
 
 export interface NovelCardProps {
@@ -23,7 +23,21 @@ export interface NovelCardProps {
 export function NovelCard({ novel, onDelete, onEdit }: NovelCardProps) {
   const router = useRouter();
   const tr = useT();
+  const { toast } = useToast();
+  const [exportingEpub, setExportingEpub] = React.useState(false);
   const cover = resolveCoverStyle(novel.coverKey);
+  const exportEpub = async () => {
+    if (exportingEpub) return;
+    setExportingEpub(true);
+    try {
+      await downloadNovelEpub(novel.id);
+      toast({ title: tr("EPUB 已导出"), tone: "success" });
+    } catch (cause) {
+      toast({ title: tr("EPUB 导出失败"), description: cause instanceof Error ? tr(cause.message) : tr("导出失败，请稍后重试。"), tone: "error" });
+    } finally {
+      setExportingEpub(false);
+    }
+  };
   const meta = (
     <>
       {tr("{volumes} 卷 · {chapters} 章", { volumes: novel.volumeCount ?? 0, chapters: novel.chapterCount ?? 0 })}
@@ -98,6 +112,12 @@ export function NovelCard({ novel, onDelete, onEdit }: NovelCardProps) {
               label: tr("导出 Markdown"),
               icon: <Download className="size-3.5" />,
               onSelect: () => downloadNovelExport(novel.id),
+            },
+            {
+              label: tr("导出 EPUB"),
+              icon: <Download className="size-3.5" />,
+              disabled: exportingEpub,
+              onSelect: () => { void exportEpub() },
             },
             { separator: true },
             {

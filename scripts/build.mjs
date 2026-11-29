@@ -138,7 +138,7 @@ await build({
   plugins: [atAliasPlugin()],
   legalComments: "none",
   logLevel: "info",
-  banner: { js: "// dsh-yanfield host bundle. Built by scripts/build.mjs." },
+  banner: { js: "// dsh-yanfield host bundle. Built by scripts/build.mjs.\nimport { createRequire as __yfCreateRequire } from \"node:module\"; const require = __yfCreateRequire(import.meta.url);" },
 })
 await rm(path.join(root, "dist", "client.css"), { force: true })
 console.log("[dsh-yanfield] built dist/host.js and dist/client.js")

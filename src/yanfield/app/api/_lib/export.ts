@@ -69,8 +69,8 @@ export function dateStamp(date = new Date()): string {
 
 /** 文件名去非法字符（保留中文）并限制长度 */
 export function safeFileName(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|\r\n\t]/g, " ").replace(/\s+/g, " ").trim();
-  return cleaned.slice(0, 80) || "yanfield";
+  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(cleaned).slice(0, 80).join("") || "yanfield";
 }
 
 function plain(html: string): string {

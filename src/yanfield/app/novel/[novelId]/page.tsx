@@ -21,6 +21,7 @@ import { formatRelativeTime, formatWords } from "@/lib/ui/cn";
 import { EditNovelDialog } from "@/components/library/EditNovelDialog";
 import { editorHref } from "@/components/library/types";
 import { downloadNovelExport } from "@/components/library/utils";
+import { ExportEpubDialog } from "@/components/library/ExportEpubDialog";
 import {
   ContinueWritingCard,
   OverviewStats,
@@ -52,6 +53,7 @@ export default function NovelOverviewPage() {
   );
   const statsApi = useApi<DashboardStats>("/api/stats");
   const [editOpen, setEditOpen] = React.useState(false);
+  const [epubOpen, setEpubOpen] = React.useState(false);
   const [focusWordGoal, setFocusWordGoal] = React.useState(false);
 
   useDataChanged(
@@ -200,6 +202,9 @@ export default function NovelOverviewPage() {
               >
                 {tr("导出全书")}
               </Button>
+              <Button variant="secondary" size="sm" icon={<Download className="size-3.5" />} onClick={() => setEpubOpen(true)}>
+                {tr("导出 EPUB")}
+              </Button>
               <Link
                 href={editorHref(novel.id, lastChapter?.chapter.id)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-3 text-[12.5px] font-medium text-accent transition-colors hover:bg-accent-soft/70"
@@ -332,6 +337,13 @@ export default function NovelOverviewPage() {
         </div>
       </div>
 
+      <ExportEpubDialog
+        open={epubOpen}
+        novelId={novel.id}
+        volumes={volumes}
+        looseChapters={looseChapters}
+        onClose={() => setEpubOpen(false)}
+      />
       <EditNovelDialog
         open={editOpen}
         novel={novel}

@@ -1,6 +1,6 @@
 # 独立版与桌面版（本 fork）
 
-本文对应 `duxiangli/dsh-yanfield` 的 M0–M4.5 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
+本文对应 `duxiangli/dsh-yanfield` 的 M0–M5.1 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
 
 ## 构建与运行
 
@@ -153,6 +153,14 @@ AI 面板顶部新增「多模型对比」Sheet：选择 2–4 个模型，对�
 - stdio MCP server 是以当前用户权限运行的任意代码，**不是安全沙箱**。不要运行不信任的命令；真正隔离需要容器或操作系统级沙箱。第一版不自动安装服务器，也不在运行时执行 `npx package@latest`。
 - 配置存入本机 `app_settings`。备份只携带可移植 manifest，恢复后强制 `disabled` / `untrusted` 并清空工具白名单；不保存或导出解析后的密钥。
 
+## EPUB 3 导出（M5.1）
+
+- 作品概览的 **导出 EPUB** 支持整书或指定章节；书架卡片提供整书快速入口。API 另支持 `volume` 与闭区间 `range`，顺序遵循 `volumes → looseChapters`。
+- 包结构包含首位未压缩 `mimetype`、`META-INF/container.xml`、OPF、EPUB 3 `nav.xhtml`、兼容用 `toc.ncx`、CSS 与每章独立 XHTML；spine 顺序与目录一致。
+- 内容语言使用显式 BCP 47 代码，默认 `und`，不由界面语言推断。书名、作者、章节标题与正文不翻译。
+- 服务端用 `sanitize-html` 重新净化正文，移除脚本、事件属性、远程图片与危险 URL；FFlate 生成确定性 ZIP，元数据时间取所选作品/章节的最大更新时间。
+- 首版不嵌入封面图片、音频、章纲、设定、批注、聊天、AI 日志、API Key 或本地路径。导出经过 `GET /api/export/{novelId}`，renderer 只触发浏览器下载。
+
 ## 自动更新与签名
 
 - 使用 `electron-updater`，发布渠道配置为 GitHub Releases：`duxiangli/dsh-yanfield`。
@@ -170,13 +178,14 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 ## 验证清单
 
 - `npm test`：插件构建、清单、i18n、备份与完整冒烟。
-- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 冒烟。
+- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 冒烟。
 - `npm run smoke:m3`：FTS、RAG 索引/检索/Agent 注入、关系图/时间线、多模型并行与错误隔离。
 - `npm run smoke:m4`：闪念 CRUD/校验、文风资产持久化、Agent 提示词注入。
 - `npm run smoke:m42`：全书顺序、强度派生、伏笔问题、看板冲突校验、场景包可见性、图谱时间线与 AI 资料包重试。
 - `npm run smoke:m43`：v13 数据库中的宇宙/地图/资产、跨书/跨宇宙校验、地图成环、资产安全、资产备份/复制重映射与 v11 旧备份兼容。
 - `npm run smoke:m44`：规则/模型审计、引文校验、取消、存证链、试读脱敏、批注冲突、v13 备份重映射与 v12 兼容。
 - `npm run smoke:m45`：沙盘临时结果/显式保存、分支防环与唯一选中、圆桌、双文风、取消恢复、MCP 协议/白名单/不可信回执、v13 备份重映射与 v12 兼容。
+- `npm run smoke:m51`：EPUB ZIP/mimetype/OPF/NAV/NCX、整书/分卷/单章/范围顺序、XHTML 净化、元数据、确定性与 Markdown 兼容。
 - `npm run test:desktop`：Electron 运行时、OS 加密、备份暂存、单实例锁、便携迁移。
 - 向导与能力探测：用 mock OpenAI 服务验证流式/工具/非流式/无工具降级；定时备份验证立即执行与保留份数。
 - 打包产物额外建议用 CDP 验证窗口渲染、第二次启动退出、`.yanfield` 握手与导入弹窗。

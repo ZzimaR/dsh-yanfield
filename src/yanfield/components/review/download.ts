@@ -16,8 +16,8 @@ function responseFileName(response: Response, fallback: string): string {
   return /filename="([^"]+)"/i.exec(disposition)?.[1] ?? fallback;
 }
 
-/** Download a JSON export through the plugin prefix without exposing server paths. */
-export async function downloadReviewJson(url: string, fallbackName: string): Promise<void> {
+/** Download a generated file through the plugin prefix without exposing server paths. */
+export async function downloadFile(url: string, fallbackName: string): Promise<void> {
   const response = await fetch(apiUrl(url), { cache: "no-store" });
   if (!response.ok) await parseResponse<never>(response);
   const blob = await response.blob();
@@ -30,3 +30,5 @@ export async function downloadReviewJson(url: string, fallbackName: string): Pro
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
+
+export const downloadReviewJson = downloadFile;

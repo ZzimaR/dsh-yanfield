@@ -1,6 +1,6 @@
 # Standalone and desktop builds (this fork)
 
-This document covers the M0–M4.5 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
+This document covers the M0–M5.1 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
 
 ## Build and run
 
@@ -153,6 +153,14 @@ Settings has a separate **MCP** section. The first version is a stdio client onl
 - A stdio MCP server is arbitrary code running as the current user, **not a security sandbox**. Do not run untrusted commands; real isolation requires a container or OS sandbox. The first version does not auto-install servers or run `npx package@latest`.
 - Configuration lives in local `app_settings`. Backups carry only a portable manifest and restore it as `disabled` / `untrusted` with an empty tool allowlist. Resolved secrets are never stored or exported.
 
+## EPUB 3 export (M5.1)
+
+- **Export EPUB** in the novel overview supports the whole book or a chosen chapter; book cards provide a whole-book shortcut. The API also supports `volume` and closed `range` scopes in `volumes → looseChapters` reading order.
+- The package contains a first, uncompressed `mimetype`, `META-INF/container.xml`, OPF, EPUB 3 `nav.xhtml`, compatibility `toc.ncx`, CSS, and one XHTML file per chapter. Spine order matches the table of contents.
+- Content language uses an explicit BCP 47 tag and defaults to `und`; it is never inferred from the interface language. Book titles, authors, chapter titles, and manuscript text are not translated.
+- The server sanitizes manuscript HTML with `sanitize-html`, removing scripts, event attributes, remote images, and dangerous URLs. FFlate produces deterministic ZIP bytes, and metadata time uses the latest selected book/chapter update.
+- The first version embeds no cover image, audio, blueprints, notes, comments, chats, AI logs, API keys, or local paths. Export uses `GET /api/export/{novelId}`; the renderer only triggers a browser download.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -171,13 +179,14 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
 - `npm run smoke:m43`: universes/maps/assets on v13, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v11 backup compatibility.
 - `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v13 backup remapping, and v12 compatibility.
 - `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v13 backup remapping, and v12 compatibility.
+- `npm run smoke:m51`: EPUB ZIP/mimetype/OPF/NAV/NCX, book/volume/chapter/range order, XHTML sanitization, metadata, determinism, and Markdown compatibility.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

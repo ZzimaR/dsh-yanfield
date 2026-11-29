@@ -96,7 +96,7 @@ Pick a model in Yanfield's Model services or in the writing assistant. Models ar
 - Three-level outline: book / volume / chapter blueprints (goal, conflict, scene beats, hooks)
 - Character cards, world settings, foreshadowing, story archive (chapter summary, character states, setting changes, timeline, unresolved conflicts)
 - Settings stay hidden from the AI until their reveal chapter; turning off "AI visibility" hides them even from explicit `@` references
-- TXT import (chapter titles detected, preview before writing), Markdown / TXT export
+- TXT import (chapter titles detected, preview before writing), Markdown / TXT export, and EPUB 3 export for the whole book or a chosen chapter
 
 **AI assistant**
 
@@ -186,7 +186,7 @@ Requires Node.js ≥ 22.19 (build and checks only; the runtime comes from Harnes
 ```bash
 npm ci      # install build dependencies from package-lock.json
 npm test                    # build dist/, check the manifest and run smoke tests
-npm run test:standalone    # full standalone regression, including M4.5 sandbox and MCP smokes
+npm run test:standalone    # full standalone regression, including sandbox, MCP, and EPUB smokes
 ```
 
 ```bash
@@ -206,8 +206,8 @@ The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: 
 
 ## Roadmap
 
-- **v0.2.0 (current)**: writing desk, notes, chapter history, AI review, cost visibility, story sandbox, style arena, and read-only MCP references;
-- **Next**: EPUB export and more detailed writing statistics;
+- **v0.2.0 (current)**: writing desk, notes, chapter history, AI review, cost visibility, story sandbox, style arena, read-only MCP references, and EPUB export;
+- **Next**: more detailed writing statistics;
 - **Later**: collaborative review and remote MCP transports.
 
 ## Credits

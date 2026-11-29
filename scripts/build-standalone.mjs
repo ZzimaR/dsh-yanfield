@@ -99,7 +99,7 @@ await build({
   plugins: [atAliasPlugin()],
   legalComments: "none",
   logLevel: "info",
-  banner: { js: "// yanfield standalone server. Built by scripts/build-standalone.mjs." },
+  banner: { js: "// yanfield standalone server. Built by scripts/build-standalone.mjs.\nimport { createRequire as __yfCreateRequire } from \"node:module\"; const require = __yfCreateRequire(import.meta.url);" },
 })
 
 await copyFile(path.join(root, "standalone", "index.html"), path.join(outDir, "index.html"))
