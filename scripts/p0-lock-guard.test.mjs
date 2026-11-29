@@ -58,10 +58,32 @@ try {
   // T03/T04: 锚点还在，但原句被改了字或标点，应标成 changed。
   const middleBefore = "<p>海风很冷。他把信收进袖口。夜色很深。</p>"
   const middleLock = lock("他把信收进袖口。", "active", "海风很冷。", "夜色很深。")
+  const characterChanged = "<p>海风很冷。他把信收进衣袖。夜色很深。</p>"
+  const changedCharacter = findLockViolations(middleBefore, characterChanged, [middleLock])
+  assert.equal(changedCharacter.length, 1)
+  assert.equal(changedCharacter[0].reason, "changed")
   const punctuationChanged = "<p>海风很冷。他把信收进袖口，夜色很深。</p>"
   const changed = findLockViolations(middleBefore, punctuationChanged, [middleLock])
   assert.equal(changed.length, 1)
   assert.equal(changed[0].reason, "changed")
+
+  // T06: 相邻多锁，一条违约时只报那一条。
+  const adjacentBefore = "<p>海风很冷。他把信收进袖口。夜色很深。</p>"
+  const adjacentLocks = [lock("海风很冷。", "active", "", "他把信收进袖口。"), lock("他把信收进袖口。", "active", "海风很冷。", "夜色很深。")]
+  const adjacentAfter = "<p>风停了。他把信收进袖口。夜色很深。</p>"
+  const adjacentViolations = findLockViolations(adjacentBefore, adjacentAfter, adjacentLocks)
+  assert.equal(adjacentViolations.length, 1)
+  assert.equal(adjacentViolations[0].quote, "海风很冷。")
+
+  // T08: 段首/段尾的空锚点边界。
+  const boundaryLock = lock("他把信收进袖口。", "active", "", "海风很冷。")
+  assert.equal(findLockViolations("<p>他把信收进袖口。海风很冷。</p>", "<p>他把信塞进衣襟。海风很冷。</p>", [boundaryLock]).length, 1)
+
+  // T09: 正则元字符按字面匹配。
+  const regexQuote = "（信）*?[]"
+  const regexLock = lock(regexQuote)
+  assert.equal(findLockViolations(`<p>${regexQuote}</p>`, `<p>${regexQuote}</p>`, [regexLock]).length, 0)
+  assert.equal(findLockViolations(`<p>${regexQuote}</p>`, "<p>（信）</p>", [regexLock]).length, 1)
 
   // T05: 同句在章内出现两次，只锁第二处；AI 删掉第二处但保留第一处，不能漏判。
   const duplicateBefore = "<p>甲。他把信收进袖口。海风很冷。</p><p>乙。他把信收进袖口。夜色很深。</p>"
