@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, getDbPath, SCHEMA_VERSION } from "@/lib/db";
 import { validAssetBytes } from "@/lib/universe/assets";
@@ -55,7 +55,7 @@ async function exists(target: string): Promise<boolean> {
   try { await stat(target); return true } catch { return false }
 }
 
-async function moveDir(source: string, target: string): Promise<void> {
+export async function moveDirectory(source: string, target: string): Promise<void> {
   if (!await exists(source)) {
     await mkdir(target, { recursive: true });
     return;
@@ -63,6 +63,17 @@ async function moveDir(source: string, target: string): Promise<void> {
   await mkdir(path.dirname(target), { recursive: true });
   await rm(target, { recursive: true, force: true });
   await rename(source, target);
+}
+
+/** Copy the journal's old assets back while retaining the journal copy for crash resume. */
+export async function copyDirectory(source: string, target: string): Promise<void> {
+  await rm(target, { recursive: true, force: true })
+  if (!await exists(source)) {
+    await mkdir(target, { recursive: true })
+    return
+  }
+  await mkdir(path.dirname(target), { recursive: true })
+  await cp(source, target, { recursive: true, force: true })
 }
 
 async function walkFiles(root: string, relative = ""): Promise<string[]> {
@@ -175,8 +186,8 @@ export async function createRestoreJournal(input: RestoreJournalInput): Promise<
 /** Move old live assets into the journal and staged backup assets into place. */
 export async function activateRestoreAssets(journal: RestoreJournal): Promise<RecoveryManifest> {
   const journalAssets = path.join(journal.dir, "assets")
-  await moveDir(liveAssetsRoot(), journalAssets)
-  await moveDir(journal.stagingAssets, liveAssetsRoot())
+  await moveDirectory(liveAssetsRoot(), journalAssets)
+  await moveDirectory(journal.stagingAssets, liveAssetsRoot())
   const manifest: RecoveryManifest = {
     ...journal.manifest,
     phase: "APPLYING_RESTORE",
@@ -199,8 +210,8 @@ export async function completeRestoreJournal(journal: RestoreJournal): Promise<R
 /** Best-effort in-process compensation before the database transaction commits. */
 export async function compensateRestoreJournal(journal: RestoreJournal): Promise<void> {
   const failedAssets = path.join(journal.dir, "post-restore", "assets")
-  await moveDir(liveAssetsRoot(), failedAssets)
-  await moveDir(path.join(journal.dir, "assets"), liveAssetsRoot())
+  await moveDirectory(liveAssetsRoot(), failedAssets)
+  await moveDirectory(path.join(journal.dir, "assets"), liveAssetsRoot())
   const manifest = transitionRecoveryManifest(journal.manifest, "FAILED_RECONCILED", "FAILED")
   await writeRecoveryManifestAtomic(journal.dir, manifest)
   journal.manifest = manifest

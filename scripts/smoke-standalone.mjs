@@ -3,7 +3,9 @@
  * (no DSH anywhere) and exercises static serving, the API surface,
  * provider fallbacks, and the local auth adapter.
  */
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
@@ -72,6 +74,45 @@ try {
   const missingRecovery = await fetch(`${url}/yanfield/api/recovery/missing-id`)
   assert.equal(missingRecovery.status, 404)
   assert.equal((await missingRecovery.json()).details.code, "RECOVERY_NOT_FOUND")
+
+  const recoveryId = "fixture-ready"
+  const recoveryDir = path.join(dir, "recovery", recoveryId)
+  await mkdir(recoveryDir, { recursive: true })
+  const snapshotPath = path.join(recoveryDir, "db.sqlite")
+  const snapshotReader = new DatabaseSync(dbPath, { readOnly: true })
+  snapshotReader.prepare("VACUUM INTO ?").run(snapshotPath)
+  snapshotReader.close()
+  const snapshotBytes = await readFile(snapshotPath)
+  const now = new Date().toISOString()
+  await writeFile(path.join(recoveryDir, "manifest.json"), JSON.stringify({
+    journalVersion: 1,
+    recoveryId,
+    createdAt: now,
+    reason: "backup_restore",
+    sourceBackupName: "fixture.yanfield",
+    status: "READY",
+    phase: "DONE",
+    dbSnapshot: { path: "db.sqlite", schemaVersion: 17, sizeBytes: snapshotBytes.length, sha256: createHash("sha256").update(snapshotBytes).digest("hex"), walCleared: true },
+    assetSafe: true,
+    liveAssetsRoot: "assets",
+    assets: [],
+    expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    pinned: false,
+  }), "utf8")
+  const recoveryEntry = await fetch(`${url}/yanfield/api/recovery/${recoveryId}`)
+  assert.equal(recoveryEntry.status, 200)
+  assert.equal((await recoveryEntry.json()).canRollback, true)
+  const rollback = await fetch(`${url}/yanfield/api/recovery/${recoveryId}/rollback`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }),
+  })
+  const rollbackText = await rollback.text()
+  assert.equal(rollback.status, 200, rollbackText)
+  assert.equal(JSON.parse(rollbackText).status, "ROLLED_BACK")
+  const rollbackAgain = await fetch(`${url}/yanfield/api/recovery/${recoveryId}/rollback`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }),
+  })
+  assert.equal(rollbackAgain.status, 409)
+  assert.equal((await rollbackAgain.json()).details.errors[0].code, "RECOVERY_ALREADY_ROLLED_BACK")
 
   const novels = await (await fetch(`${url}/yanfield/api/novels`)).json()
   assert.ok(Array.isArray(novels.items) && novels.items.length >= 1, "首次启动应有示例作品")

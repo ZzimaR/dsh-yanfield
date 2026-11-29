@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url"
 import { handleHttp } from "../src/http"
 import { ensureReady } from "../src/yanfield/lib/seed"
 import { startBackupScheduler } from "../src/yanfield/lib/backup-schedule"
+import { reconcileRecoveryJournals } from "../src/yanfield/lib/backup/recovery-reconcile"
 import { mcpManager } from "../src/yanfield/lib/mcp/manager"
 
 const PREFIX = "/yanfield"
@@ -98,6 +99,7 @@ export async function startLocalServer(options: LocalServerOptions = {}): Promis
   const ctx = { get: (name: string) => (name === "connection" ? connection : undefined) }
 
   await ensureReady()
+  await reconcileRecoveryJournals().catch(() => undefined)
 
   const server = http.createServer((req, res) => {
     const url = (req.url ?? "/").split("?")[0]

@@ -16,21 +16,27 @@ let closeDatabase
 try {
   const nextServerStub = path.join(dir, "next-server.mjs")
   await writeFile(nextServerStub, "export const NextResponse = { json: (body, init) => ({ status: init?.status ?? 200, body }) }\n", "utf8")
+  const outfile = path.join(dir, "recovery-test.mjs")
   await build({
-    entryPoints: [
-      path.join(root, "src/yanfield/lib/backup/recovery-transaction.ts"),
-      path.join(root, "src/yanfield/lib/db/index.ts"),
-    ],
+    stdin: {
+      contents: [
+        'export * from "@/lib/backup/recovery-transaction"',
+        'export * from "@/lib/backup/recovery-rollback"',
+        'export * from "@/lib/backup/recovery-reconcile"',
+        'export { closeDatabase } from "@/lib/db"',
+      ].join("\n"),
+      resolveDir: root,
+      sourcefile: "recovery-test-entry.ts",
+    },
     bundle: true,
     format: "esm",
     platform: "node",
-    outdir: path.join(dir, "bundle"),
-    entryNames: "[name]",
+    outfile,
     alias: { "@": path.join(root, "src/yanfield"), "next/server": nextServerStub },
     logLevel: "silent",
   })
-  const { createRestoreJournal, activateRestoreAssets, completeRestoreJournal, compensateRestoreJournal } = await import(pathToFileURL(path.join(dir, "bundle/recovery-transaction.js")).href)
-  closeDatabase = (await import(pathToFileURL(path.join(dir, "bundle/index.js")).href)).closeDatabase
+  const { createRestoreJournal, activateRestoreAssets, completeRestoreJournal, compensateRestoreJournal, rollbackRecovery, reconcileRecoveryJournals, closeDatabase: close } = await import(pathToFileURL(outfile).href)
+  closeDatabase = close
 
   const liveAssets = path.join(dir, "assets")
   await mkdir(liveAssets, { recursive: true })
@@ -66,6 +72,16 @@ try {
   assert.equal(journal.manifest.status, "READY")
   assert.equal(journal.manifest.phase, "DONE")
 
+  const rolled = await rollbackRecovery(journal.recoveryId)
+  assert.equal(rolled.status, "ROLLED_BACK")
+  assert.equal(rolled.assetCount, 1)
+  assert.equal(await readFile(path.join(liveAssets, "old.png"), "utf8"), "old-asset")
+  await assert.rejects(rollbackRecovery(journal.recoveryId), (error) => {
+    assert.equal(error.status, 409)
+    assert.equal(error.details.errors[0].code, "RECOVERY_ALREADY_ROLLED_BACK")
+    return true
+  })
+
   await rm(liveAssets, { recursive: true, force: true })
   await mkdir(liveAssets, { recursive: true })
   await writeFile(path.join(liveAssets, "old.png"), oldBytes)
@@ -74,6 +90,13 @@ try {
   await compensateRestoreJournal(second)
   assert.equal(second.manifest.status, "FAILED_RECONCILED")
   assert.equal(await readFile(path.join(liveAssets, "old.png"), "utf8"), "old-asset")
+
+  const interrupted = await createRestoreJournal(input)
+  await activateRestoreAssets(interrupted)
+  await reconcileRecoveryJournals()
+  assert.equal(await readFile(path.join(liveAssets, "old.png"), "utf8"), "old-asset")
+  const interruptedManifest = JSON.parse(await readFile(path.join(interrupted.dir, "manifest.json"), "utf8"))
+  assert.equal(interruptedManifest.status, "FAILED_RECONCILED")
 
   console.log("P0 recovery transaction: ok")
 } finally {

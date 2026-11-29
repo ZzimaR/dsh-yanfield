@@ -8,6 +8,7 @@ import { handleHttp } from "./http"
 import { setPluginDbPath } from "./yanfield/lib/db"
 import { copyAssetDirectory } from "./yanfield/lib/universe/asset-transfer"
 import { mcpManager } from "./yanfield/lib/mcp/manager"
+import { reconcileRecoveryJournals } from "./yanfield/lib/backup/recovery-reconcile"
 
 export const name = "dsh-yanfield"
 const PREFIX = "/yanfield"
@@ -417,6 +418,7 @@ export function createHttpHandler(ctx: { get?: (name: string) => unknown }) {
 export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; inject?: (deps: string[], fn: (scoped: { llm?: LlmLike; get?: (name: string) => unknown }) => void) => void; get?: (name: string) => unknown; webServer?: { register: (route: { kind: string; path: string; handler: (req: NodeRequest, res: NodeResponse) => unknown }) => () => void }; llm?: LlmLike }, config?: PluginConfig): void {
   const resolved = config ?? {}
   prepareDatabase(resolved)
+  void reconcileRecoveryJournals().catch(() => undefined)
   setHarnessBridge(createBridge(ctx, resolved))
   if (typeof ctx.inject === "function") {
     ctx.inject(["llm"], (scoped) => {

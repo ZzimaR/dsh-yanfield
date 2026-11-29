@@ -160,7 +160,7 @@ export function canRollbackManifest(manifest: RecoveryManifest): boolean {
 const TRANSITIONS: Record<RecoveryStatus, readonly RecoveryStatus[]> = {
   PREPARING: ["READY", "FAILED_RECONCILED", "CLEANED"],
   READY: ["ROLLING_BACK", "CLEANED"],
-  ROLLING_BACK: ["ROLLED_BACK", "FAILED_RECONCILED"],
+  ROLLING_BACK: ["READY", "ROLLED_BACK", "FAILED_RECONCILED"],
   ROLLED_BACK: ["CLEANED"],
   FAILED_RECONCILED: ["CLEANED"],
   CLEANED: [],

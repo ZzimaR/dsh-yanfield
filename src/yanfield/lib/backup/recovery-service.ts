@@ -150,6 +150,10 @@ export async function listRecoveryEntries(): Promise<RecoveryEntry[]> {
   return entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
+export async function getRecoveryManifest(id: string): Promise<{ manifest: RecoveryManifest; dir: string }> {
+  return manifestFor(id)
+}
+
 async function manifestFor(id: string): Promise<{ manifest: RecoveryManifest; dir: string }> {
   let dir: string
   try { dir = recoveryDirectory(recoveryRoot(), id) } catch (error) {
@@ -182,12 +186,12 @@ export async function getRecoveryEntry(id: string): Promise<RecoveryEntry> {
   return journalEntry(id, manifest)
 }
 
-export async function validateRecoveryArtifacts(id: string): Promise<{ manifest: RecoveryManifest; dir: string; dbPath: string; assetCount: number }> {
+export async function validateRecoveryArtifacts(id: string, options: { allowRollingBack?: boolean } = {}): Promise<{ manifest: RecoveryManifest; dir: string; dbPath: string; assetCount: number }> {
   const { manifest, dir } = await manifestFor(id)
   if (!manifest.assetSafe) {
     throw recoveryApiError(422, "RECOVERY_INVALID", "RECOVERY_NOT_ASSET_SAFE", `recovery.${id}`, "遗留裸数据库快照没有资产日志，不能自动回滚")
   }
-  if (!canRollbackManifest(manifest)) {
+  if (!options.allowRollingBack && !canRollbackManifest(manifest)) {
     throw recoveryApiError(409, "RECOVERY_STATE_CONFLICT", "RECOVERY_NOT_READY", `recovery.${id}.status`, "恢复日志当前不是可回滚状态")
   }
   const dbPath = path.join(dir, "db.sqlite")

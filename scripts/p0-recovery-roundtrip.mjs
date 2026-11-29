@@ -1,0 +1,143 @@
+/** P0-2 standalone real-disk roundtrip: restore B over A, mutate assets, rollback to A. */
+import assert from "node:assert/strict"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { spawn } from "node:child_process"
+import { fileURLToPath } from "node:url"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const dir = await mkdtemp(path.join(tmpdir(), "yanfield-p0-roundtrip-"))
+const pngA = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64")
+const pngB = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==", "base64")
+let server
+
+async function startServer(name) {
+  const dbPath = path.join(dir, `${name}.db`)
+  const child = spawn(process.execPath, [path.join(root, "dist/standalone/server.mjs")], {
+    env: { ...process.env, YANFIELD_DB_PATH: dbPath, YANFIELD_PORT: "0", DEEPSEEK_API_KEY: "" },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let stdout = ""
+  let stderr = ""
+  child.stdout.on("data", (chunk) => { stdout += String(chunk) })
+  child.stderr.on("data", (chunk) => { stderr += String(chunk) })
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`server ${name} not ready\n${stdout}\n${stderr}`)), 30000)
+    const check = () => {
+      for (const line of stdout.split(/\r?\n/)) {
+        try {
+          const parsed = JSON.parse(line)
+          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return }
+        } catch {}
+      }
+    }
+    child.stdout.on("data", check)
+    check()
+  })
+  return { child, dbPath, base: `${url}/yanfield/api` }
+}
+
+async function stopServer(handle) {
+  if (!handle) return
+  handle.child.kill()
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 3000)
+    handle.child.once("exit", () => { clearTimeout(timer); resolve() })
+  })
+}
+
+async function json(handle, route, method = "GET", body) {
+  const response = await fetch(handle.base + route, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await response.text()
+  let value = text
+  try { value = JSON.parse(text) } catch {}
+  return { status: response.status, value, text }
+}
+
+async function createAsset(handle, novelId, name, bytes) {
+  const result = await json(handle, "/assets", "POST", {
+    novelId, name, mime: "image/png", dataBase64: bytes.toString("base64"),
+  })
+  assert.equal(result.status, 201, result.text)
+  return result.value
+}
+
+async function backupForm(handle, bytes, mode, fingerprint) {
+  const form = new FormData()
+  form.set("file", new Blob([bytes]), "roundtrip.yanfield")
+  form.set("mode", mode)
+  if (fingerprint) form.set("fingerprint", fingerprint)
+  const response = await fetch(`${handle.base}/backup/import`, {
+    method: "POST", headers: { "X-Yanfield-Backup": "1" }, body: form,
+  })
+  const text = await response.text()
+  let value = text
+  try { value = JSON.parse(text) } catch {}
+  return { status: response.status, value, text }
+}
+
+let failed = true
+try {
+  // Build backup B in an isolated database.
+  const source = await startServer("source-b")
+  const novelB = await json(source, "/novels", "POST", { title: "Roundtrip B" })
+  assert.equal(novelB.status, 201, novelB.text)
+  const assetB = await createAsset(source, novelB.value.id, "b.png", pngB)
+  const exported = await fetch(`${source.base}/backup/export`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: "all" }),
+  })
+  assert.equal(exported.status, 200)
+  const backupBytes = Buffer.from(await exported.arrayBuffer())
+  await stopServer(source)
+
+  // Initial state A.
+  server = await startServer("target-a")
+  const novelA = await json(server, "/novels", "POST", { title: "Roundtrip A" })
+  assert.equal(novelA.status, 201, novelA.text)
+  const assetA = await createAsset(server, novelA.value.id, "a.png", pngA)
+  const originalAPath = path.join(server.dbPath, "..", assetA.relativePath)
+  assert.deepEqual(await readFile(originalAPath), pngA)
+
+  const preview = await backupForm(server, backupBytes, "preview")
+  assert.equal(preview.status, 200, preview.text)
+  assert.deepEqual(preview.value.blockingErrors, [])
+  const restored = await backupForm(server, backupBytes, "restore", preview.value.fingerprint)
+  assert.equal(restored.status, 200, restored.text)
+  assert.equal(restored.value.assetSafe, true)
+  assert.ok(restored.value.recoveryId)
+  const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}`)
+  assert.equal(assetBAfter.status, 200)
+  assert.deepEqual(Buffer.from(await assetBAfter.arrayBuffer()), pngB)
+  assert.equal((await fetch(`${server.base}/assets/${assetA.id}`)).status, 404)
+
+  // Mutate the restored live assets before rollback.
+  const liveBPath = path.join(server.dbPath, "..", assetB.relativePath)
+  await writeFile(liveBPath, Buffer.from("tampered-after-restore"))
+  await writeFile(path.join(server.dbPath, "..", "assets", "post-restore-extra.bin"), Buffer.from("extra"))
+
+  const rolled = await json(server, `/recovery/${restored.value.recoveryId}/rollback`, "POST", { confirm: true })
+  assert.equal(rolled.status, 200, rolled.text)
+  assert.equal(rolled.value.status, "ROLLED_BACK")
+  const assetAAfter = await fetch(`${server.base}/assets/${assetA.id}`)
+  assert.equal(assetAAfter.status, 200)
+  assert.deepEqual(Buffer.from(await assetAAfter.arrayBuffer()), pngA)
+  assert.equal((await fetch(`${server.base}/assets/${assetB.id}`)).status, 404)
+  await assert.rejects(readFile(path.join(server.dbPath, "..", "assets", "post-restore-extra.bin")))
+  const novels = await json(server, "/novels")
+  assert.ok(novels.value.items.some((novel) => novel.id === novelA.value.id))
+  assert.ok(!novels.value.items.some((novel) => novel.id === novelB.value.id))
+
+  console.log("P0 recovery roundtrip: ok")
+  failed = false
+} catch (error) {
+  console.error(error.stack ?? error.message)
+} finally {
+  await stopServer(server)
+  await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  process.exit(failed ? 1 : 0)
+}
