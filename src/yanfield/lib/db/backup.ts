@@ -17,6 +17,7 @@ import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetByt
 import { listAllAssets } from "@/lib/universe/repo"
 import type { AssetFile, ProvenanceManifestData } from "@/lib/types"
 import { hashManifest } from "@/lib/provenance/hash"
+import { sanitizeMcpServersForBackup } from "@/lib/mcp/config"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -25,7 +26,7 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "universes", "volumes", "chapters", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "novels", "universes", "volumes", "chapters", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "audit_reports",
   "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
   "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
@@ -82,6 +83,14 @@ function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows
   if (includesKeys) {
     rows.providers = rows.providers.map(row => ({ ...row, api_key: decodeSecret(String(row.api_key ?? "")) }))
   }
+  rows.app_settings = rows.app_settings.map((row) => {
+    if (row.key !== "mcpServers") return row
+    try {
+      return { ...row, value: JSON.stringify(sanitizeMcpServersForBackup(JSON.parse(String(row.value)))) }
+    } catch {
+      return { ...row, value: "[]" }
+    }
+  })
   return rows
 }
 
@@ -178,6 +187,7 @@ const scopedLinks = [
   ["provenance_manifests", "chapter_id", "chapters"],
   ["provenance_manifests", "version_id", "chapter_versions"],
   ["reader_comments", "chapter_id", "chapters"],
+  ["story_sandboxes", "chapter_id", "chapters"],
 ] as const
 
 function verifyLinks(db: DB): void {
@@ -224,12 +234,26 @@ function verifyLinks(db: DB): void {
     WHERE i.source_world_id IS NOT NULL AND (w.id IS NULL OR w.novel_id <> i.novel_id OR w.category <> 'item') LIMIT 1`).get()) throw invalidBackup()
   if (db.prepare(`SELECT 1 FROM reader_comments AS child JOIN reader_comments AS parent ON child.parent_id = parent.id
     WHERE child.novel_id <> parent.novel_id OR child.chapter_id <> parent.chapter_id LIMIT 1`).get()) throw invalidBackup()
+  if (db.prepare(`SELECT 1 FROM sandbox_branches AS child JOIN sandbox_branches AS parent ON child.parent_id = parent.id
+    WHERE child.novel_id <> parent.novel_id OR child.sandbox_id <> parent.sandbox_id LIMIT 1`).get()) throw invalidBackup()
+  const branches = db.prepare("SELECT id,parent_id FROM sandbox_branches").all() as Row[]
+  const branchParents = new Map(branches.map((row) => [String(row.id), row.parent_id ? String(row.parent_id) : null]))
+  for (const branch of branches) {
+    const seen = new Set<string>()
+    let current: string | null = String(branch.id)
+    while (current) {
+      if (seen.has(current)) throw invalidBackup()
+      seen.add(current)
+      current = branchParents.get(current) ?? null
+    }
+  }
 }
 
 const jsonArrays: Partial<Record<Table, string[]>> = {
   novels: ["tags", "forbidden_words"],
   universes: ["rules"],
   audit_reports: ["findings"],
+  sandbox_branches: ["consequences"],
   story_items: ["tags"],
   moodboard_cards: ["tags"],
   novel_outlines: ["subplots", "character_arcs", "world_rules", "hooks"],
@@ -299,6 +323,29 @@ function verifyJson(rows: Rows): void {
       || !/^[a-f0-9]{64}$/.test(String(row.content_hash))
       || !["valid", "stale"].includes(String(row.anchor_state))
       || !["open", "resolved"].includes(String(row.status))) throw invalidBackup()
+  }
+  for (const row of rows.story_sandboxes) {
+    if (!["draft", "running", "complete", "failed", "aborted"].includes(String(row.status))
+      || typeof row.title !== "string" || !row.title || row.title.length > 120
+      || typeof row.prompt !== "string" || !row.prompt || row.prompt.length > 12000
+      || typeof row.error !== "string" || row.error.length > 500
+      || typeof row.context_snapshot !== "string" || row.context_snapshot.length > 40000
+      || typeof row.input_fingerprint !== "string" || (row.input_fingerprint && !/^[a-f0-9]{64}$/.test(row.input_fingerprint))) throw invalidBackup()
+  }
+  const selectedBranches = new Set<string>()
+  for (const row of rows.sandbox_branches) {
+    const consequences = JSON.parse(String(row.consequences))
+    if (!["active", "selected", "discarded"].includes(String(row.status)) || !["roundtable", "model", "manual"].includes(String(row.source))
+      || typeof row.label !== "string" || !row.label || row.label.length > 120
+      || typeof row.premise !== "string" || row.premise.length > 4000
+      || typeof row.recommendation !== "string" || row.recommendation.length > 2000
+      || !Array.isArray(consequences) || consequences.length > 50 || consequences.some((item) => typeof item !== "string" || !item || item.length > 4000)
+      || typeof row.input_fingerprint !== "string" || (row.input_fingerprint && !/^[a-f0-9]{64}$/.test(row.input_fingerprint))) throw invalidBackup()
+    if (row.status === "selected") {
+      const sandboxId = String(row.sandbox_id)
+      if (selectedBranches.has(sandboxId)) throw invalidBackup()
+      selectedBranches.add(sandboxId)
+    }
   }
   for (const row of rows.agent_runs) {
     const run = JSON.parse(String(row.data))
@@ -420,7 +467,7 @@ function selectRows(rows: Rows, selected: Set<string>): Rows {
 const rowLinks = [
   "id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id",
   "universe_id", "source_novel_id", "source_entity_id", "source_location_id", "source_world_id", "character_id", "item_id", "version_id",
-  "actor_character_id", "holder_character_id", "from_location_id", "to_location_id", "moodboard_id", "asset_id",
+  "actor_character_id", "holder_character_id", "from_location_id", "to_location_id", "moodboard_id", "asset_id", "sandbox_id",
 ]
 
 function copyIds(rows: Rows): Map<string, string> {
@@ -464,6 +511,10 @@ function prepareRow(table: Table, source: Row, ids: Map<string, string>): Row {
   }
   if (ids.size && table === "audit_reports") {
     row.findings = JSON.stringify(restoreReviewFindings(JSON.parse(String(row.findings)), ids))
+  }
+  if (table === "story_sandboxes" && row.status === "running") {
+    row.status = "aborted"
+    row.error = "生成中断"
   }
   if (ids.size && table === "asset_files") {
     const relativePath = assetRelativePath(String(row.id), String(row.mime), String(row.sha256))

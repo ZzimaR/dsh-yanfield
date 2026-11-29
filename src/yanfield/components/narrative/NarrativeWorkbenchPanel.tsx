@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Activity, Columns3, GitBranch, Globe, Network, PackageOpen, ShieldCheck } from "lucide-react";
+import { Activity, Columns3, FlaskConical, GitBranch, Globe, Network, PackageOpen, ShieldCheck } from "lucide-react";
 import { Badge, Button, Card, Spinner } from "@/components/ui/kit";
 import { useApi, useDataChanged } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
@@ -10,6 +10,7 @@ import { RelationsPanel } from "@/components/editor/RelationsPanel";
 import { openNarrativeView, type NarrativeView } from "./open";
 import { openUniverseWorkbench } from "@/components/universe/open";
 import { openReviewWorkbench } from "@/components/review/open";
+import { openSandboxWorkbench } from "@/components/sandbox/open";
 
 export function NarrativeWorkbenchPanel({ novelId, currentChapterId, onSelectChapter }: {
   novelId: string;
@@ -90,6 +91,18 @@ export function NarrativeWorkbenchPanel({ novelId, currentChapterId, onSelectCha
         <span className="min-w-0">
           <span className="block text-[11.5px] text-ink">{tr("审阅与试读")}</span>
           <span className="mt-0.5 block text-[9.5px] font-normal leading-4 text-ink-3">{tr("吃书体检、本地存证与试读批注")}</span>
+        </span>
+      </Button>
+      <Button
+        variant="secondary"
+        fullWidth
+        className="h-auto min-h-12 justify-start gap-2 px-2.5 py-2 text-left"
+        icon={<FlaskConical className="size-4" />}
+        onClick={() => openSandboxWorkbench({ novelId, tab: "sandbox" })}
+      >
+        <span className="min-w-0">
+          <span className="block text-[11.5px] text-ink">{tr("剧情沙盘")}</span>
+          <span className="mt-0.5 block text-[9.5px] font-normal leading-4 text-ink-3">{tr("推演分支、编剧圆桌与双文风竞技场")}</span>
         </span>
       </Button>
       <Button

@@ -19,6 +19,7 @@ import { getRun, saveRun } from "./store"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { openWorkspace } from "./workspace"
 import { formatRagContext, searchRag } from "@/lib/ai/rag"
+import { mcpReferencePrompt } from "@/lib/mcp/manager"
 
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
   const novel=repo.getNovel(request.novelId)
@@ -108,13 +109,14 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       if (ragText) workspace.materials.set("semantic-retrieval", { text: ragText })
       if (request.scenePackText) workspace.materials.set("scene-pack", { text: request.scenePackText })
       const chapterTool = requestedChapterTool(request.message)
-      const tools = chapterTool ? agentTools.filter(tool => ["search", "read", chapterTool].includes(tool.name)) : agentTools
+      const mcpPrompt = chapterTool ? "" : mcpReferencePrompt()
+      const tools = chapterTool ? agentTools.filter(tool => ["search", "read", chapterTool].includes(tool.name)) : agentTools.filter(tool => tool.name !== "mcp_call" || Boolean(mcpPrompt))
       const toolTokens = estimateTokens(JSON.stringify(tools))
       const complete = createCompletion(target, config, request, run, checkpoint, tools, toolTokens, signal)
       const selectedToolInstruction = chapterTool
         ? `\n本轮作者在输入开头指定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
+      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) + (mcpPrompt || "") }
       const context = {
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending")
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),

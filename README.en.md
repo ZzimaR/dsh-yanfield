@@ -106,6 +106,8 @@ Pick a model in Yanfield's Model services or in the writing assistant. Models ar
 - Prose changes are reviewed inline (green insertions, red deletions); note changes are compared field by field
 - The assistant finds and reads material as needed, then prepares changes for review. You can review successful changes in a batch and check any failures in the execution log. Ask for notes alongside new prose to get note proposals with source quotes you can verify
 - Save frequently used instructions as prompt presets. The toolbar's continuation, expansion, polishing, and AI-tone cleanup shortcuts use the corresponding presets
+- **Story sandbox / writers' room / style arena**: compare temporary plot branches or two styles, then explicitly save or send them to review; nothing edits the manuscript automatically
+- **MCP read-only references**: connect explicitly trusted local stdio tools. External content remains untrusted reference data, and stdio is not a security sandbox
 
 
 ## AI and cost
@@ -131,6 +133,7 @@ More: [model services](docs/screenshots/en-settings.png) · [Chinese screenshots
 - In **Settings → Data → Export backup**, download a `.yanfield` file. Select books to back up their manuscripts, story notes, and AI history. A full backup also includes global settings, presets, model service configuration, and statistics.
 - Use **Import backup** to preview the file and import copies. With a full backup, you can also **Restore full library**. Yanfield creates a `yanfield-before-restore-*.db` snapshot in the data folder first. To roll back, quit Harness, replace the current database with that snapshot, and move the current database’s matching `-wal` and `-shm` files out of the folder.
 - Full exports omit model service API keys by default. Select **Encrypt the backup and include model service API keys** to transfer keys stored in Yanfield. Set up Harness-managed accounts and credentials separately on the destination.
+- MCP backups carry only the portable manifest. Restored servers stay disabled and untrusted, tool allowlists are cleared, and external commands never start automatically.
 - Before upgrading the database schema, Yanfield creates a full snapshot in the same folder. If the backup fails, the upgrade stops. After a successful upgrade, Yanfield keeps the three most recent automatic upgrade backups.
 - Removing the plugin does not delete your manuscript; the database stays where it is.
 
@@ -182,7 +185,8 @@ Requires Node.js ≥ 22.19 (build and checks only; the runtime comes from Harnes
 
 ```bash
 npm ci      # install build dependencies from package-lock.json
-npm test    # build dist/, check the manifest and run smoke tests
+npm test                    # build dist/, check the manifest and run smoke tests
+npm run test:standalone    # full standalone regression, including M4.5 sandbox and MCP smokes
 ```
 
 ```bash
@@ -202,9 +206,9 @@ The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: 
 
 ## Roadmap
 
-- **v0.2.0 (current)**: writing desk, notes system, chapter version history, AI review, and cost visibility;
+- **v0.2.0 (current)**: writing desk, notes, chapter history, AI review, cost visibility, story sandbox, style arena, and read-only MCP references;
 - **Next**: EPUB export and more detailed writing statistics;
-- **Later**: knowledge-graph view, model comparison, collaborative review.
+- **Later**: collaborative review and remote MCP transports.
 
 ## Credits
 

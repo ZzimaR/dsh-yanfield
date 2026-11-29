@@ -12,6 +12,7 @@ import {
   Database,
   Info,
   Palette,
+  PlugZap,
   RefreshCw,
   ScrollText,
   SlidersHorizontal,
@@ -27,6 +28,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { ContextSection } from "./ContextSection";
 import { DataSection } from "./DataSection";
 import { EditorSection } from "./EditorSection";
+import { McpSection } from "./McpSection";
 import { PresetsSection } from "./PresetsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import type { SettingsEditor } from "./useSettingsEditor";
@@ -35,6 +37,7 @@ export type SettingsSectionKey =
   | "providers"
   | "presets"
   | "agents"
+  | "mcp"
   | "context"
   | "editor"
   | "appearance"
@@ -69,6 +72,12 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     label: "智能体",
     description: "人设、职责与提示词要求",
     icon: <Bot className="size-3.5" aria-hidden />,
+  },
+  {
+    key: "mcp",
+    label: "MCP",
+    description: "本地 stdio 工具服务",
+    icon: <PlugZap className="size-3.5" aria-hidden />,
   },
   {
     key: "context",
@@ -125,6 +134,8 @@ export function SettingsSectionContent({
       return <PresetsSection />;
     case "agents":
       return <AgentSection settings={settings} update={update} />;
+    case "mcp":
+      return <McpSection />;
     case "context":
       return <ContextSection settings={settings} update={update} />;
     case "editor":

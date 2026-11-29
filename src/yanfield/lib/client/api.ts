@@ -50,19 +50,21 @@ export async function apiSend<T>(
   url: string,
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   body?: unknown,
+  init?: RequestInit,
 ): Promise<T> {
   const res = await fetch(apiUrl(url), {
+    ...init,
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: { ...(init?.headers ?? {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return parseResponse<T>(res);
 }
 
-export const apiPost = <T>(url: string, body?: unknown) => apiSend<T>(url, "POST", body);
-export const apiPatch = <T>(url: string, body?: unknown) => apiSend<T>(url, "PATCH", body);
-export const apiPut = <T>(url: string, body?: unknown) => apiSend<T>(url, "PUT", body);
-export const apiDelete = <T = { ok: true }>(url: string, body?: unknown) => apiSend<T>(url, "DELETE", body);
+export const apiPost = <T>(url: string, body?: unknown, init?: RequestInit) => apiSend<T>(url, "POST", body, init);
+export const apiPatch = <T>(url: string, body?: unknown, init?: RequestInit) => apiSend<T>(url, "PATCH", body, init);
+export const apiPut = <T>(url: string, body?: unknown, init?: RequestInit) => apiSend<T>(url, "PUT", body, init);
+export const apiDelete = <T = { ok: true }>(url: string, body?: unknown, init?: RequestInit) => apiSend<T>(url, "DELETE", body, init);
 
 export interface UseApiState<T> {
   data: T | undefined;
@@ -187,6 +189,18 @@ export function streamAiChat(req: AiChatRequest, handlers: StreamHandlers): Prom
 
 export function streamAiAgent(req: import("@/lib/ai/agent/types").AgentRequest, handlers: StreamHandlers): Promise<void> {
   return fetch(apiUrl("/api/ai/agent"), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ ...req, locale: getYanfieldLocale() }),signal:handlers.signal}).then(res=>consumeSse(res,handlers));
+}
+
+export function cancelStyleArenaLane(runId: string, laneId: string, init?: RequestInit): Promise<{ ok: true }> {
+  return apiSend(`/api/ai/style-arena/${encodeURIComponent(runId)}/cancel`, "POST", { laneId }, init);
+}
+
+export function streamStyleArena(req: { novelId: string; chapterId?: string | null; prompt: string; styles: Array<{ id: string; label: string; instructions: string }>; locale?: "zh" | "en" }, handlers: StreamHandlers<import("@/lib/types").StyleArenaStreamEvent>): Promise<void> {
+  return fetch(apiUrl("/api/ai/style-arena"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: handlers.signal }).then((res) => consumeSse(res, handlers));
+}
+
+export function streamSandbox(req: { novelId: string; sandboxId: string; mode: "model" | "roundtable"; locale?: "zh" | "en"; expectedUpdatedAt?: string }, handlers: StreamHandlers<import("@/lib/types").SandboxStreamEvent>): Promise<void> {
+  return fetch(apiUrl(`/api/sandboxes/${encodeURIComponent(req.sandboxId)}/generate`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: handlers.signal }).then((res) => consumeSse(res, handlers));
 }
 
 export function streamAiAudit(req: import("@/lib/types").AiAuditRequest, handlers: StreamHandlers<import("@/lib/types").AiAuditStreamEvent>): Promise<void> {

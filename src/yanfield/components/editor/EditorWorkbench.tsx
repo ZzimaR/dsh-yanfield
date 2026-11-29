@@ -39,6 +39,8 @@ import { UniverseWorkbenchHost } from "@/components/universe/UniverseWorkbenchHo
 import { listenUniverseWorkbench, openUniverseWorkbench } from "@/components/universe/open";
 import { ReviewWorkbenchHost, type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
 import { listenReviewWorkbench, openReviewWorkbench } from "@/components/review/open";
+import { SandboxWorkbenchHost } from "@/components/sandbox/SandboxWorkbenchHost";
+import { listenSandboxWorkbench, openSandboxWorkbench } from "@/components/sandbox/open";
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -125,9 +127,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       setPaletteOpen(false);
       setWritingToolsOpen(false);
     });
+    const disposeSandbox = listenSandboxWorkbench(() => {
+      setDrawerLeftOpen(false);
+      setPaletteOpen(false);
+      setWritingToolsOpen(false);
+    });
     return () => {
       disposeUniverse();
       disposeReview();
+      disposeSandbox();
     };
   }, []);
 
@@ -199,11 +207,13 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const linkedTab = searchParams.get("tab");
   const linkedUniverse = searchParams.get("universe") === "1";
   const linkedReview = searchParams.get("review") === "1";
+  const linkedSandbox = searchParams.get("sandbox") === "1";
   const routeRef = React.useRef({ router, pathname, searchString });
   routeRef.current = { router, pathname, searchString };
   const appliedTabLink = React.useRef<string | null>(null);
   const appliedUniverseLink = React.useRef(false);
   const appliedReviewLink = React.useRef(false);
+  const appliedSandboxLink = React.useRef(false);
   const seenChapterLink = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -217,18 +227,19 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations") {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
-      else if (!linkedUniverse) setDrawerLeftOpen(true);
+      else if (!linkedUniverse && !linkedReview && !linkedSandbox) setDrawerLeftOpen(true);
     }
     const route = routeRef.current;
     const params = new URLSearchParams(route.searchString);
     params.delete("tab");
     route.searchString = params.toString();
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedTab, linkedUniverse, panelWidth, isDesktop, setTab, setLeftOpen]);
+  }, [linkedTab, linkedUniverse, linkedReview, linkedSandbox, panelWidth, isDesktop, setTab, setLeftOpen]);
 
   React.useEffect(() => {
     appliedUniverseLink.current = false;
     appliedReviewLink.current = false;
+    appliedSandboxLink.current = false;
   }, [novelId]);
   React.useEffect(() => {
     if (!linkedUniverse) {
@@ -264,6 +275,24 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     route.searchString = params.toString();
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
   }, [linkedReview, panelWidth, novelId]);
+
+  React.useEffect(() => {
+    if (!linkedSandbox) {
+      appliedSandboxLink.current = false;
+      return;
+    }
+    if (appliedSandboxLink.current || !panelWidth) return;
+    appliedSandboxLink.current = true;
+    setDrawerLeftOpen(false);
+    setPaletteOpen(false);
+    setWritingToolsOpen(false);
+    openSandboxWorkbench({ novelId, tab: "sandbox" });
+    const route = routeRef.current;
+    const params = new URLSearchParams(route.searchString);
+    params.delete("sandbox");
+    route.searchString = params.toString();
+    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
+  }, [linkedSandbox, panelWidth, novelId]);
 
   React.useEffect(() => {
     if ((tab as string) === "research") setTab("archives");
@@ -1119,6 +1148,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           flush={flush}
           selection={selection}
           locateComment={locateComment}
+        />
+        <SandboxWorkbenchHost
+          key={novelId}
+          novelId={novelId}
+          currentChapterId={chapterId}
+          chapters={chapters}
+          selection={selection}
+          flush={flush}
         />
 
         <WritingToolsPanel

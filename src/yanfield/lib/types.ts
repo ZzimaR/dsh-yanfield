@@ -1189,6 +1189,113 @@ export interface TrialPack {
   chapters: TrialChapter[];
 }
 
+export interface StorySandbox {
+  id: string;
+  novelId: string;
+  chapterId: string | null;
+  title: string;
+  prompt: string;
+  status: "draft" | "running" | "complete" | "failed" | "aborted";
+  error: string;
+  inputFingerprint: string;
+  contextSnapshot: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SandboxBranch {
+  id: string;
+  novelId: string;
+  sandboxId: string;
+  parentId: string | null;
+  label: string;
+  premise: string;
+  consequences: string[];
+  recommendation: string;
+  status: "active" | "selected" | "discarded";
+  source: "roundtable" | "model" | "manual";
+  inputFingerprint: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoundtableVoice {
+  id: string;
+  label: string;
+  prompt: string;
+}
+
+export interface RoundtableResult {
+  id: string;
+  label: string;
+  content: string;
+  status: "complete" | "error" | "aborted" | "timeout";
+  error?: string;
+}
+
+export interface StyleArenaResult {
+  id: string;
+  label: string;
+  style: string;
+  content: string;
+  status: "complete" | "error" | "aborted" | "timeout";
+  error?: string;
+  provider: string;
+  model: string;
+  usage: AiUsage;
+}
+
+export type StyleArenaStreamEvent =
+  | { type: "arena-start"; runId: string }
+  | { type: "lane-start"; id: string }
+  | { type: "lane-delta"; id: string; text: string }
+  | { type: "lane-end"; result: StyleArenaResult }
+  | { type: "arena-done"; results: StyleArenaResult[] }
+  | { type: "error"; message: string };
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  transport: "stdio";
+  command: string;
+  args: string[];
+  enabled: boolean;
+  trusted: boolean;
+  allowManuscript: boolean;
+  allowedTools: string[];
+  timeoutMs: number;
+  maxOutputBytes: number;
+}
+
+export interface McpServerStatus {
+  id: string;
+  state: "disabled" | "untrusted" | "stopped" | "starting" | "ready" | "error";
+  tools: McpToolInfo[];
+  error?: string;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
+}
+
+export type SandboxStreamEvent =
+  | { type: "sandbox-start"; sandboxId: string }
+  | { type: "sandbox-progress"; text: string }
+  | { type: "sandbox-done"; sandbox: StorySandbox; branches: SandboxBranch[] }
+  | { type: "error"; message: string };
+
+export interface McpCallResult {
+  serverId: string;
+  toolName: string;
+  content: string;
+  isError: boolean;
+  truncated: boolean;
+  durationMs: number;
+}
+
 export interface SearchResult {
   type: "novel" | "chapter" | "character" | "world" | "location" | "archive" | "foreshadow";
   id: ID;

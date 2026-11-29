@@ -92,6 +92,9 @@ Capabilities:
 - `@` reference chapters, characters, places, settings, foreshadowing, archives; context budget (unlimited by default; 96k / 128k / 256k / 512k presets) with per-section preview.
 - Writing shortcuts and editor panels come with default prompts that you can customize in settings.
 - Persona: name, role, description, greeting, extra requirements, restorable.
+- **Story sandbox and writers' room**: open from the Story panel or command palette, compare temporary branches, then save explicitly. The room uses one model in parallel as lead editor, fiction writer, and continuity editor.
+- **Style arena**: generate two styles in parallel with the same model and factual context. Copy a result or send it to Agent review; neither lane writes prose directly.
+- **MCP references**: use only explicitly trusted, allowlisted read-only stdio tools. External descriptions and results are untrusted data and are never executed automatically. stdio is not a security sandbox; see [desktop notes](desktop.md#mcp-read-only-reference-plugins-m45).
 
 Review flow:
 
@@ -108,6 +111,7 @@ When prose is selected, a revision replaces only the selected text in the curren
 - **Model services** syncs the DSH model catalog, groups default-model options by route, and lets you check your DeepSeek balance. LM Studio, vLLM, and llama.cpp connect through a [custom DSH model route](ai-and-cost.md).
 - **Prompt presets**: opens to custom presets. View or duplicate built-in templates and manage your own prompts for specific shortcuts and editor panels.
 - **Persona**: assistant identity and limits.
+- **MCP**: manage local stdio reference tools, explicit trust, tool allowlists, connection tests, and single-tool calls. Disabled by default; resolved secrets are never stored.
 - **AI & context**: context section toggles, context budget, max output, usage and cost (three unit prices, one-click official prices, daily and total stats), custom instructions.
 - **Editor**: font, size, line height, letter spacing, paragraph spacing, margins, max line width, live preview.
 - **Appearance**: theme (rice paper / night sail / follow system), autosave, typewriter mode, focus mode, autosave delay, daily word target.

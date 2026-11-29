@@ -7,6 +7,7 @@ import { setHarnessBridge, type HarnessAccountBalance, type HarnessBridge, type 
 import { handleHttp } from "./http"
 import { setPluginDbPath } from "./yanfield/lib/db"
 import { copyAssetDirectory } from "./yanfield/lib/universe/asset-transfer"
+import { mcpManager } from "./yanfield/lib/mcp/manager"
 
 export const name = "dsh-yanfield"
 const PREFIX = "/yanfield"
@@ -431,6 +432,9 @@ export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; 
       () => ctx.webServer!.register({ kind: "prefix", path: PREFIX, handler }),
       "dsh-yanfield: /yanfield routes",
     )
+  }
+  if (typeof ctx.effect === "function") {
+    ctx.effect(() => () => { void mcpManager.shutdown() }, "dsh-yanfield: MCP cleanup")
   }
 }
 

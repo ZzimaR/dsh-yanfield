@@ -1,6 +1,6 @@
 # Standalone and desktop builds (this fork)
 
-This document covers the M0/M1 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
+This document covers the M0–M4.5 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
 
 ## Build and run
 
@@ -134,6 +134,25 @@ A map node can project an existing place card or stand alone. The item ledger us
 
 The first model audit uses a bounded chapter sample and clearly marks truncation for very long books; rules still cover the full book. Trial packs over 500 chapters are rejected and should be split.
 
+## Writers' room, story sandbox, and style arena (M4.5)
+
+- **Story sandbox**: explore branches from saved manuscript text and currently visible notes. Each branch stores a premise, consequences, recommendation, and source. Generated results stay temporary until the author explicitly saves them; they never edit the manuscript or write to the main conversation.
+- **Writers' room**: the same chat model runs in parallel as lead editor, fiction writer, and continuity editor, each producing one first-round option. Roles fail independently, and cancellation stops in-flight requests and persists an aborted state.
+- **Style arena**: two lanes share the same model, factual context, and task; only their style instructions differ. Each lane streams independently and can be stopped, copied, or sent to Agent review. Adopting a lane still uses the normal proposal flow and never writes prose directly.
+- **Branch integrity**: saving checks an input fingerprint and returns 409 after the chapter or story question changes. Parents cannot create cycles, and each sandbox has at most one selected branch. Startup and backup restore convert leftover `running` sandboxes to `aborted`.
+- **Backups**: v13 adds `story_sandboxes` and `sandbox_branches` to `.yanfield` files. Book-copy imports remap book, chapter, sandbox, and parent-branch IDs and reject cycles, duplicate selections, and malformed JSON.
+
+## MCP read-only reference plugins (M4.5)
+
+Settings has a separate **MCP** section. The first version is a stdio client only: `initialize`, `tools/list`, `tools/call`, and cancellation notifications. Streamable HTTP, resources, prompts, sampling, elicitation, and in-process dynamic plugins are not supported.
+
+- Servers start disabled and untrusted. Use an absolute executable path and explicitly confirm the full command, arguments, and permissions before testing a connection. Windows `.cmd` / `.bat` wrappers are rejected by default.
+- Every server has its own tool allowlist. Write-like names and tools explicitly marked non-read-only or destructive are denied. Allowlists and name filters are host policy, not an operating-system sandbox.
+- Protocol frames, tool counts, input, output, timeouts, and idle connections are bounded. stdout accepts newline-delimited JSON-RPC only; stderr never enters the protocol. One crashed or timed-out server does not take down the others.
+- MCP tool descriptions and results are **untrusted reference data**. They enter restricted tool receipts, never system instructions, and never trigger commands, paths, links, or manuscript writes. If the Agent proposes a change from that material, normal author review and apply are still required.
+- A stdio MCP server is arbitrary code running as the current user, **not a security sandbox**. Do not run untrusted commands; real isolation requires a container or OS sandbox. The first version does not auto-install servers or run `npx package@latest`.
+- Configuration lives in local `app_settings`. Backups carry only a portable manifest and restore it as `disabled` / `untrusted` with an empty tool allowlist. Resolved secrets are never stored or exported.
+
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
@@ -152,12 +171,13 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
-- `npm run smoke:m43`: v12 migration, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v11 backup compatibility.
-- `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v12 backup remapping, and v11 compatibility.
+- `npm run smoke:m43`: universes/maps/assets on v13, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v11 backup compatibility.
+- `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v13 backup remapping, and v12 compatibility.
+- `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v13 backup remapping, and v12 compatibility.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

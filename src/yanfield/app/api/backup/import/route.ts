@@ -4,6 +4,7 @@ import { MAX_BACKUP_FILE } from "@/lib/backup-format"
 import { importSnapshot, previewSnapshot, readSnapshot, selectBackupBooks } from "@/lib/db/backup"
 import { decodeBackup, invalidBackup } from "@/lib/db/backup-file"
 import { hasActiveAiStreams } from "../../ai/sse"
+import { mcpManager } from "@/lib/mcp/manager"
 
 export const POST = handle(async request => {
   // A custom header prevents a cross-origin page from submitting a backup as an HTML form.
@@ -33,6 +34,7 @@ export const POST = handle(async request => {
     throw new ApiError("AI 正在运行，请等待结束或停止任务后再恢复整库", 409)
   }
   const ids = mode === "copy" ? selectBackupBooks(form.getAll("novelId")) : null
+  await mcpManager.shutdown()
   try {
     return ok(await importSnapshot(snapshot, ids))
   } catch (error) {

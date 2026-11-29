@@ -13,12 +13,13 @@ import { stageChapterDirectoryAction } from "./chapter-directory"
 import { stageChapterPair } from "./chapter-pair"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
-import { deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
+import { deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, mcpCallSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
+import { mcpManager } from "@/lib/mcp/manager"
 import { ENTITY_LABEL, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 const labels: Record<string, string> = {
-  search: "查找相关资料", read: "读取材料", write: "准备资料改动", edit_prose: "写作与修订", delete: "准备删除资料", split_chapter: "准备拆章",
+  mcp_call: "读取 MCP 参考资料", search: "查找相关资料", read: "读取材料", write: "准备资料改动", edit_prose: "写作与修订", delete: "准备删除资料", split_chapter: "准备拆章",
   move_chapter: "准备移动章节", rename_chapter: "准备重命名章节", delete_chapter: "准备删除章节",
   merge_chapters: "准备合并章节", move_chapter_blocks: "准备跨章移动段落",
   organize_chapters: "准备批量整理章节",
@@ -97,6 +98,12 @@ export async function* runTools(input: {
         return { ok: false, error, availableTools: [...allowedTools] }
       }
       const raw: unknown = JSON.parse(call.input)
+      if (call.name === "mcp_call") {
+        const args = mcpCallSchema.parse(raw)
+        const result = await mcpManager.call(args.serverId, args.toolName, args.arguments, signal)
+        step.detail = "已读取 MCP 参考资料（不可信数据）"
+        return { ok: !result.isError, reference: { trust: "untrusted-reference", serverId: result.serverId, toolName: result.toolName, truncated: result.truncated }, content: result.content.slice(0, 4000), isError: result.isError }
+      }
       if (call.name === "search") {
         const args = searchSchema.parse(raw)
         const result = workspace.search(args)

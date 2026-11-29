@@ -253,6 +253,41 @@ CREATE INDEX IF NOT EXISTS idx_reader_comments_chapter ON reader_comments(novel_
 CREATE INDEX IF NOT EXISTS idx_reader_comments_parent ON reader_comments(parent_id);
 `;
 
+const SANDBOX_SCHEMA = `
+CREATE TABLE IF NOT EXISTS story_sandboxes (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft','running','complete','failed','aborted')),
+  error TEXT NOT NULL DEFAULT '',
+  input_fingerprint TEXT NOT NULL DEFAULT '',
+  context_snapshot TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_story_sandboxes_novel ON story_sandboxes(novel_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS sandbox_branches (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  sandbox_id TEXT NOT NULL REFERENCES story_sandboxes(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES sandbox_branches(id) ON DELETE SET NULL,
+  label TEXT NOT NULL,
+  premise TEXT NOT NULL DEFAULT '',
+  consequences TEXT NOT NULL DEFAULT '[]',
+  recommendation TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('active','selected','discarded')),
+  source TEXT NOT NULL CHECK (source IN ('roundtable','model','manual')),
+  input_fingerprint TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sandbox_branches_sandbox ON sandbox_branches(sandbox_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_sandbox_branches_parent ON sandbox_branches(parent_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sandbox_branches_selected ON sandbox_branches(sandbox_id) WHERE status = 'selected';
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,
@@ -708,6 +743,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   // v12：吃书体检、原创存证与试读批注。
   (db) => {
     db.exec(REVIEW_SCHEMA);
+  },
+  // v13：编剧圆桌与剧情沙盘分支。
+  (db) => {
+    db.exec(SANDBOX_SCHEMA);
   },
 ];
 

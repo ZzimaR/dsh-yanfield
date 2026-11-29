@@ -403,7 +403,21 @@ if (isSecondProbe) {
     if (app.isReady()) openBackupFile(file)
     else app.whenReady().then(() => openBackupFile(file))
   })
-  app.on("before-quit", () => { quitting = true })
+  let shuttingDown = false
+  app.on("before-quit", (event) => {
+    quitting = true
+    if (shuttingDown) return
+    shuttingDown = true
+    event.preventDefault()
+    void (async () => {
+      try {
+        await server?.close()
+      } finally {
+        app.exit(0)
+      }
+    })()
+    setTimeout(() => app.exit(0), 5000).unref()
+  })
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit()
   })

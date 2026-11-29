@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, FileText, Globe, ListTree, MapPin, MapPinned, Network, ScrollText, Search, ShieldCheck, User } from "lucide-react";
+import { Archive, BookOpen, FileText, FlaskConical, Globe, ListTree, MapPin, MapPinned, Network, ScrollText, Search, ShieldCheck, User } from "lucide-react";
 import { Dialog, Input, Kbd, Spinner } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { cn } from "@/lib/ui/cn";
@@ -10,6 +10,7 @@ import type { EditorLeftTab } from "./LeftPanel";
 import { stashPendingCodexCard } from "./CodexPanel";
 import { useT } from "@/lib/i18n";
 import { openUniverseWorkbench } from "@/components/universe/open";
+import { openSandboxWorkbench } from "@/components/sandbox/open";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -46,13 +47,21 @@ interface ReviewAction {
   icon: React.ReactNode;
 }
 
+interface SandboxAction {
+  kind: "sandbox";
+  key: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
+}
+
 interface ResultItem {
   kind: "result";
   key: string;
   result: SearchResult;
 }
 
-type PaletteItem = TabAction | UniverseAction | ReviewAction | ResultItem;
+type PaletteItem = TabAction | UniverseAction | ReviewAction | SandboxAction | ResultItem;
 
 const TAB_ACTIONS: TabAction[] = [
   { kind: "tab", key: "tab:toc", tab: "toc", label: "打开目录", hint: "章节结构、新建 / 重命名章节", icon: <ListTree className="size-4" /> },
@@ -76,6 +85,14 @@ const REVIEW_ACTION: ReviewAction = {
   label: "审阅与试读",
   hint: "吃书体检、本地存证与试读批注",
   icon: <ShieldCheck className="size-4" />,
+};
+
+const SANDBOX_ACTION: SandboxAction = {
+  kind: "sandbox",
+  key: "sandbox:workbench",
+  label: "剧情沙盘",
+  hint: "推演分支、编剧圆桌与双文风竞技场",
+  icon: <FlaskConical className="size-4" />,
 };
 
 const RESULT_TYPE_LABEL: Record<SearchResult["type"], string> = {
@@ -168,9 +185,9 @@ export function CommandPalette({
   }, [open, query, novelId]);
 
   const items: PaletteItem[] = React.useMemo(() => {
-    if (!query.trim()) return [...TAB_ACTIONS, UNIVERSE_ACTION, REVIEW_ACTION];
+    if (!query.trim()) return [...TAB_ACTIONS, UNIVERSE_ACTION, REVIEW_ACTION, SANDBOX_ACTION];
     const keyword = query.trim().toLowerCase();
-    const actions = [UNIVERSE_ACTION, REVIEW_ACTION].filter((action) =>
+    const actions = [UNIVERSE_ACTION, REVIEW_ACTION, SANDBOX_ACTION].filter((action) =>
       `${tr(action.label)} ${tr(action.hint)}`.toLowerCase().includes(keyword),
     );
     return [...actions, ...results.map((result) => ({
@@ -197,6 +214,10 @@ export function CommandPalette({
       }
       if (item.kind === "review") {
         onOpenReview();
+        return;
+      }
+      if (item.kind === "sandbox") {
+        openSandboxWorkbench({ novelId, tab: "sandbox" });
         return;
       }
       const { result } = item;

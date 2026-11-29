@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url"
 import { handleHttp } from "../src/http"
 import { ensureReady } from "../src/yanfield/lib/seed"
 import { startBackupScheduler } from "../src/yanfield/lib/backup-schedule"
+import { mcpManager } from "../src/yanfield/lib/mcp/manager"
 
 const PREFIX = "/yanfield"
 
@@ -141,10 +142,13 @@ export async function startLocalServer(options: LocalServerOptions = {}): Promis
   return {
     url,
     port: actualPort,
-    close: () => new Promise<void>((resolve) => {
+    close: async () => {
       stopBackupScheduler()
-      server.close(() => resolve())
-      setTimeout(() => resolve(), 3000).unref()
-    }),
+      await mcpManager.shutdown()
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve())
+        setTimeout(() => resolve(), 3000).unref()
+      })
+    },
   }
 }
