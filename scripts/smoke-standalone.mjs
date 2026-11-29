@@ -63,6 +63,16 @@ try {
   assert.ok(system.version, "system 缺少版本")
   assert.equal(system.dbPath, dbPath, "数据库路径没有跟随 YANFIELD_DB_PATH")
 
+  const recoveryList = await fetch(`${url}/yanfield/api/recovery`)
+  assert.equal(recoveryList.status, 200)
+  assert.ok(Array.isArray((await recoveryList.json()).items), "recovery list must return items")
+  const invalidRecovery = await fetch(`${url}/yanfield/api/recovery/${encodeURIComponent("../escape")}`)
+  assert.equal(invalidRecovery.status, 400)
+  assert.equal((await invalidRecovery.json()).details.code, "RECOVERY_INVALID")
+  const missingRecovery = await fetch(`${url}/yanfield/api/recovery/missing-id`)
+  assert.equal(missingRecovery.status, 404)
+  assert.equal((await missingRecovery.json()).details.code, "RECOVERY_NOT_FOUND")
+
   const novels = await (await fetch(`${url}/yanfield/api/novels`)).json()
   assert.ok(Array.isArray(novels.items) && novels.items.length >= 1, "首次启动应有示例作品")
   const baseline = novels.items.length
@@ -136,7 +146,7 @@ try {
     method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }),
   })
 
-  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, FTS insert/update triggers, demo provider, no harness routes, cross-site rejection, JSON-only guard, scheduled backups + retention)")
+  console.log("[yanfield] standalone smoke ok (static shell, system/novels CRUD, recovery list/errors, FTS insert/update triggers, demo provider, no harness routes, cross-site rejection, JSON-only guard, scheduled backups + retention)")
 } catch (error) {
   failed = true
   console.error("[yanfield] standalone smoke FAILED:", error.message)
