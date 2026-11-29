@@ -6,11 +6,12 @@ import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
 import { chapterReviewSections, reviewUnits } from "@/lib/editor/agent-review";
 import { useEditorBridge } from "@/lib/editor/bridge";
-import { apiGet, apiPatch, notifyDataChanged, useApi } from "@/lib/client/api";
+import { ApiError, apiGet, apiPatch, notifyDataChanged, useApi } from "@/lib/client/api";
 import { AGENT_UPDATED, broadcastRun, commitAgent } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import type { ChapterLockView } from "@/lib/types";
 import { findLockViolations } from "@/lib/locks/guard";
+import { describeLockViolations } from "@/lib/locks/violation-message";
 import { useT } from "@/lib/i18n";
 
 export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeId:string;onClose:()=>void}) {
@@ -116,7 +117,10 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
         broadcastRun(result);notifyDataChanged("agent");
       }
       onClose();
-    }catch(e){setError(e instanceof Error?e.message:tr("应用失败"));}
+    }catch(e){
+      const detail=e instanceof ApiError?describeLockViolations(e.details,chapterLocks,tr):null;
+      setError(detail?`${e instanceof Error?e.message:tr("应用失败")}：${detail}`:e instanceof Error?e.message:tr("应用失败"));
+    }
     finally{busyRef.current=false;setBusy(false);}
   };
   // 只记录选择，不自动提交：作者需要能先把每段都看一遍，再决定提交哪些。
