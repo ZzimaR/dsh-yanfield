@@ -1,4 +1,5 @@
 import * as repo from "@/lib/repo"
+import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
@@ -48,7 +49,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     permitted(kind, id)
     const draft = candidate(kind, id)
     if (draft) {
-      const row = { ...candidateContext(draft), id, targetId: draft.targetId, pendingDelete: Boolean(draft.op) }
+      const row = { ...candidateContext(draft), id, targetId: draft.targetId, pendingDelete: Boolean(draft.op), source: "pending" }
       observed.set(`${kind}:${id}`, row)
       return row
     }
@@ -63,9 +64,9 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     if (!saved) return null
     const snapshot = request.snapshot
     const pending = kind === "chapter" ? chapterDraft(id) : undefined
-    const row = pending ? { ...saved, ...pending }
+    const row = pending ? { ...saved, ...pending, source: "pending" }
       : snapshot?.id === id && snapshot.kind === kind
-      ? { ...saved, ...Object.fromEntries(Object.entries(snapshot.fields).filter(([key]) => Object.hasOwn(patchSchemas[kind].shape, key))) }
+      ? { ...saved, ...Object.fromEntries(Object.entries(snapshot.fields).filter(([key]) => Object.hasOwn(patchSchemas[kind].shape, key))), source: "workspace-draft" }
       : saved
     if (!run.references.some(reference => reference.kind === kind && reference.id === id)) {
       run.references.push({ kind, id, title: String(row.title || row.name || ENTITY_LABEL[kind]) })
@@ -81,7 +82,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       (!("aiVisible" in row) || isAiVisibleAtChapter(row, chapterIndex, mentioned(kind, row.id))))
   }
 
-  function search({ kind, query, offset, limit }: z.infer<typeof searchSchema>) {
+  function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
     if (!kind) {
       const volumes = repo.listVolumes(novel.id)
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
@@ -97,18 +98,29 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
     const term = normalize(query ?? "")
     const rows = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
+    const archives = kind === "chapter" && config.includeArchives && chapterIndex !== null
+      ? new Map(repo.listArchives(novel.id).map(archive => [archive.chapterId, archive.status]))
+      : undefined
     const matches = rows.flatMap(row => {
       const title = "name" in row ? row.name : row.title
       const aliases = "aliases" in row ? row.aliases : []
-      if (term && ![title, ...aliases].some(value => normalize(value).includes(term))) return []
+      const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
+      const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
+      if (term && !titleMatch && !(match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
         id: row.id, title, aliases: aliases.slice(0, 5),
+        ...(term ? { matchedBy: titleMatch ? "title-or-alias" : "summary" } : {}),
         ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, words: row.wordCount } : {}),
-        ...("identity" in row ? { summary: row.identity.slice(0, 150) }
-          : "summary" in row ? { summary: row.summary.slice(0, 150) } : {}),
+        ...(summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })
-    return { items: matches.slice(offset, offset + limit), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null }
+    const items = matches.slice(offset, offset + limit).map(row => {
+      const chapter = archives && chapters.find(entry => entry.chapter.id === row.id)
+      return chapter && chapterIndex !== null && chapter.index < chapterIndex
+        ? { ...row, archiveStatus: archives?.get(row.id) ?? "missing" }
+        : row
+    })
+    return { items, total: matches.length, match, nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
   function readPage({ kind, id, offset, limit, field }: z.infer<typeof readSchema>): Fields {
@@ -118,27 +130,33 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const chapter = chapters.find(entry => entry.chapter.id === chapterId)
       const archive = chapter && repo.getArchiveByChapter(chapter.chapter.id)
       const explicit = mentioned("archive", id) || Boolean(archive && mentioned("archive", archive.id))
-      if (!config.includeArchives && !explicit) throw new Error("故事档案已在上下文设置中关闭")
-      if (!chapter) throw new Error("章节不属于该作品")
-      if ((chapterIndex === null || chapter.index >= chapterIndex) && !explicit) throw new Error("不能读取当前章节之后的故事档案")
-      row = archive ? { ...archive, title: chapter.chapter.title } : null
-      if (row) materials.set(`archive:${id}`, row)
+      if (!config.includeArchives && !explicit) throw new ApiError("故事档案已在上下文设置中关闭", 400)
+      if (!chapter) throw new ApiError("档案查询需要本作品的章节 ID，请从章节目录选择", 400)
+      if ((chapterIndex === null || chapter.index >= chapterIndex) && !explicit) throw new ApiError("不能读取当前章节及之后的故事档案", 400)
+      const title = chapter.chapter.title
+      if (!archive) return { kind, id, chapterId, title, missing: true }
+      row = { ...archive, title }
+      materials.set(`archive:${id}`, row)
     } else {
       row = read(kind, id)
     }
     if (!row) return { kind, id, missing: true,
       ...(["blueprint", "outline", "volume-outline"].includes(kind) ? { canWrite: true } : {}) }
     if (field && !Object.hasOwn(row, field)) throw new Error("此资料没有指定字段")
-    if (!field && kind !== "chapter" && JSON.stringify(row).length <= TOOL_RECEIPT_LIMIT) return { ...row, id }
+    const source = row.source ?? "saved"
+    const full = { ...row, id, source, materialKind: kind }
+    if (!field && kind !== "chapter" && offset === 0 &&
+      (typeof row.content !== "string" || row.content.length <= limit) &&
+      JSON.stringify(full).length <= TOOL_RECEIPT_LIMIT) return full
 
     const key = field ?? (kind === "archive" ? "chapterSummary" : "content")
     if (!Object.hasOwn(row, key)) {
-      return { id, title: row.title ?? row.name, fields: Object.keys(row), nextOffset: null }
+      return { id, title: row.title ?? row.name, source, materialKind: kind, fields: Object.keys(row).filter(key => key !== "source"), nextOffset: null }
     }
     const content = typeof row[key] === "string" ? row[key] : JSON.stringify(row[key])
     const { content: _content, ...metadata } = row
-    const page = chapterReadPage({ id, title: row.title ?? row.name, wordCount: row.wordCount,
-      ...(kind === "chapter" && !field ? metadata : { field: key, fields: Object.keys(row) }), content }, offset, limit)
+    const page = chapterReadPage({ id, title: row.title ?? row.name, wordCount: row.wordCount, source, materialKind: kind, chapterId: row.chapterId,
+      ...(kind === "chapter" && !field ? metadata : { field: key, fields: Object.keys(row).filter(key => key !== "source") }), content }, offset, limit)
     if (kind === "chapter" && (!field || field === "content")) {
       const previous = readBodies.get(id)
       const ranges = previous?.content === content && chapterPages.has(id) ? previous.ranges : []

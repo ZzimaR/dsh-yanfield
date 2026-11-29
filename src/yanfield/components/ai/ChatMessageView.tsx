@@ -125,7 +125,7 @@ export const ChatMessageView = React.memo(function ChatMessageView({
           <Markdown text={message.content} className={cn("mt-1 text-[13px] leading-[1.9]", isStreaming && "ai-caret")} />
         ) : null}
 
-        {!message.content && !isStreaming && message.status === "aborted" ? (
+        {!hasAgentRun && !message.content && !isStreaming && message.status === "aborted" ? (
           <p className="mt-1 text-[12px] text-ink-4 dark:text-ink-3">{tr("已停止生成")}</p>
         ) : null}
 
