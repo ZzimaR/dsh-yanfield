@@ -915,6 +915,12 @@ function restrictDatabasePermissions(dbPath: string): void {
   }
 }
 
+export function closeDatabase(): void {
+  if (!dbInstance) return;
+  dbInstance.close();
+  dbInstance = null;
+}
+
 export function getDb(): DB {
   if (dbInstance) return dbInstance;
   const dbPath = getDbPath();

@@ -49,4 +49,12 @@ export interface BackupImportResult {
   books: number
   recoveryFile?: string
   preferences: BackupPreferences
+  recoveryId?: string
+  assetSafe?: boolean
+  assetStats?: { movedOld: number; writtenNew: number }
+  schema?: number
+  targetSchema?: number
+  migrationSteps?: number
+  repairs?: Array<{ code: string; path: string; action: string; count: number }>
+  warnings?: Array<{ code: string; path: string; message: string }>
 }

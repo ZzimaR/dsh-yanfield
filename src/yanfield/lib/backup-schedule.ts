@@ -13,6 +13,7 @@ import { BACKUP_EXTENSION } from "@/lib/backup-format"
 import { createSnapshot } from "@/lib/db/backup"
 import { encodeBackup } from "@/lib/db/backup-file"
 import { get, getDbPath, nowIso, run } from "@/lib/db"
+import { isWorkspaceMutationLocked } from "@/lib/workspace/mutation-lock"
 
 const KEY = "backup-schedule"
 
@@ -94,6 +95,12 @@ let inFlight: Promise<BackupSchedule> | null = null
 
 export function runBackupNow(): Promise<BackupSchedule> {
   if (inFlight) return inFlight
+  if (isWorkspaceMutationLocked()) {
+    return Promise.reject(new ApiError("工作区正在恢复或回滚，暂时不能执行备份", 409, {
+      code: "WORKSPACE_BUSY",
+      errors: [{ code: "WORKSPACE_MUTATION_IN_PROGRESS", path: "runtime.workspaceLock", message: "workspace mutation is in progress" }],
+    }))
+  }
   inFlight = (async () => {
     const schedule = getBackupSchedule()
     const dir = backupDirectory()

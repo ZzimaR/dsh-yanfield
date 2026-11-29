@@ -136,7 +136,7 @@ export function validateRecoveryManifest(value: unknown): RecoveryIssue[] {
       if (typeof asset.relPath !== "string" || !safeRelativePath(asset.relPath)) add("RECOVERY_ASSET_PATH", `${at}.relPath`, "unsafe relative path");
       if (!Number.isSafeInteger(asset.sizeBytes) || asset.sizeBytes < 0) add("RECOVERY_ASSET_SIZE", `${at}.sizeBytes`, "invalid size");
       if (typeof asset.sha256 !== "string" || !SHA256.test(asset.sha256)) add("RECOVERY_ASSET_HASH", `${at}.sha256`, "invalid sha256");
-      if (asset.movedFromLive !== true) add("RECOVERY_ASSET_STATE", `${at}.movedFromLive`, "movedFromLive must be true");
+      if (typeof asset.movedFromLive !== "boolean") add("RECOVERY_ASSET_STATE", `${at}.movedFromLive`, "movedFromLive must be boolean");
     });
   }
   return issues;
@@ -151,7 +151,10 @@ export function assertRecoveryManifest(value: unknown): asserts value is Recover
 
 /** Only an asset-safe READY journal may be rolled back. Legacy raw DB snapshots are refused. */
 export function canRollbackManifest(manifest: RecoveryManifest): boolean {
-  return manifest.status === "READY" && manifest.assetSafe === true && manifest.dbSnapshot.walCleared === true;
+  return manifest.status === "READY"
+    && manifest.assetSafe === true
+    && manifest.dbSnapshot.walCleared === true
+    && manifest.assets.every((asset) => asset.movedFromLive === true);
 }
 
 const TRANSITIONS: Record<RecoveryStatus, readonly RecoveryStatus[]> = {

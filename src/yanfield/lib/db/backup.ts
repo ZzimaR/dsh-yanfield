@@ -19,6 +19,7 @@ import type { AssetFile, ProvenanceManifestData } from "@/lib/types"
 import { hashManifest } from "@/lib/provenance/hash"
 import { preflightBackup, type BackupDiagnostics, type BackupIssue } from "@/lib/backup/preflight"
 import { sanitizeMcpServersForBackup } from "@/lib/mcp/config"
+import { activateRestoreAssets, compensateRestoreJournal, completeRestoreJournal, createRestoreJournal, type RestoreAssetRow, type RestoreJournal } from "@/lib/backup/recovery-transaction"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -629,36 +630,43 @@ function recoverySnapshot(): string {
   }
 }
 
-export async function importSnapshot(snapshot: Snapshot, selected: string[] | null): Promise<BackupImportResult> {
+export async function importSnapshot(snapshot: Snapshot, selected: string[] | null, sourceBackupName = "backup.yanfield"): Promise<BackupImportResult> {
   if (!selected && snapshot.scope !== "all") throw new ApiError("仅整库备份支持整库恢复")
   const rows = selected ? selectRows(snapshot.rows, new Set(selected)) : snapshot.rows
   if (selected && rows.novels.length !== selected.length) throw new ApiError("部分作品已不存在，请刷新后重试", 404)
   const ids = selected ? copyIds(rows) : new Map<string, string>()
   const selectedAssetIds = new Set(rows.asset_files.map(row => String(row.id)))
   const restoredAssets: AssetFile[] = []
-  for (const payload of snapshot.assets.filter(asset => selectedAssetIds.has(asset.id))) {
-    const source = rows.asset_files.find(row => String(row.id) === payload.id)
-    if (!source) throw invalidBackup()
-    const asset = backupAsset(prepareRow("asset_files", source, ids))
-    if (!await restoreAssetBytes(asset, payload.dataBase64)) throw new ApiError("无法恢复图片资产", 500)
-    restoredAssets.push(asset)
+  let journal: RestoreJournal | undefined
+
+  if (selected) {
+    for (const payload of snapshot.assets.filter(asset => selectedAssetIds.has(asset.id))) {
+      const source = rows.asset_files.find(row => String(row.id) === payload.id)
+      if (!source) throw invalidBackup()
+      const asset = backupAsset(prepareRow("asset_files", source, ids))
+      if (!await restoreAssetBytes(asset, payload.dataBase64)) throw new ApiError("无法恢复图片资产", 500)
+      restoredAssets.push(asset)
+    }
+  } else {
+    journal = await createRestoreJournal({
+      sourceBackupName,
+      assets: snapshot.assets,
+      assetFiles: rows.asset_files as unknown as RestoreAssetRow[],
+    })
+    await activateRestoreAssets(journal)
   }
-  const oldAssets = selected ? [] : listAllAssets()
+
   const db = getDb()
-  let recoveryFile: string | undefined
   db.exec("BEGIN IMMEDIATE")
   try {
     db.exec("PRAGMA defer_foreign_keys = ON")
     const destinationKeys = new Map<string, Row>()
-    if (!selected) {
-      recoveryFile = recoverySnapshot()
-      if (!snapshot.includesKeys) {
-        for (const row of db.prepare("SELECT id,kind,base_url,api_key FROM providers").all() as Row[]) {
-          destinationKeys.set(String(row.id), row)
-        }
+    if (!selected && !snapshot.includesKeys) {
+      for (const row of db.prepare("SELECT id,kind,base_url,api_key FROM providers").all() as Row[]) {
+        destinationKeys.set(String(row.id), row)
       }
-      for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${table}`)
     }
+    if (!selected) for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${table}`)
     for (const table of tables) {
       const prepared = rows[table].map(source => {
         const row = prepareRow(table, source, ids)
@@ -673,14 +681,23 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
+    if (journal) await compensateRestoreJournal(journal).catch(() => undefined)
     if (error instanceof ApiError) throw error
     throw new ApiError("无法写入备份，原有数据已保留", 500)
   }
-  const restoredPaths = new Set(restoredAssets.map(asset => asset.relativePath))
-  await removeAssetFiles(oldAssets.filter(asset => !restoredPaths.has(asset.relativePath)))
+
+  if (journal) await completeRestoreJournal(journal)
   return {
     books: rows.novels.length,
-    recoveryFile,
+    recoveryFile: journal ? `recovery/${journal.recoveryId}/db.sqlite` : undefined,
+    recoveryId: journal?.recoveryId,
+    assetSafe: journal ? true : undefined,
+    assetStats: journal ? { movedOld: journal.manifest.assets.length, writtenNew: snapshot.assets.length } : undefined,
+    schema: snapshot.sourceSchema,
+    targetSchema: SCHEMA_VERSION,
+    migrationSteps: snapshot.diagnostics.migrationSteps,
+    repairs: snapshot.diagnostics.repairs,
+    warnings: snapshot.diagnostics.warnings,
     preferences: remapBackupPreferences(snapshot.preferences, rows.novels.map(row => String(row.id)), ids, !selected),
   }
 }
