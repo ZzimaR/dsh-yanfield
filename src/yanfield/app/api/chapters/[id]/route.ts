@@ -4,6 +4,7 @@ import * as repo from "@/lib/repo";
 import type { Chapter } from "@/lib/types";
 import { countWords } from "@/app/api/_lib/text";
 import { countProvenanceByChapter } from "@/lib/review/repo";
+import { hasChapterLocks, reanchorChapterLocks } from "@/lib/locks/repo";
 import { CHAPTER_STATUSES, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
 
 export const runtime = "nodejs";
@@ -47,6 +48,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     if (typeof patch.content === "string" && patch.content !== current.content) {
       repo.markArchiveStale(params.id);
       repo.markArchivesStaleAfter(current.novelId, current.orderIndex);
+      reanchorChapterLocks(params.id);
     }
     return ok(next);
   });
@@ -54,6 +56,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
   if (!repo.getChapter(params.id)) return notFound("章节不存在");
+  if (hasChapterLocks(params.id)) return bad("该章有锁定金句，请先解锁或导出备份", 409);
   if (countProvenanceByChapter(params.id)) return bad("章节存在本地存证，请先导出或删除存证记录");
   repo.deleteChapter(params.id);
   return ok({ ok: true });

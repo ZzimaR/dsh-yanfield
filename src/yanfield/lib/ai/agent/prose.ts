@@ -12,6 +12,8 @@ import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
 import type { AgentRequest, AgentRun, Fields } from "./types"
 import type { Workspace } from "./workspace"
+import { listChapterLocks } from "@/lib/locks/repo"
+import { selectionTouchesLock } from "@/lib/locks/guard"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
   workspace: Workspace, complete: Complete, budget: number, previous?: AgentRun, signal?: AbortSignal) {
@@ -47,6 +49,16 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       }
     }
     if (id && !source) throw new Error("要修改的对象不存在")
+    const chapterLocks = actualId
+      ? listChapterLocks(actualId).filter((lock) => lock.status === "active")
+      : []
+    if (mode === "selection" && proseSelection && selectionTouchesLock(proseSelection, chapterLocks)) {
+      throw new Error("选区包含锁定金句，请先解锁或缩小选区")
+    }
+    if (mode === "patch" && chapterLocks.some((lock) =>
+      input.edits.some((edit) => edit.original.includes(lock.quote) && !edit.replacement.includes(lock.quote)))) {
+      throw new Error("补丁会修改锁定金句，请先解锁或调整范围")
+    }
     if (mode === "rewrite" && id && stripHtml(String(source?.content ?? "")) &&
       (workspace.chapterPages.get(id) ?? 0) < String(source?.content ?? "").length) {
       throw new Error("改写整章前请按 nextOffset 读完正文")
@@ -90,7 +102,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         tail: mode === "append" ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
-      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),preset: preset ? {
+      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),locks:chapterLocks.map(lock=>lock.quote),preset: preset ? {
         system: renderTemplate(preset.systemPrompt, presetVars),
         user: renderTemplate(preset.userTemplate, presetVars),
       } : undefined})

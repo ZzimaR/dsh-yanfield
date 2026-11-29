@@ -11,6 +11,14 @@ import { applyChapterDirectoryAction, chapterDependencies, undoChapterDirectoryA
 import { applyChapterPair, undoChapterPair } from "./chapter-pair";
 import { applyChapterBatch, undoChapterBatch } from "./chapter-batch";
 import { isChapterOperation } from "./types";
+import { findLockViolations } from "@/lib/locks/guard";
+import { hasChapterLocks, listChapterLocks, reanchorChapterLocks } from "@/lib/locks/repo";
+
+function assertNoChapterLocks(ids: Array<string | null | undefined>): void {
+  if (ids.some((id) => id && hasChapterLocks(id))) {
+    throw new ApiError("这些章节有锁定金句，请先解锁或导出备份", 409);
+  }
+}
 
 const linkReaders = {
   chapter: repo.getChapter,
@@ -307,10 +315,19 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       if (change.state!=="pending") throw new ApiError("这项改动已结束",409);
       if (isChapterOperation(change)) {
         if (choice.fields !== undefined || choice.blocks !== undefined) throw new ApiError("请整体应用章节操作候选", 400);
-        if (change.chapterSplit) applyChapterSplit(value, change);
-        else if (change.chapterPair) applyChapterPair(value, change);
-        else if (change.chapterBatch) applyChapterBatch(value, change);
-        else applyChapterDirectoryAction(value, change);
+        if (change.chapterSplit) {
+          assertNoChapterLocks([change.targetId, change.chapterSplit.existing?.id]);
+          applyChapterSplit(value, change);
+        } else if (change.chapterPair) {
+          assertNoChapterLocks([change.targetId, change.chapterPair.second.id]);
+          applyChapterPair(value, change);
+        } else if (change.chapterBatch) {
+          assertNoChapterLocks(change.chapterBatch.entries.flatMap((entry) => [entry.before.id, entry.duplicateIn?.id]));
+          applyChapterBatch(value, change);
+        } else {
+          if (change.chapterDirectory?.kind === "delete") assertNoChapterLocks([change.targetId]);
+          applyChapterDirectoryAction(value, change);
+        }
         continue;
       }
       const dependency = value.changes.find(c=>c.id===change.targetId);
@@ -320,6 +337,7 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       if (change.op==="delete") {
         if (!current) throw new ApiError(`「${change.title}」已经不存在，无需再删除`,409);
         if (!sameFields(current,change.before)) throw new ApiError(`「${change.title}」在生成后已有修改，请核对后重新生成`,409);
+        if (change.kind === "chapter" && target) assertNoChapterLocks([target]);
         assertDeletable(change.kind,target!,value.novelId);
         deleteEntity(change.kind,target!);
         change.saved=change.before!; change.appliedId=target!; change.state="applied";
@@ -347,6 +365,10 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
         if(!choice.blocks.length) throw new ApiError("请至少保留一处改动",400);
         patch.content=applyBlockDiff(before,diff,choice.blocks);
       }
+      if (change.kind === "chapter" && target && typeof patch.content === "string") {
+        const violations = findLockViolations(String(current?.content ?? ""), patch.content, listChapterLocks(target));
+        if (violations.length) throw new ApiError("改动会修改锁定金句，请先解锁或缩小改动范围", 409);
+      }
       validatePatch(change.kind,patch);
       if(!target && ["chapter","character","world","location","foreshadow"].includes(change.kind) && !patch.title && !patch.name) throw new ApiError("新建对象必须保留名称字段",400);
       if (!target && ["world","character","location","foreshadow"].includes(change.kind)) {
@@ -361,6 +383,7 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
         patch.orderIndex=patch.orderIndex ?? Math.max(-1,...chapters.map(c=>c.orderIndex))+1;
       }
       const saved=write(change.kind,target||null,value.novelId,patch);
+      if (target && change.kind === "chapter" && typeof patch.content === "string") reanchorChapterLocks(target);
       change.saved=saved; change.appliedId=String(saved.id); change.state="applied";
       // For singleton documents, targetId is the parent identity, not the row identity.
       if (["blueprint","outline","volume-outline"].includes(change.kind)) change.appliedId=target!;
@@ -377,17 +400,39 @@ export function undoChanges(id: string): AgentRun {
     const deleted:AgentChange[]=[];
     for (const c of [...value.changes].reverse()) {
       if (c.state!=="applied" || !c.appliedId) continue;
-      if (c.chapterSplit) { undoChapterSplit(value, c); continue; }
-      if (c.chapterDirectory) { undoChapterDirectoryAction(value, c); continue; }
-      if (c.chapterPair) { undoChapterPair(value, c); continue; }
-      if (c.chapterBatch) { undoChapterBatch(value, c); continue; }
+      if (c.chapterSplit) {
+        assertNoChapterLocks([c.targetId, c.chapterSplit.existing?.id]);
+        undoChapterSplit(value, c);
+        continue;
+      }
+      if (c.chapterDirectory) {
+        if (c.chapterDirectory.kind === "delete") assertNoChapterLocks([c.targetId]);
+        undoChapterDirectoryAction(value, c);
+        continue;
+      }
+      if (c.chapterPair) {
+        assertNoChapterLocks([c.targetId, c.chapterPair.second.id]);
+        undoChapterPair(value, c);
+        continue;
+      }
+      if (c.chapterBatch) {
+        assertNoChapterLocks(c.chapterBatch.entries.flatMap((entry) => [entry.before.id, entry.duplicateIn?.id]));
+        undoChapterBatch(value, c);
+        continue;
+      }
       if (c.op==="delete") { deleted.push(c); continue; }
       if (!sameFields(readEntity(c.kind,c.appliedId,value.novelId),c.saved)) throw new ApiError(`「${c.title}」已有后续修改，不能覆盖撤回`,409);
       if (c.before) {
         const patch=Object.fromEntries(Object.keys(c.after).map(k=>[k,c.before![k]]));
+        if (c.kind === "chapter" && typeof patch.content === "string") {
+          const violations = findLockViolations(String(readEntity("chapter", c.appliedId, value.novelId)?.content ?? ""), patch.content, listChapterLocks(c.appliedId));
+          if (violations.length) throw new ApiError("撤回会修改锁定金句，请先解锁或缩小改动范围", 409);
+        }
         write(c.kind,c.appliedId,value.novelId,patch);
+        if (c.kind === "chapter" && typeof patch.content === "string") reanchorChapterLocks(c.appliedId);
       } else {
         if (c.kind==="chapter") {
+          if (hasChapterLocks(c.appliedId)) throw new ApiError("新章已有锁定金句，请先解锁后再撤回",409);
           if (chapterDependencies(c.appliedId).length) throw new ApiError("新章已有后续关联资料，请先处理关联后再撤回",409);
           repo.deleteChapter(c.appliedId);
         } else if (c.kind==="world") {

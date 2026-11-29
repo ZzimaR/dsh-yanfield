@@ -70,6 +70,29 @@ export interface Chapter {
 
 export type ChapterSummary = Omit<Chapter, "content">;
 
+/** 章节级不可变金句。与 settings.goldenSnippets（文风参考）分开。 */
+export interface ChapterLock {
+  id: ID;
+  novelId: ID;
+  chapterId: ID;
+  /** 原文纯文本，不含 HTML。 */
+  quote: string;
+  /** sha256(normalize(quote))，用于章节内去重。 */
+  quoteHash: string;
+  /** 原句前 12 字，用于同句多次出现时消歧。 */
+  prefix: string;
+  /** 原句后 12 字，用于同句多次出现时消歧。 */
+  suffix: string;
+  /** 相对 normalizeManuscript(chapter.content) 的偏移。 */
+  startOffset: number;
+  endOffset: number;
+  /** 锁定时的整章文本哈希；用于识别漂移。 */
+  chapterHash: string;
+  status: "active" | "stale";
+  createdAt: string;
+  updatedAt: string;
+}
+
 /* ============================== 三级大纲 ============================== */
 
 export interface NovelOutline {

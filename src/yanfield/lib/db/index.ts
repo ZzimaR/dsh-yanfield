@@ -300,6 +300,27 @@ CREATE INDEX IF NOT EXISTS idx_sandbox_branches_parent ON sandbox_branches(paren
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sandbox_branches_selected ON sandbox_branches(sandbox_id) WHERE status = 'selected';
 `;
 
+const CHAPTER_LOCK_SCHEMA = `
+CREATE TABLE IF NOT EXISTS chapter_locks (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  quote TEXT NOT NULL,
+  quote_hash TEXT NOT NULL,
+  prefix TEXT NOT NULL DEFAULT '',
+  suffix TEXT NOT NULL DEFAULT '',
+  start_offset INTEGER NOT NULL,
+  end_offset INTEGER NOT NULL,
+  chapter_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','stale')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (chapter_id, quote_hash),
+  CHECK (start_offset >= 0 AND end_offset > start_offset)
+);
+CREATE INDEX IF NOT EXISTS idx_chapter_locks_chapter ON chapter_locks(novel_id, chapter_id, status);
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,
@@ -351,6 +372,8 @@ CREATE INDEX IF NOT EXISTS idx_chapters_novel ON chapters(novel_id, order_index)
 CREATE INDEX IF NOT EXISTS idx_chapters_volume ON chapters(volume_id, order_index);
 
 ${CHAPTER_VERSION_SCHEMA}
+
+${CHAPTER_LOCK_SCHEMA}
 
 CREATE TABLE IF NOT EXISTS novel_outlines (
   id TEXT PRIMARY KEY,
@@ -764,6 +787,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   // v14：按作品记录每日正文净变化，用于趋势、连续创作日与目标预测。
   (db) => {
     db.exec(WRITING_DAILY_SCHEMA);
+  },
+  // v15：章节级不可变金句。
+  (db) => {
+    db.exec(CHAPTER_LOCK_SCHEMA);
   },
 ];
 

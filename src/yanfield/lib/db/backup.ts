@@ -26,7 +26,7 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "universes", "volumes", "chapters", "writing_daily", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "novels", "universes", "volumes", "chapters", "chapter_locks", "writing_daily", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "audit_reports",
   "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
   "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
@@ -165,6 +165,7 @@ function insertRows(db: DB, table: Table, rows: Row[], allowDefaults = false): v
 
 const scopedLinks = [
   ["chapters", "volume_id", "volumes"],
+  ["chapter_locks", "chapter_id", "chapters"],
   ["rag_chunks", "chapter_id", "chapters"],
   ["rag_vectors", "chunk_id", "rag_chunks"],
   ["volume_outlines", "volume_id", "volumes"],

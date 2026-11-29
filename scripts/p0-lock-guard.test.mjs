@@ -1,0 +1,71 @@
+/** P0 lock guard unit tests: bundle the browser-safe guard with esbuild, then assert. */
+import assert from "node:assert/strict"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { build } from "esbuild"
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const dir = await mkdtemp(path.join(tmpdir(), "yanfield-p0-lock-"))
+const outfile = path.join(dir, "guard.mjs")
+try {
+  await build({
+    entryPoints: [path.join(root, "src/yanfield/lib/locks/guard.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile,
+    alias: { "@": path.join(root, "src/yanfield") },
+    logLevel: "silent",
+  })
+  const { findLockViolations, selectionTouchesLock, resolveLockStatus, lockPromptText } =
+    await import(pathToFileURL(outfile).href)
+
+  const lock = (quote, status = "active") => ({
+    id: `lock-${quote}`,
+    novelId: "novel-1",
+    chapterId: "chapter-1",
+    quote,
+    quoteHash: `hash-${quote}`,
+    prefix: "",
+    suffix: "",
+    startOffset: 0,
+    endOffset: quote.length,
+    chapterHash: "chapter-hash",
+    status,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  })
+
+  const before = "<p>他把信收进袖口。海风很冷。</p>"
+  const kept = "<p>他把信收进袖口。海风更冷了。</p>"
+  const removed = "<p>他把信塞进衣襟。海风更冷了。</p>"
+
+  assert.equal(findLockViolations(before, kept, [lock("他把信收进袖口。")]).length, 0)
+  assert.equal(findLockViolations(before, removed, [lock("他把信收进袖口。")]).length, 1)
+  assert.equal(findLockViolations(before, removed, [lock("他把信收进袖口。", "stale")]).length, 0)
+  assert.equal(findLockViolations(before, "<p>他把信收进袖口。海风很冷。</p>", [lock("他把信收进袖口。")]).length, 0)
+
+  const twoLocks = [lock("他把信收进袖口。"), lock("海风很冷。")]
+  const onlySecond = "<p>他把信塞进衣襟。海风很冷。</p>"
+  const violations = findLockViolations(before, onlySecond, twoLocks)
+  assert.equal(violations.length, 1)
+  assert.equal(violations[0].quote, "他把信收进袖口。")
+  assert.equal(violations[0].reason, "missing")
+
+  assert.ok(selectionTouchesLock("信收进", [lock("他把信收进袖口。")]))
+  assert.ok(selectionTouchesLock("他把信收进袖口。", [lock("他把信收进袖口。")]))
+  assert.equal(selectionTouchesLock("海风很冷。", [lock("他把信收进袖口。")]), undefined)
+
+  assert.equal(resolveLockStatus(lock("他把信收进袖口。"), before), "active")
+  assert.equal(resolveLockStatus(lock("他把信收进袖口。"), removed), "stale")
+
+  const prompt = lockPromptText([lock("他把信收进袖口。"), lock("海风很冷。", "stale")])
+  assert.match(prompt, /他把信收进袖口。/)
+  assert.doesNotMatch(prompt, /海风很冷。/)
+
+  console.log("P0 lock guard: ok")
+} finally {
+  await rm(dir, { recursive: true, force: true })
+}

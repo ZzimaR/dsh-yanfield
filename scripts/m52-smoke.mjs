@@ -67,7 +67,7 @@ const words = (count) => `<p>${Array.from({ length: count }, (_, index) => `w${i
 
 let failed = false
 try {
-  assert.equal((await json("/system")).schemaVersion, 14)
+  assert.equal((await json("/system")).schemaVersion, 15)
   const novelA = await post("/novels", { title: "统计作品 A" })
   const novelB = await post("/novels", { title: "统计作品 B" })
   const chapterA = await post("/chapters", { novelId: novelA.id, title: "A1", content: "<p>one two three</p>" })
@@ -165,7 +165,7 @@ try {
   assert.equal((await request(`/stats/export?format=json`)).status, 400)
 
   const full = decodeManifest(await exportBackup("all"))
-  assert.equal(full.schema, 14)
+  assert.equal(full.schema, 15)
   assert.ok(full.rows.writing_daily.some((row) => row.novel_id === novelC.id && row.date === day(-1)))
   const copied = await importBackup(await exportBackup("books", [novelC.id]), "copy", [novelC.id])
   assert.equal(copied.status, 200, JSON.stringify(copied.data))
