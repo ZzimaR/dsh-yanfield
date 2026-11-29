@@ -256,9 +256,9 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
           ) : (
             <>
               {preview.scope === "all" ? (
-                <Button variant="danger" disabled={busy} onClick={() => setConfirmRestore(true)}>{tr("恢复整库")}</Button>
+                <Button variant="danger" disabled={busy || preview.blockingErrors.length > 0} onClick={() => setConfirmRestore(true)}>{tr("恢复整库")}</Button>
               ) : null}
-              <Button loading={busy} disabled={!selected.length} onClick={() => importFile("copy")}>{tr("导入为副本")}</Button>
+              <Button loading={busy} disabled={!selected.length || preview.blockingErrors.length > 0} onClick={() => importFile("copy")}>{tr("导入为副本")}</Button>
             </>
           )}
         </div>
@@ -289,10 +289,38 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
                 {" · "}{preview.schema === preview.targetSchema
                   ? tr("Schema v{version}", { version: preview.targetSchema })
                   : tr("Schema v{from} → v{to}", { from: preview.schema, to: preview.targetSchema })}
+                {preview.migrationSteps > 0 ? ` · ${tr("将升级 {count} 个 Schema 版本", { count: preview.migrationSteps })}` : ""}
+                {preview.repairs.length ? ` · ${tr("{count} 项可安全修复", { count: preview.repairs.length })}` : ""}
+                {" · "}{tr("{count} 个资产 · {bytes} 字节", { count: preview.assetSummary.count, bytes: preview.assetSummary.totalBytes })}
+                {" · "}{preview.assetSummary.verified ? tr("资产校验通过") : tr("资产校验未通过")}
                 {preview.includesKeys ? ` · ${tr("含加密 API Key")}` : ""}
               </p>
+              {preview.blockingErrors.length ? (
+                <div role="alert" className="rounded-md border border-danger/25 bg-danger/5 p-3 text-[11.5px] text-danger">
+                  <div className="font-medium">{tr("备份预演发现阻断错误")}</div>
+                  <ul className="mt-1.5 space-y-1">
+                    {preview.blockingErrors.map((item, index) => (
+                      <li key={`${item.code}:${item.path}:${index}`} className="break-words font-mono text-[10.5px]">
+                        {item.code} · {item.path} · {item.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {preview.warnings.length ? (
+                <details className="rounded-md border border-line bg-surface-2/40 px-3 py-2 text-[11px] text-ink-3">
+                  <summary className="cursor-pointer">{tr("备份预演警告")}（{preview.warnings.length}）</summary>
+                  <ul className="mt-1.5 space-y-1">
+                    {preview.warnings.map((item, index) => (
+                      <li key={`${item.code}:${item.path}:${index}`} className="break-words">
+                        {item.code} · {item.path} · {item.message}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               {preview.books.length ? (
-                <BackupBookList selected={selected} disabled={busy} onToggle={id => setSelected(current => toggleBook(current, id))}
+                <BackupBookList selected={selected} disabled={busy || preview.blockingErrors.length > 0} onToggle={id => setSelected(current => toggleBook(current, id))}
                   books={preview.books.map(book => ({
                     ...book,
                     detail: <>

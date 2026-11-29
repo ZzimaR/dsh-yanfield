@@ -207,10 +207,16 @@ try {
 
   const corrupt = structuredClone(full)
   corrupt.assets[0].dataBase64 = Buffer.from("tampered").toString("base64")
-  assert.equal((await importBackup(encodeManifest(corrupt), "preview")).status, 400)
+  const corruptPreview = await importBackup(encodeManifest(corrupt), "preview")
+  assert.equal(corruptPreview.status, 200, JSON.stringify(corruptPreview.data))
+  assert.ok(corruptPreview.data.blockingErrors.some(item => item.code === "BACKUP_ASSET_HASH_MISMATCH"))
+  assert.equal(corruptPreview.data.assetSummary.verified, false)
   const missingPayload = structuredClone(full)
   delete missingPayload.assets
-  assert.equal((await importBackup(encodeManifest(missingPayload), "preview")).status, 400)
+  const missingPreview = await importBackup(encodeManifest(missingPayload), "preview")
+  assert.equal(missingPreview.status, 200, JSON.stringify(missingPreview.data))
+  assert.ok(missingPreview.data.blockingErrors.some(item => item.code === "BACKUP_ASSET_MISSING"))
+  assert.equal(missingPreview.data.assetSummary.verified, false)
 
   const newerTables = ["writing_daily", "story_sandboxes", "sandbox_branches", "chapter_locks"]
   const old = structuredClone(full)

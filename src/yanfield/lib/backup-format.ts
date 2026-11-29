@@ -26,6 +26,23 @@ export interface BackupPreview {
   schema: number
   /** 当前应用会升级到的目标 Schema 版本。 */
   targetSchema: number
+  /** 需要跨越的 Schema 迁移步数；未来版本为 -1。 */
+  migrationSteps: number
+  migratable: boolean
+  /** 预演可安全自愈的弱引用/旧字段修复。 */
+  repairs: Array<{ code: string; path: string; action: string; count: number }>
+  warnings: Array<{ code: string; path: string; message: string }>
+  /** 与 ApiError.details.errors 同构的结构化阻断项。 */
+  blockingErrors: Array<{
+    code: string
+    path: string
+    message: string
+    expected?: string
+    actual?: string
+    limit?: number
+    supportedMax?: number
+  }>
+  assetSummary: { count: number; totalBytes: number; verified: boolean }
 }
 
 export interface BackupImportResult {

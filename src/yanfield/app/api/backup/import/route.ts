@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { ApiError, handle, ok } from "@/lib/api-utils"
 import { MAX_BACKUP_FILE } from "@/lib/backup-format"
-import { importSnapshot, previewSnapshot, readSnapshot, selectBackupBooks } from "@/lib/db/backup"
+import { importSnapshot, previewDecodedBackup, previewSnapshot, readSnapshot, selectBackupBooks } from "@/lib/db/backup"
 import { decodeBackup, invalidBackup } from "@/lib/db/backup-file"
 import { hasActiveAiStreams } from "../../ai/sse"
 import { mcpManager } from "@/lib/mcp/manager"
@@ -26,7 +26,22 @@ export const POST = handle(async request => {
     throw new ApiError("备份文件已变化，请重新预览", 409)
   }
   const { value, encrypted } = decodeBackup(buffer, password)
-  const snapshot = readSnapshot(value, encrypted)
+  let snapshot: ReturnType<typeof readSnapshot>
+  try {
+    snapshot = readSnapshot(value, encrypted)
+  } catch (error) {
+    if (mode === "preview" && error instanceof ApiError && error.details && typeof error.details === "object" && "code" in error.details && String((error.details as { code?: unknown }).code).startsWith("BACKUP_")) {
+      const fallback = previewDecodedBackup(value, encrypted, fingerprint)
+      const details = error.details as { errors?: unknown }
+      if (!fallback.blockingErrors.length && Array.isArray(details.errors)) {
+        fallback.blockingErrors = details.errors as typeof fallback.blockingErrors
+      }
+      fallback.migratable = false
+      fallback.assetSummary.verified = false
+      return ok(fallback)
+    }
+    throw error
+  }
   if (mode === "preview") return ok(previewSnapshot(snapshot, fingerprint))
   if (request.signal.aborted) throw new ApiError("备份导入已取消", 409)
 

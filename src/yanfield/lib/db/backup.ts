@@ -17,6 +17,7 @@ import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetByt
 import { listAllAssets } from "@/lib/universe/repo"
 import type { AssetFile, ProvenanceManifestData } from "@/lib/types"
 import { hashManifest } from "@/lib/provenance/hash"
+import { preflightBackup, type BackupDiagnostics, type BackupIssue } from "@/lib/backup/preflight"
 import { sanitizeMcpServersForBackup } from "@/lib/mcp/config"
 
 type Cell = string | number | null
@@ -50,12 +51,24 @@ interface Snapshot {
   createdAt: string
   includesKeys: boolean
   preferences: BackupPreferences
+  diagnostics: BackupDiagnostics
   rows: Rows
   assets: BackupAssetPayload[]
 }
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+
+function backupValidationError(issues: BackupIssue[]): ApiError {
+  const codes = new Set(issues.map((item) => item.code))
+  if (codes.has("BACKUP_ARRAY_LIMIT_EXCEEDED")) {
+    return new ApiError("备份内容超出安全上限", 422, { code: "BACKUP_LIMIT_EXCEEDED", errors: issues })
+  }
+  if (codes.has("BACKUP_FUTURE_SCHEMA")) {
+    return new ApiError("此备份版本不受支持，请升级砚田后重试", 409, { code: "BACKUP_UNSUPPORTED_SCHEMA", errors: issues })
+  }
+  return new ApiError("备份校验未通过", 400, { code: "BACKUP_INVALID", errors: issues })
 }
 
 function columns(db: DB, table: Table): Column[] {
@@ -128,6 +141,7 @@ export async function createSnapshot(novelIds: string[] | null, includesKeys: bo
     createdAt: new Date().toISOString(),
     includesKeys,
     preferences: sanitizeBackupPreferences(preferences, rows.novels.map(row => String(row.id)), novelIds === null),
+    diagnostics: { migrationSteps: 0, migratable: true, repairs: [], warnings: [] },
     rows,
     assets,
   }
@@ -391,16 +405,26 @@ function readAssetPayloads(value: Record<string, unknown>, source: Record<string
 }
 
 export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
-  if (!object(value) || value.version !== 1 || typeof value.schema !== "number" ||
-    !Number.isInteger(value.schema) || value.schema < 1 || value.schema > SCHEMA_VERSION) {
-    throw new ApiError("此备份版本不受支持，请升级砚田后重试")
+  if (!object(value) || value.version !== 1 || typeof value.schema !== "number" || !Number.isInteger(value.schema) || value.schema < 1) {
+    throw invalidBackup()
+  }
+  if (value.schema > SCHEMA_VERSION) {
+    throw backupValidationError([{
+      code: "BACKUP_FUTURE_SCHEMA",
+      path: "meta.schema",
+      message: "backup schema is newer than supported version",
+      actual: String(value.schema),
+      supportedMax: SCHEMA_VERSION,
+    }])
   }
   if (!object(value.rows) || (value.scope !== "all" && value.scope !== "books") ||
     typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt)) ||
     typeof value.includesKeys !== "boolean" || (value.includesKeys && (!encrypted || value.scope !== "all"))) {
     throw invalidBackup()
   }
-  const source = value.rows
+  const preflight = preflightBackup(value, { targetSchema: SCHEMA_VERSION })
+  if (preflight.blockingErrors.length) throw backupValidationError(preflight.blockingErrors)
+  const source = preflight.rows as Rows
   const older = value.schema < SCHEMA_VERSION
   if (Object.keys(source).some(name => !tables.includes(name as Table))) throw invalidBackup()
   const assets = readAssetPayloads(value, source)
@@ -425,12 +449,49 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
     return {
       version: 1, schema: SCHEMA_VERSION, sourceSchema: value.schema, scope: value.scope, createdAt: value.createdAt,
       includesKeys: value.includesKeys, rows, assets,
+      diagnostics: {
+        migrationSteps: preflight.migrationSteps,
+        migratable: preflight.migratable,
+        repairs: preflight.repairs,
+        warnings: preflight.warnings,
+      },
       preferences: sanitizeBackupPreferences(value.preferences, rows.novels.map(row => String(row.id)), value.scope === "all"),
     }
   } catch {
     throw invalidBackup()
   } finally {
     scratch.close()
+  }
+}
+
+export function previewDecodedBackup(value: unknown, _encrypted: boolean, fingerprint: string): BackupPreview {
+  const preflight = preflightBackup(value, { targetSchema: SCHEMA_VERSION })
+  const schema = object(value) && Number.isInteger(value.schema) ? value.schema : 0
+  const scope = object(value) && value.scope === "books" ? "books" : "all"
+  const createdAt = object(value) && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
+    ? value.createdAt
+    : new Date().toISOString()
+  const includesKeys = object(value) && value.includesKeys === true
+  const totalBytes = preflight.rows.asset_files?.reduce((sum, row) => sum + Number(row.size ?? 0), 0) ?? 0
+  return {
+    scope,
+    createdAt,
+    books: [],
+    localBooks: getDb().prepare("SELECT id FROM novels").all().length,
+    includesKeys,
+    fingerprint,
+    schema,
+    targetSchema: SCHEMA_VERSION,
+    migrationSteps: preflight.migrationSteps,
+    migratable: preflight.migratable && preflight.blockingErrors.length === 0,
+    repairs: preflight.repairs,
+    warnings: preflight.warnings,
+    blockingErrors: preflight.blockingErrors,
+    assetSummary: {
+      count: object(value) && Array.isArray(value.assets) ? value.assets.length : 0,
+      totalBytes,
+      verified: preflight.blockingErrors.length === 0,
+    },
   }
 }
 
@@ -453,9 +514,14 @@ export function previewSnapshot(snapshot: Snapshot, fingerprint: string): Backup
       }
     }
   }
+  const totalBytes = snapshot.rows.asset_files.reduce((sum, row) => sum + Number(row.size ?? 0), 0)
   return {
     scope: snapshot.scope, createdAt: snapshot.createdAt, books: [...counts.values()], localBooks: local.length,
     includesKeys: snapshot.includesKeys, fingerprint, schema: snapshot.sourceSchema, targetSchema: SCHEMA_VERSION,
+    migrationSteps: snapshot.diagnostics.migrationSteps, migratable: snapshot.diagnostics.migratable,
+    repairs: snapshot.diagnostics.repairs, warnings: snapshot.diagnostics.warnings,
+    blockingErrors: [],
+    assetSummary: { count: snapshot.assets.length, totalBytes, verified: true },
   }
 }
 

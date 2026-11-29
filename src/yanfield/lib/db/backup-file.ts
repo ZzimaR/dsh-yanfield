@@ -11,7 +11,31 @@ const nonceBytes = 12
 const tagBytes = 16
 
 export function invalidBackup(): ApiError {
-  return new ApiError("备份文件损坏或数据不完整")
+  return new ApiError("备份文件损坏或数据不完整", 400, {
+    code: "BACKUP_INVALID",
+    errors: [{ code: "BACKUP_CORRUPT_JSON", path: "$", message: "backup payload is not valid JSON" }],
+  })
+}
+
+function truncatedBackup(): ApiError {
+  return new ApiError("备份文件不完整，请重新导出后再试", 400, {
+    code: "BACKUP_INVALID",
+    errors: [{ code: "BACKUP_TRUNCATED_FILE", path: "archive", message: "unexpected end of backup archive" }],
+  })
+}
+
+function decryptFailed(): ApiError {
+  return new ApiError("备份密码不正确，或文件已损坏", 400, {
+    code: "BACKUP_DECRYPT_FAILED",
+    errors: [{ code: "BACKUP_INVALID_PASSPHRASE", path: "encryption", message: "failed to decrypt backup payload" }],
+  })
+}
+
+function corruptBackup(): ApiError {
+  return new ApiError("备份文件损坏或数据不完整", 400, {
+    code: "BACKUP_INVALID",
+    errors: [{ code: "BACKUP_CORRUPT_JSON", path: "$", message: "backup payload is not valid JSON" }],
+  })
 }
 
 export function encodeBackup(value: unknown, password: string): Buffer {
@@ -38,11 +62,14 @@ export function decodeBackup(file: Buffer, password: string): { value: unknown; 
   const encrypted = file.subarray(0, encryptedHeader.length).equals(encryptedHeader)
   let compressed: Buffer
   if (encrypted) {
-    if (!password) throw new ApiError("请输入此备份的密码")
+    if (!password) throw new ApiError("请输入此备份的密码", 400, {
+      code: "BACKUP_DECRYPT_FAILED",
+      errors: [{ code: "BACKUP_INVALID_PASSPHRASE", path: "encryption", message: "backup passphrase is required" }],
+    })
     const saltEnd = encryptedHeader.length + saltBytes
     const nonceEnd = saltEnd + nonceBytes
     const tagEnd = nonceEnd + tagBytes
-    if (file.length <= tagEnd) throw invalidBackup()
+    if (file.length <= tagEnd) throw truncatedBackup()
     try {
       const salt = file.subarray(encryptedHeader.length, saltEnd)
       const nonce = file.subarray(saltEnd, nonceEnd)
@@ -51,11 +78,15 @@ export function decodeBackup(file: Buffer, password: string): { value: unknown; 
       decipher.setAuthTag(file.subarray(nonceEnd, tagEnd))
       compressed = Buffer.concat([decipher.update(file.subarray(tagEnd)), decipher.final()])
     } catch {
-      throw new ApiError("备份密码不正确，或文件已损坏")
+      throw decryptFailed()
     }
   } else {
+    if (file.length < plainHeader.length && plainHeader.subarray(0, file.length).equals(file)) throw truncatedBackup()
     if (!file.subarray(0, plainHeader.length).equals(plainHeader)) {
-      throw new ApiError("无法识别此备份格式，请确认文件由兼容版本的砚田导出")
+      throw new ApiError("无法识别此备份格式，请确认文件由兼容版本的砚田导出", 400, {
+        code: "BACKUP_INVALID",
+        errors: [{ code: "BACKUP_CORRUPT_JSON", path: "$", message: "backup format is not recognized" }],
+      })
     }
     compressed = file.subarray(plainHeader.length)
   }
@@ -63,6 +94,6 @@ export function decodeBackup(file: Buffer, password: string): { value: unknown; 
     const json = gunzipSync(compressed, { maxOutputLength: maxJsonBytes })
     return { value: JSON.parse(json.toString("utf8")), encrypted }
   } catch {
-    throw invalidBackup()
+    throw corruptBackup()
   }
 }
