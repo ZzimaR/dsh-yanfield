@@ -22,6 +22,10 @@ export interface BackupPreview {
   localBooks: number
   includesKeys: boolean
   fingerprint: string
+  /** 备份文件内的数据 Schema 版本。 */
+  schema: number
+  /** 当前应用会升级到的目标 Schema 版本。 */
+  targetSchema: number
 }
 
 export interface BackupImportResult {

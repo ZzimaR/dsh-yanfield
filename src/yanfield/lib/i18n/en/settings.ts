@@ -22,6 +22,8 @@ export const settings: Record<string, TranslateValue> = {
   "选择备份文件": "Choose backup file",
   "砚田备份文件": "Yanfield backup file",
   "预览备份": "Preview backup",
+  "Schema v{version}": "Schema v{version}",
+  "Schema v{from} → v{to}": "Schema v{from} → v{to}",
   "导入为副本": "Import as copies",
   "恢复整库": "Restore full library",
   "含加密 API Key": "Includes encrypted API keys",

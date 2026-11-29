@@ -44,6 +44,8 @@ export interface BackupAssetPayload {
 interface Snapshot {
   version: 1
   schema: number
+  /** 文件自身的 Schema 版本；schema 是读入后升级到的目标版本。 */
+  sourceSchema: number
   scope: "all" | "books"
   createdAt: string
   includesKeys: boolean
@@ -121,6 +123,7 @@ export async function createSnapshot(novelIds: string[] | null, includesKeys: bo
   return {
     version: 1,
     schema: SCHEMA_VERSION,
+    sourceSchema: SCHEMA_VERSION,
     scope: novelIds === null ? "all" : "books",
     createdAt: new Date().toISOString(),
     includesKeys,
@@ -420,7 +423,7 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
     verifyJson(rows)
     if (value.scope === "books" && !rows.novels.length) throw invalidBackup()
     return {
-      version: 1, schema: SCHEMA_VERSION, scope: value.scope, createdAt: value.createdAt,
+      version: 1, schema: SCHEMA_VERSION, sourceSchema: value.schema, scope: value.scope, createdAt: value.createdAt,
       includesKeys: value.includesKeys, rows, assets,
       preferences: sanitizeBackupPreferences(value.preferences, rows.novels.map(row => String(row.id)), value.scope === "all"),
     }
@@ -450,7 +453,10 @@ export function previewSnapshot(snapshot: Snapshot, fingerprint: string): Backup
       }
     }
   }
-  return { scope: snapshot.scope, createdAt: snapshot.createdAt, books: [...counts.values()], localBooks: local.length, includesKeys: snapshot.includesKeys, fingerprint }
+  return {
+    scope: snapshot.scope, createdAt: snapshot.createdAt, books: [...counts.values()], localBooks: local.length,
+    includesKeys: snapshot.includesKeys, fingerprint, schema: snapshot.sourceSchema, targetSchema: SCHEMA_VERSION,
+  }
 }
 
 function selectRows(rows: Rows, selected: Set<string>): Rows {

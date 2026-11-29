@@ -286,6 +286,9 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
                 {preview.scope === "all" ? tr("整库备份") : tr("作品备份")}
                 {" · "}{new Date(preview.createdAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US")}
                 {" · "}{tr("{count} 部作品", { count: preview.books.length })}
+                {" · "}{preview.schema === preview.targetSchema
+                  ? tr("Schema v{version}", { version: preview.targetSchema })
+                  : tr("Schema v{from} → v{to}", { from: preview.schema, to: preview.targetSchema })}
                 {preview.includesKeys ? ` · ${tr("含加密 API Key")}` : ""}
               </p>
               {preview.books.length ? (

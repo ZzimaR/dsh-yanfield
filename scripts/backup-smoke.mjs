@@ -181,7 +181,10 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     migrated.schema = 5
     delete migrated.rows.codex_order
     delete migrated.rows.chapter_versions
-    assert.equal((await importFile(encode(migrated))).status, 200, "Older snapshot schemas are migrated")
+    const migratedPreview = await importFile(encode(migrated))
+    assert.equal(migratedPreview.status, 200, "Older snapshot schemas are migrated")
+    assert.equal(migratedPreview.data.schema, 5)
+    assert.ok(migratedPreview.data.targetSchema > 5, "Preview exposes the migration target schema")
     const broken = structuredClone(selectedManifest)
     broken.rows.chapters[0].volume_id = "missing-volume"
     assert.equal((await importFile(encode(broken))).status, 400)
@@ -256,6 +259,7 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
       recovery.close()
     }
     const plainPreview = await importFile(plain)
+    assert.equal(plainPreview.data.schema, plainPreview.data.targetSchema)
     const restoredPlain = await importFile(plain, { mode: "restore", fingerprint: plainPreview.data.fingerprint })
     assert.equal(restoredPlain.status, 200)
     assert.equal(db.prepare("SELECT api_key FROM providers WHERE id=?").get(provider.id).api_key, providerKey,
