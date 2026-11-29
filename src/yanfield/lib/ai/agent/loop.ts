@@ -58,6 +58,7 @@ export async function* runTools(input: {
   const initial = messages.length
   const failures = new Map<string, Failure>()
   const attempts = new Map<string, number>()
+  const unavailableArchives = new Map<string, Fields>()
   const tailRecovery = new Map<string, string>()
   let callsMade = 0
   let outputRetry = false
@@ -87,6 +88,7 @@ export async function* runTools(input: {
   async function* execute(call: NativeToolCall, step: AgentStep): AsyncGenerator<AiStreamEvent, Fields> {
     let key = `${call.name}:arguments`
     let title = ""
+    let archiveId: string | undefined
     let patch: Extract<z.infer<typeof proseSchema>, { mode: "patch" }> | undefined
     try {
       if (allowedTools && !allowedTools.has(call.name)) {
@@ -99,6 +101,11 @@ export async function* runTools(input: {
       const raw: unknown = JSON.parse(call.input)
       if (call.name === "search") {
         const args = searchSchema.parse(raw)
+        if (args.query?.trim() && !args.kind) {
+          step.status = "error"
+          step.detail = "搜索关键词时请选择资料类型"
+          return { ok: false, error: { code: "SEARCH_KIND_REQUIRED", message: step.detail }, retryable: false }
+        }
         const result = workspace.search(args)
         if ("items" in result && result.items && args.kind) {
           step.targets = result.items.slice(0, 6).map(row => ({ kind: args.kind!, id: row.id, title: row.title }))
@@ -109,18 +116,33 @@ export async function* runTools(input: {
       }
       if (call.name === "read") {
         const args = readSchema.parse(raw)
+        if (args.kind === "archive") {
+          archiveId = args.id
+          step.label = "读取故事档案"
+          const previousError = unavailableArchives.get(archiveId)
+          if (previousError) {
+            step.status = "error"
+            step.detail = "已跳过重复的档案查询失败"
+            return { ...previousError, reused: true }
+          }
+        }
         const result = workspace.readPage(args)
         const kind = args.kind === "archive" ? "chapter" : args.kind
-        if (result.missing) step.detail = "未找到此资料"
-        else {
+        if (result.missing) {
+          step.detail = args.kind === "archive" ? "该章尚无故事档案" : "未找到此资料"
+          if (args.kind === "archive") step.targets = [{ kind, id: String(result.chapterId), title: String(result.title) }]
+        } else {
           step.targets = [{ kind, id: String(result.chapterId ?? args.id), title: String(result.title ?? result.name ?? ENTITY_LABEL[kind]) }]
-          if (args.kind === "chapter" && result.contentTotal) {
+          if ("contentOffset" in result && String(result.content).length > 0) {
             const start = Number(result.contentOffset)
             const total = Number(result.contentTotal)
-            step.detail = result.truncated ? "正文 {start}–{end} / {total} 字符，后续尚未读取" : "正文 {start}–{end} / {total} 字符"
-            step.detailValues = { start: start + 1, end: start + String(result.content).length, total }
+            step.detail = result.truncated ? "已读取第 {start}–{end} 字符，共 {total} 字符，后续尚未读取" : "已读取第 {start}–{end} 字符，共 {total} 字符"
+            step.detailValues = { start: start + 1, end: Number(result.contentEnd), total }
+          } else if (Array.isArray(result.fields) && !("contentOffset" in result)) {
+            step.detail = "仅返回资料字段目录"
+          } else if (args.kind === "archive" && !("contentOffset" in result)) {
+            step.detail = "已读取该章故事档案"
           }
-          if (args.kind === "archive") step.detail = "已读取该章故事档案"
         }
         return result
       }
@@ -322,6 +344,11 @@ export async function* runTools(input: {
       const issue = toolError(error)
       step.status = "error"
       step.detail = issue.message
+      if (archiveId && error instanceof ApiError) {
+        const result = { ok: false, error: issue, id: archiveId, retryable: false }
+        unavailableArchives.set(archiveId, result)
+        return result
+      }
       if (issue.fields?.length) step.issues = [{ title, message: issue.message, fields: issue.fields }]
       if (issue.message === REASON_ERROR) {
         return { ...failure(`${key}:reason`, call.name, title, issue), reasonExample: request.message.slice(0, 160).trimEnd() }

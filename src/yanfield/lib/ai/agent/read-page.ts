@@ -9,6 +9,7 @@ export function chapterReadPage(row: Fields, offset: number, limit: number): Fie
   const pagination = (length: number) => ({
     content: text.slice(start, start + length),
     contentOffset: start,
+    contentEnd: start + length,
     contentTotal: text.length,
     nextOffset: start + length < text.length ? start + length : null,
     truncated: start + length < text.length,
@@ -17,8 +18,8 @@ export function chapterReadPage(row: Fields, offset: number, limit: number): Fie
   const fullPage = { ...row, ...pagination(maxLength) };
   if (JSON.stringify(fullPage).length <= TOOL_RECEIPT_LIMIT) return fullPage;
 
-  const { id, title, wordCount, field, fields } = row;
-  const page = (length: number) => ({ id, title, wordCount, field, fields, ...pagination(length) });
+  const { id, title, wordCount, field, fields, source, materialKind, chapterId, pendingDelete } = row;
+  const page = (length: number) => ({ id, title, wordCount, field, fields, source, materialKind, chapterId, pendingDelete, ...pagination(length) });
   let low = 0;
   let high = maxLength;
   while (low < high) {

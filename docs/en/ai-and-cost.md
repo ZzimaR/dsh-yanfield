@@ -77,7 +77,9 @@ Unlimited by default: DeepSeek's window is 1,048,576 tokens, so Yanfield carries
 | Decision rounds skip thinking | Tool selection and argument writing are structured output |
 | Short tasks drop a tier | Selections, ≤800 words, or instructions like "only this paragraph / polish / one sentence" use low reasoning |
 | Note extraction is on request | Runs when the author asks for both prose and notes derived from the new draft |
-| Tool results are truncated | Oversized reads are cut with paging hints instead of being re-sent every round |
+| Tool result size | Long chapters and world cards are read in pages to reduce the amount of text sent again in later rounds |
+
+When checking world details or continuity, open **Activity log** below the assistant’s reply to see search results, the portions of each source that were read, chapters without archives, and tool errors. The assistant can search titles for a specific card or search summaries for cards that share a topic.
 | Batched steps | The prompt asks the model to merge parallel reads and edits into one round |
 | Cache-friendly ordering | Stable notes first, current prose and task last; cache hit rate is usually above 80% |
 

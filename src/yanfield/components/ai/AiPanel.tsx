@@ -541,7 +541,7 @@ export function AiPanel({
             receiveRun(event.run);
             agentThought=undefined;
             agentReply = "";
-            chat.patchExchange(assistantId,{agentRun:event.run,agentThought,agentReply,content:event.run.summary||tr("正在处理任务"),status:event.run.status==="running"?"streaming":event.run.status==="error"?"error":event.run.status==="aborted"?"aborted":"complete",error:event.run.error,usage:event.run.usage});
+            chat.patchExchange(assistantId,{agentRun:event.run,agentThought,agentReply,content:event.run.summary||(event.run.status==="running"?tr("正在处理任务"):""),status:event.run.status==="running"?"streaming":event.run.status==="error"?"error":event.run.status==="aborted"?"aborted":"complete",error:event.run.error,usage:event.run.usage});
           }
           if (event.type === "agent-thinking" && currentRun) {
             const { phase, thought } = event;
@@ -570,13 +570,19 @@ export function AiPanel({
       });
     } catch(e) {
       if (runId === agentRunIdRef.current) {
-        chat.patchExchange(assistantId,{agentThought:undefined,agentReply:"",status:controller.signal.aborted?"aborted":"error",content:currentRun?.summary||tr("任务未完成"),error:controller.signal.aborted?tr("已停止，完成的候选已保留"):e instanceof Error?e.message:tr("任务失败")});
+        const aborted=controller.signal.aborted;
+        const content=aborted && !currentRun?.answering?"":currentRun?.summary||tr("任务未完成");
+        const error=aborted
+          ? currentRun?.changes.some(change=>change.state==="pending")?tr("已停止，完成的候选已保留"):tr("已停止")
+          : e instanceof Error?e.message:tr("任务失败");
+        const agentRun=aborted && currentRun?{...currentRun,status:"aborted" as const,summary:content,error}:currentRun;
+        chat.patchExchange(assistantId,{agentRun,agentThought:undefined,agentReply:"",status:aborted?"aborted":"error",content,error});
       }
       if(action && runId === agentRunIdRef.current) {
         const savedRunId=(action.payload as {runId:string}).runId;
         try {
           const saved=await apiGet<AgentRun>(`/api/ai/agent/${savedRunId}?novelId=${encodeURIComponent(novelId)}`);
-          if (runId === agentRunIdRef.current) {
+          if (runId === agentRunIdRef.current && (!controller.signal.aborted || saved.status!=="running")) {
             receiveRun(saved);
             chat.patchExchange(assistantId,{agentRun:saved});
           }

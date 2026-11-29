@@ -71,7 +71,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   yield {type:"action",action};
   yield {type:"agent",run};
   const checkpoint=()=>{run.usage.totalTokens=run.usage.promptTokens+run.usage.completionTokens;run.usage.latencyMs=Date.now()-started;saveRun(run);
-    if(run.messageId)repo.updateMessage(run.messageId,{actions:[action],content:run.summary||"正在处理任务",status:run.status==="running"?"streaming":run.status==="error"?"error":run.status==="aborted"?"aborted":"complete",usage:run.usage,error:run.error});
+    if(run.messageId)repo.updateMessage(run.messageId,{actions:[action],content:run.summary||(run.status==="running"?"正在处理任务":""),status:run.status==="running"?"streaming":run.status==="error"?"error":run.status==="aborted"?"aborted":"complete",usage:run.usage,error:run.error});
   };
 
   try {
@@ -144,11 +144,17 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError")
     run.status=aborted?"aborted":"error";
     run.errorCode??=aborted?"AGENT_ABORTED":"AGENT_EXECUTION_FAILED";
-    run.error=aborted?"已停止，完成的候选已保留":error instanceof Error?error.message:"任务失败";
+    if (aborted && !run.answering) run.summary = ""
+    run.error=aborted?(run.changes.some(change=>change.state==="pending")?"已停止，完成的候选已保留":"已停止"):error instanceof Error?error.message:"任务失败";
     run.steps.filter(s=>s.status==="running").forEach(s=>{s.status="error";s.detail=run.error;});
   } finally {
     delete run.answering;
-    if(run.status==="running") {run.status="aborted";run.error="连接中断，完成的候选已保留";}
+    if(run.status==="running") {
+      run.status="aborted";
+      run.summary="";
+      run.error=run.changes.some(change=>change.state==="pending")?"连接中断，完成的候选已保留":"连接中断";
+      run.steps.filter(step=>step.status==="running").forEach(step=>{step.status="error";step.detail=run.error;});
+    }
     checkpoint();
     repo.addAiLog({novelId:novel.id,chapterId:request.chapterId||null,feature:"custom",provider:run.provider,model:run.model,cachedInputTokens:run.usage.cachedInputTokens,cacheReportedInputTokens:run.usage.cacheReportedInputTokens,promptTokens:run.usage.promptTokens,completionTokens:run.usage.completionTokens,latencyMs:run.usage.latencyMs,status:run.status==="aborted"?"aborted":run.status==="error"||run.incomplete?"error":"ok",error:run.error,promptPreview:request.message.slice(0,600),responsePreview:run.summary.slice(0,600)});
     repo.recordAiTokens(run.usage.totalTokens);

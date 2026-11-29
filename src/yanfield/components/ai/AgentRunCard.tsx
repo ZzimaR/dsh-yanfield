@@ -366,6 +366,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     {settled && (run.steps.length || run.references.length || applied.length) ? <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1">
       {run.steps.length || run.references.length ? <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-[11px]" onClick={()=>{setRecordTab(run.steps.length?"steps":"sources");setRecordOpen(true);}}>
         {tr("执行记录")}<span className="tabular-nums text-ink-4">{run.steps.length || run.references.length}</span>
+        {!run.error && run.steps.some(step=>step.tool==="read" && step.status==="error")?<span className="text-danger">{tr("有资料读取失败")}</span>:null}
       </Button>:null}
       {applied.length?<Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" disabled={disabled||busy} icon={<RotateCcw className="size-3"/>} onClick={()=>void mutate(()=>commitAgent(run,{op:"undo"},bridge))}>{tr("撤回本轮")}</Button>:null}
     </div>:null}
