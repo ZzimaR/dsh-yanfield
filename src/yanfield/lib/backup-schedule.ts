@@ -97,14 +97,14 @@ export function runBackupNow(): Promise<BackupSchedule> {
   inFlight = (async () => {
     const schedule = getBackupSchedule()
     const dir = backupDirectory()
-    fs.mkdirSync(dir, { recursive: true })
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     const snapshot = await createSnapshot(null, false, undefined)
     const file = encodeBackup(snapshot, "")
     const stamp = snapshot.createdAt.replace(/[:.]/g, "-")
     const filename = `yanfield-schedule-${stamp}-${randomUUID().slice(0, 8)}${BACKUP_EXTENSION}`
     const target = path.join(dir, filename)
     const temp = `${target}.tmp`
-    fs.writeFileSync(temp, file)
+    fs.writeFileSync(temp, file, { mode: 0o600 })
     fs.renameSync(temp, target)
     prune(dir, schedule.retention)
     return saveBackupSchedule({ lastRunAt: snapshot.createdAt, lastFile: filename })

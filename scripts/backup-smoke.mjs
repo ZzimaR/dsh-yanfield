@@ -75,7 +75,12 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     assert.equal(manifest.preferences.global["foreign-key"], undefined)
 
     const password = "fixture-backup-password"
-    const encrypted = await exportFile({ scope: "all", password, preferences })
+    const encryptedWithoutKeys = await exportFile({ scope: "all", password, includeKeys: false, preferences })
+    const noKeyPreview = await importFile(encryptedWithoutKeys, { password })
+    assert.equal(noKeyPreview.status, 200, JSON.stringify(noKeyPreview.data))
+    assert.equal(noKeyPreview.data.includesKeys, false)
+    assert.equal((await call("POST", "/yanfield/api/backup/export", JSON.stringify({ scope: "all", includeKeys: true }))).status, 400)
+    const encrypted = await exportFile({ scope: "all", password, includeKeys: true, preferences })
     assert.equal(encrypted.includes(providerKey), false)
     assert.equal((await importFile(encrypted)).status, 400)
     assert.equal((await importFile(encrypted, { password: "wrong password" })).status, 400)

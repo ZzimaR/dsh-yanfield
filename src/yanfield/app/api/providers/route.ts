@@ -3,7 +3,7 @@ import { syncHarnessProviders } from "@/lib/ai/model-sync";
 import * as repo from "@/lib/repo";
 import type { ProviderConfig } from "@/lib/types";
 import { isObject, pickEnum, pickFields, readBody, requireString, type FieldSpec } from "@/app/api/_lib/http";
-import { PROVIDER_KINDS, maskProvider } from "@/app/api/_lib/providers";
+import { PROVIDER_KINDS, maskProvider, providerBaseUrlError } from "@/app/api/_lib/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,10 +31,14 @@ export const POST = handle(async (request) => {
   const name = requireString(body, "name", "服务名称").trim();
   if (!name) return bad("服务名称不能为空");
   const input = pickFields<ProviderConfig>(body, PROVIDER_FIELDS);
-  const kind = pickEnum(body, "kind", PROVIDER_KINDS, "服务类型");
+  const kind = pickEnum(body, "kind", PROVIDER_KINDS, "服务类型") ?? "deepseek";
   if (input.models !== undefined && invalidModels(input.models)) {
     return bad("models 格式不正确，应为 [{ id, label }] 数组");
   }
-  const created = repo.createProvider({ ...input, name, kind: kind ?? "deepseek" });
+  if (input.baseUrl !== undefined) {
+    const error = providerBaseUrlError(input.baseUrl, kind);
+    if (error) return bad(error);
+  }
+  const created = repo.createProvider({ ...input, name, kind });
   return ok(maskProvider(created), { status: 201 });
 });

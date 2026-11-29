@@ -45,6 +45,15 @@ export function saveMcpServers(value: unknown): McpServerConfig[] {
   return servers;
 }
 
+function redactMcpArgs(args: string[]): string[] {
+  return args.map((arg, index) => {
+    const previous = args[index - 1] ?? "";
+    if (/^sk-[A-Za-z0-9_-]{8,}$/.test(arg)) return "[redacted]";
+    if (/(?:api[-_]?key|token|secret|password|authorization)$/i.test(previous)) return "[redacted]";
+    return arg.replace(/((?:api[-_]?key|token|secret|password|authorization)=)[^&]+/gi, "$1[redacted]");
+  });
+}
+
 export function sanitizeMcpServersForBackup(value: unknown): unknown {
-  return sanitize(value).map((server) => ({ ...server, enabled: false, trusted: false, allowedTools: [] }));
+  return sanitize(value).map((server) => ({ ...server, enabled: false, trusted: false, allowedTools: [], args: redactMcpArgs(server.args) }));
 }

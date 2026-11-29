@@ -4,11 +4,11 @@
  * - 已保存的 Provider 只需传 providerId（可带新的 baseUrl / kind / apiKey 覆盖草稿）
  * - 新建 Provider 时传 kind + baseUrl + apiKey 即可预览，不写入数据库
  */
-import { ProviderError, listProviderModels, redactProviderEndpoint } from "@/lib/ai/provider";
+import { ProviderError, listProviderModels, redactProviderEndpoint, redactProviderErrorText } from "@/lib/ai/provider";
 import { bad, handle, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { ProviderConfig, ProviderKind } from "@/lib/types";
-import { PROVIDER_KINDS, isMaskedApiKey } from "@/app/api/_lib/providers";
+import { PROVIDER_KINDS, isMaskedApiKey, normalizeBaseUrl, providerBaseUrlError } from "@/app/api/_lib/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,16 +29,26 @@ export const POST = handle(async (request) => {
   if (!PROVIDER_KINDS_SET.has(kind)) return bad("不支持的服务类型");
 
   const rawKey = str(body.apiKey);
-  const apiKey = rawKey && !isMaskedApiKey(rawKey) ? rawKey : (stored?.apiKey ?? "");
+  const newKey = rawKey && !isMaskedApiKey(rawKey) ? rawKey : "";
+  const apiKey = newKey || (stored?.apiKey ?? "");
   if (!apiKey && kind !== "demo" && kind !== "harness") {
     return bad("请先填写 API Key，再拉取模型列表");
+  }
+  const requestedBase = str(body.baseUrl);
+  const baseUrl = requestedBase || stored?.baseUrl || "";
+  if (requestedBase) {
+    const error = providerBaseUrlError(requestedBase, kind);
+    if (error) return bad(error);
+  }
+  if (stored && !newKey && (normalizeBaseUrl(baseUrl) !== normalizeBaseUrl(stored.baseUrl) || kind !== stored.kind)) {
+    return bad("更换接口地址或服务类型需要重新填写 API Key");
   }
   const now = new Date().toISOString();
   const draft: ProviderConfig = {
     id: stored?.id ?? "draft",
     name: stored?.name ?? "draft",
     kind,
-    baseUrl: str(body.baseUrl) || stored?.baseUrl || "",
+    baseUrl,
     apiKey,
     models: stored?.models ?? [],
     enabled: stored?.enabled ?? true,
@@ -57,6 +67,6 @@ export const POST = handle(async (request) => {
     });
   } catch (error) {
     if (error instanceof ProviderError) return bad(error.message, error.status);
-    return bad(error instanceof Error ? error.message : "拉取模型列表失败", 500);
+    return bad(redactProviderErrorText(error instanceof Error ? error.message : "拉取模型列表失败", draft), 500);
   }
 });

@@ -49,6 +49,8 @@ try {
   assert.equal(result.ok, true, `desktop smoke failed: ${JSON.stringify(result)}`)
   assert.equal(result.codecRoundtrip, true, "key codec roundtrip failed")
   assert.equal(result.encryptedAtRest, true, "key was not encrypted at rest")
+  assert.equal(result.keyStorage, result.encryptionAvailable ? "os" : "plaintext")
+  if (process.platform !== "linux") assert.equal(result.encryptionAvailable, true, "OS key encryption is unavailable")
   assert.equal(result.stagedRoundtrip, true, "staged backup roundtrip failed")
   assert.equal(result.secondInstanceBlocked, true, "second instance was not blocked")
   assert.equal(result.portableMigration, true, "portable migration failed")

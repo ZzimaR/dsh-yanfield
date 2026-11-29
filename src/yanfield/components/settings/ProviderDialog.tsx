@@ -13,7 +13,7 @@ import { isStandaloneApp } from "@/lib/app-mode";
 
 export interface ProviderDialogProps {
   open: boolean;
-  provider: ProviderConfig | null;
+  provider: (ProviderConfig & { apiKeyMasked?: string; hasKey?: boolean }) | null;
   /** 从「快速添加」选中的品牌预设；只预填名称与 Base URL。 */
   preset?: ProviderPreset | null;
   onClose: () => void;
@@ -124,8 +124,8 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
   };
 
   const apiKeyHint = provider
-    ? tr("当前密钥：{key}；留空表示不修改。", { key: provider.apiKey || tr("未设置") })
-    : tr("密钥只写入本机 SQLite，不会上传到任何服务器。");
+    ? tr("当前密钥：{key}；留空表示不修改。", { key: provider.hasKey ? provider.apiKeyMasked || tr("已设置") : tr("未设置") })
+    : tr("密钥只写入本机数据库，不会上传到任何服务器。");
 
   return (
     <Dialog

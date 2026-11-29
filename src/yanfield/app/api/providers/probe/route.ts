@@ -6,6 +6,7 @@
 import { ApiError, handle, ok, readJson } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import { probeProvider, withProbedModel } from "@/lib/ai/provider-probe";
+import { maskProvider } from "@/app/api/_lib/providers";
 import type { ModelOption, ProviderConfig, ProviderKind } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -51,5 +52,5 @@ export const POST = handle(async (request) => {
     repo.updateProvider(provider.id, { models });
     provider = repo.getProvider(provider.id) ?? provider;
   }
-  return ok({ ...result, provider });
+  return ok({ ...result, provider: maskProvider(provider) });
 })

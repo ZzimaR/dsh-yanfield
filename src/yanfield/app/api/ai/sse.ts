@@ -1,4 +1,5 @@
 import type { AiStreamEvent } from "@/lib/types";
+import { redactSecrets } from "@/lib/security/redact";
 
 let activeStreams = 0;
 
@@ -25,7 +26,7 @@ export function sseResponse<T = AiStreamEvent>(run: (signal: AbortSignal) => Asy
       } catch (error) {
         send({
           type: "error",
-          message: error instanceof Error ? error.message : "生成失败",
+          message: redactSecrets(error instanceof Error ? error.message : "生成失败"),
           code: "server",
         } as T);
       } finally {

@@ -123,8 +123,11 @@ function registerDesktopIpc(): void {
  * repository layer is synchronous, so this pinned major uses the sync API.
  * Moving to the async codec is a tracked upgrade (see docs).
  */
+let secretEncryptionAvailable = false
+
 function installSecretCodec(): boolean {
-  if (!safeStorage.isEncryptionAvailable()) return false
+  secretEncryptionAvailable = safeStorage.isEncryptionAvailable()
+  if (!secretEncryptionAvailable) return false
   setSecretCodec({
     encode: (value) => (value.startsWith(ENC_PREFIX) ? value : ENC_PREFIX + safeStorage.encryptString(value).toString("base64")),
     decode: (value) => {
@@ -318,6 +321,7 @@ async function runSmoke(): Promise<void> {
   let ok = true
   try {
     results.encryptionAvailable = installSecretCodec()
+    results.keyStorage = results.encryptionAvailable ? "os" : "plaintext"
     server = await startLocalServer({ port: 0, staticDir, announce: false })
     results.serverUrl = server.url
     const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string }
@@ -428,6 +432,20 @@ if (isSecondProbe) {
       return
     }
     installSecretCodec()
+    if (!secretEncryptionAvailable) {
+      void dialog.showMessageBox({
+        type: "warning",
+        title: L("密钥加密不可用", "Key encryption unavailable"),
+        message: L(
+          "当前系统未提供可用的密钥加密服务。模型服务 API Key 将以明文保存在本机数据库中。",
+          "This system has no available key-encryption service. Model provider API keys will be stored as plaintext in the local database.",
+        ),
+        detail: L(
+          "请保护数据目录访问权限。若使用 Linux，请安装并解锁 libsecret/keyring 后重新启动。",
+          "Protect access to the data directory. On Linux, install and unlock libsecret/keyring, then restart.",
+        ),
+      })
+    }
     applyPortableMode()
     try {
       server = await startLocalServer({ port: 0, staticDir, announce: false })

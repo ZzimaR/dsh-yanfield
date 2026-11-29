@@ -1,6 +1,6 @@
 # Standalone and desktop builds (this fork)
 
-This document covers the M0–M5.2 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
+This document covers the M0–M5.3 additions in `duxiangli/dsh-yanfield`. The upstream DSH plugin build, installation, and release flow remain unchanged; the desktop app is another runtime form over the same domain core.
 
 ## Build and run
 
@@ -24,11 +24,15 @@ The plain local service is still available: run `npm run build:standalone`, then
 
 ## API key encryption
 
-The desktop shell installs a `safeStorage` codec (Windows DPAPI / macOS Keychain / Linux libsecret). Provider keys are stored in SQLite as `yf-enc:v1:` ciphertext and transparently decrypted on read. The plugin and plain standalone server keep the default identity codec, so their behavior is unchanged.
+The desktop shell installs a `safeStorage` codec (Windows DPAPI / macOS Keychain / Linux libsecret). Provider keys are stored in SQLite as `yf-enc:v1:` ciphertext and transparently decrypted on read.
 
+- **The standalone server and DSH plugin have no OS keychain codec**: provider API keys are stored as plaintext in the local SQLite database. Protect them with OS account permissions, disk encryption, and data-directory access control. On POSIX, startup restricts the database directory to `0700` and the database/WAL/SHM files to `0600`. Loopback-only networking does not encrypt keys at rest.
+- **Unavailable desktop encryption is no longer silent**: startup shows an explicit warning and keys fall back to plaintext in that case. On Linux, install and unlock libsecret/keyring.
 - Legacy plaintext keys remain readable and are upgraded on the next write.
-- Backups that include keys export portable plaintext keys (the backup format is unchanged); the target system re-encrypts them on import.
+- A backup containing keys now requires full-library scope, explicit `includeKeys=true`, and a password of at least 8 characters. A password alone no longer implicitly includes keys. The file itself remains AES-256-GCM encrypted, and the target system re-encrypts imported keys.
 - After migrating to another machine, DPAPI/Keychain ciphertext from the source machine cannot be decrypted; re-enter the API keys.
+- **MCP `args`, AI log previews, chats, and manuscript text are outside the provider-key codec**: never put secrets in MCP arguments or prose. Keyless backups redact common secret forms in MCP arguments but do not scan author text; treat key-inclusive backups as sensitive files.
+- Provider endpoints cannot contain usernames/passwords or secret query parameters. Changing the endpoint or service type requires re-entering the API key so a stored key is never forwarded to a new endpoint.
 - Electron 45 deprecates the synchronous `safeStorage` API. The current major pin uses the synchronous interface; a later upgrade should move to an async codec.
 
 ## `.yanfield` file association
@@ -187,7 +191,7 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 smokes.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
@@ -196,6 +200,7 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 - `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v14 backup remapping, and v13 compatibility.
 - `npm run smoke:m51`: EPUB ZIP/mimetype/OPF/NAV/NCX, book/volume/chapter/range order, XHTML sanitization, metadata, determinism, and Markdown compatibility.
 - `npm run smoke:m52`: v14 per-book manuscript deltas, save/import/version-restore/delete, trends/streaks/goals, CSV/JSON safety, backup remapping, and v13 compatibility.
+- `npm run smoke:m53`: provider key masking, probe/models exfiltration guards, error redaction, the backup includeKeys matrix, and MCP argument redaction.
 - `npm run test:desktop`: Electron runtime, OS encryption, staged backup, single-instance lock, portable migration.
 - Wizard and probing: use a mock OpenAI service to verify streaming, tools, non-streaming fallback, and no-tools degradation; scheduled backups verify immediate runs and retention.
 - For the packaged app, also use CDP to verify window rendering, second-instance exit, `.yanfield` handoff, and the import dialog.

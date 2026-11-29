@@ -188,7 +188,7 @@ dsh plugin --profile desktop remove dsh-yanfield
 ```bash
 npm ci      # 按 package-lock.json 安装构建依赖
 npm test          # 构建 dist/，再运行清单检查与冒烟测试
-npm run test:standalone  # 独立版完整回归，含沙盘/MCP/EPUB/统计冒烟
+npm run test:standalone  # 独立版完整回归，含沙盘/MCP/EPUB/统计/密钥安全冒烟
 ```
 
 ```bash

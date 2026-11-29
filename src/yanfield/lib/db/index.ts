@@ -796,6 +796,7 @@ function backupBeforeMigrate(db: DB, dbPath: string, from: number): void {
   const target = path.join(dir, `${base}.backup-v${from}-${stamp}-${randomUUID()}.db`);
   try {
     db.prepare("VACUUM INTO ?").run(target);
+    if (process.platform !== "win32") fs.chmodSync(target, 0o600);
   } catch {
     throw new Error("无法创建升级前的数据库备份，升级已停止。请检查磁盘空间和数据库目录的写入权限后重试");
   }
@@ -865,10 +866,18 @@ export function getDbPath(): string {
   return pluginDbPath?.file ?? resolveDbPath();
 }
 
+function restrictDatabasePermissions(dbPath: string): void {
+  if (process.platform === "win32") return;
+  try { fs.chmodSync(path.dirname(dbPath), 0o700) } catch { /* best effort */ }
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    try { fs.chmodSync(file, 0o600) } catch { /* file may not exist yet */ }
+  }
+}
+
 export function getDb(): DB {
   if (dbInstance) return dbInstance;
   const dbPath = getDbPath();
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
   try {
     migrate(db, dbPath);
@@ -876,6 +885,7 @@ export function getDb(): DB {
     db.close();
     throw err;
   }
+  restrictDatabasePermissions(dbPath);
   dbInstance = db;
   return db;
 }

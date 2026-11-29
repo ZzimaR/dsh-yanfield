@@ -1,5 +1,6 @@
 import { routes } from "./generated/routes.js"
 import { MAX_BACKUP_FILE } from "./yanfield/lib/backup-format"
+import { redactSecrets } from "./yanfield/lib/security/redact"
 
 interface RouteModule {
   [method: string]: unknown
@@ -193,7 +194,7 @@ export async function handleHttp(
   } catch (error) {
     if (res.headersSent || res.destroyed) return
     const status = typeof (error as { status?: number }).status === "number" ? (error as { status: number }).status : 500
-    const message = error instanceof Error ? error.message : "服务器内部错误"
+    const message = redactSecrets(error instanceof Error ? error.message : "服务器内部错误")
     json(res, status, { error: message })
   } finally {
     res.off?.("close", onClose)

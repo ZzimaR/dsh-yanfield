@@ -21,6 +21,7 @@ import { normalizeProviderKind } from "./ai/provider-kind";
 import { decodeSecret, encodeSecret } from "./secrets";
 import { countWords } from "./ui/cn";
 import { currentStreak, fillDailySeries } from "./stats/trends";
+import { redactSecrets } from "./security/redact";
 import { DEFAULT_APP_SETTINGS, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "./types";
 import type {
   AiFeature,
@@ -1331,10 +1332,11 @@ export function addAiLog(input: {
   promptPreview?: string;
   responsePreview?: string;
 }): void {
+  const secrets = [process.env.DEEPSEEK_API_KEY];
   run(
     `INSERT INTO ai_logs (id,novel_id,chapter_id,feature,provider,model,prompt_tokens,completion_tokens,latency_ms,status,error,prompt_preview,response_preview,created_at,cached_input_tokens,cache_reported_input_tokens)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [uid("log"), input.novelId ?? null, input.chapterId ?? null, input.feature, input.provider, input.model, input.promptTokens ?? 0, input.completionTokens ?? 0, input.latencyMs ?? 0, input.status ?? "ok", input.error ?? "", (input.promptPreview ?? "").slice(0, 800), (input.responsePreview ?? "").slice(0, 800), nowIso(),input.cachedInputTokens??0,input.cacheReportedInputTokens??0],
+    [uid("log"), input.novelId ?? null, input.chapterId ?? null, input.feature, input.provider, input.model, input.promptTokens ?? 0, input.completionTokens ?? 0, input.latencyMs ?? 0, input.status ?? "ok", redactSecrets(input.error ?? "", secrets), redactSecrets(input.promptPreview ?? "", secrets).slice(0, 800), redactSecrets(input.responsePreview ?? "", secrets).slice(0, 800), nowIso(),input.cachedInputTokens??0,input.cacheReportedInputTokens??0],
   );
 }
 

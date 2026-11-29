@@ -2,7 +2,7 @@ import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { ProviderConfig } from "@/lib/types";
 import { isObject, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
-import { PROVIDER_KINDS, isMaskedApiKey, maskProvider } from "@/app/api/_lib/providers";
+import { PROVIDER_KINDS, isMaskedApiKey, maskProvider, normalizeBaseUrl, providerBaseUrlError } from "@/app/api/_lib/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,10 +42,19 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     return bad("models 格式不正确，应为 [{ id, label }] 数组");
   }
   // apiKey 传空串 / undefined / 掩码值都表示「不修改」
+  let rotatesKey = false;
   if (typeof patch.apiKey === "string") {
     const value = patch.apiKey.trim();
     if (!value || isMaskedApiKey(value)) delete patch.apiKey;
+    else rotatesKey = true;
   }
+  const nextKind = kind ?? current.kind;
+  if (patch.baseUrl !== undefined) {
+    const error = providerBaseUrlError(patch.baseUrl, nextKind);
+    if (error) return bad(error);
+  }
+  const changesEndpoint = (patch.baseUrl !== undefined && normalizeBaseUrl(patch.baseUrl) !== normalizeBaseUrl(current.baseUrl)) || nextKind !== current.kind;
+  if (changesEndpoint && !rotatesKey && current.apiKey) return bad("更换接口地址或服务类型需要重新填写 API Key");
   if (Object.keys(patch).length === 0) return ok(maskProvider(current));
   return ok(maskProvider(repo.updateProvider(params.id, patch)));
 });

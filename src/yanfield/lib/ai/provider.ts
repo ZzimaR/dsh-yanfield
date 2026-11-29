@@ -3,6 +3,7 @@ import { discoverModelCapabilities } from "./model-capabilities";
 import { thinkingProfile, thinkingParameters, type ThinkingLevel } from "./thinking";
 import { openAiCachedTokens } from "./cache-usage";
 import { estimateTokens } from "@/lib/ui/cn";
+import { redactSecrets } from "@/lib/security/redact";
 /**
  * Provider 适配层（服务端专用）
  * 支持：DeepSeek（OpenAI 兼容协议）/ 离线演示（demo）
@@ -20,7 +21,11 @@ export class ProviderError extends Error {
 }
 
 export function redactProviderEndpoint(endpoint: string): string {
-  return endpoint.replace(/([?&](?:key|api_key|token)=)[^&]*/gi, "$1[redacted]");
+  return redactSecrets(endpoint);
+}
+
+export function redactProviderErrorText(text: string, provider: ProviderConfig): string {
+  return redactSecrets(text, [provider.apiKey, provider.baseUrl]);
 }
 
 export interface NativeToolCall { id: string; name: string; input: string }
@@ -189,9 +194,7 @@ function friendlyHttpMessage(status: number, raw: string, providerName: string):
 }
 
 async function httpError(response: Response, provider: ProviderConfig): Promise<ProviderError> {
-  let raw = redactProviderEndpoint(await safeErrorText(response));
-  const key = provider.apiKey?.trim();
-  if (key) raw = raw.replaceAll(key, "[redacted]").replaceAll(encodeURIComponent(key), "[redacted]");
+  const raw = redactProviderErrorText(await safeErrorText(response), provider);
   return new ProviderError(friendlyHttpMessage(response.status, raw, provider.name || provider.kind), response.status);
 }
 
@@ -301,7 +304,7 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
   if (nonStreaming) {
     const json = safeJson(await response.text());
     const errorMessage = pickString(get(json, "error", "message"));
-    if (errorMessage) throw new ProviderError(errorMessage);
+    if (errorMessage) throw new ProviderError(redactProviderErrorText(errorMessage, provider));
     const choice = asRecord(get(json, "choices", "0"));
     if (get(choice, "finish_reason") === "length" && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
     const message = asRecord(choice?.message);
@@ -341,7 +344,7 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
     if (payload === "[DONE]") break;
     const json = safeJson(payload);
     const errorMessage = pickString(get(json, "error", "message"));
-    if (errorMessage) throw new ProviderError(errorMessage);
+    if (errorMessage) throw new ProviderError(redactProviderErrorText(errorMessage, provider));
 
     const choice = get(json, "choices", "0");
     if(get(choice,"finish_reason")==="length") outputLimited=true;
@@ -641,7 +644,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
           const failure = reason.failure && typeof reason.failure === "object" ? reason.failure as Record<string, unknown> : null;
           const message = typeof failure?.message === "string" ? failure.message : "模型调用失败";
           if (reason.kind === "aborted") throw new DOMException("已停止", "AbortError");
-          throw new ProviderError(message);
+          throw new ProviderError(redactProviderErrorText(message, request.provider));
         }
       }
     }
@@ -652,7 +655,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
       yield* streamHarness({ ...request, thinkingLevel: "default" });
       return;
     }
-    throw new ProviderError(message);
+    throw new ProviderError(redactProviderErrorText(message, request.provider));
   }
   if (outputLimited && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
   if (functionCalls.size) yield { type: "tool-calls", calls: completeToolCalls(functionCalls) };
@@ -707,7 +710,7 @@ export async function testProvider(provider: ProviderConfig, model?: string): Pr
     return { ok: true, latencyMs, message: `${targetModel} 连接成功（${latencyMs}ms${received.trim() ? "，已收到返回" : ""}）` };
   } catch (error) {
     const latencyMs = Date.now() - started;
-    const raw = error instanceof Error ? error.message : "连接失败";
+    const raw = redactProviderErrorText(error instanceof Error ? error.message : "连接失败", provider);
     const message = /aborted|abort/i.test(raw) ? "连接超时（20 秒）：检查 Base URL 与本机网络/代理" : raw;
     return { ok: false, latencyMs, message };
   } finally {
@@ -785,7 +788,7 @@ export async function listProviderModels(
     return { models: unique, endpoint: url };
   } catch (error) {
     if (error instanceof ProviderError || (error instanceof Error && error.name === "AbortError")) throw error;
-    const raw = error instanceof Error ? error.message : "拉取模型列表失败";
+    const raw = redactProviderErrorText(error instanceof Error ? error.message : "拉取模型列表失败", provider);
     throw new ProviderError(
       /aborted|abort/i.test(raw)
         ? "拉取模型列表超时（25 秒）：检查 Base URL 与本机网络/代理"

@@ -1,6 +1,6 @@
 # 独立版与桌面版（本 fork）
 
-本文对应 `duxiangli/dsh-yanfield` 的 M0–M5.2 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
+本文对应 `duxiangli/dsh-yanfield` 的 M0–M5.3 增量。上游 DSH 插件的构建、安装与发布流程保持不变；桌面版是同一领域核心的另一种运行形态。
 
 ## 构建与运行
 
@@ -24,11 +24,15 @@
 
 ## API Key 加密
 
-桌面壳安装 `safeStorage` 编解码器（Windows DPAPI / macOS Keychain / Linux libsecret），Provider 写入 SQLite 前加密为 `yf-enc:v1:` 前缀的密文，读取时透明解密。插件与纯独立服务仍使用默认恒等编解码器，行为不变。
+桌面壳安装 `safeStorage` 编解码器（Windows DPAPI / macOS Keychain / Linux libsecret），Provider 写入 SQLite 前加密为 `yf-enc:v1:` 前缀的密文，读取时透明解密。
 
+- **独立服务与 DSH 插件没有系统密钥库 codec**：Provider API Key 会以明文保存在本机 SQLite 中。必须依赖操作系统账户权限、磁盘加密与数据目录访问控制；POSIX 平台启动时会把数据库目录收紧为 `0700`、数据库/WAL/SHM 为 `0600`。只监听回环并不等于密钥已加密。
+- **桌面系统加密不可用时不再静默**：启动时显示明确警告；该情况下 Key 同样以明文落盘。Linux 需安装并解锁 libsecret/keyring。
 - 旧库的明文 Key 继续可读，下一次写入时升级为密文。
-- 含 Key 的备份导出的是可移植的明文 Key（备份格式不变）；导入后由目标系统重新加密。
+- 含 Key 的备份现在必须同时满足：整库范围、显式 `includeKeys=true`、密码 ≥8 字符；只设置密码不会再隐式包含 Key。备份文件本身仍经 AES-256-GCM 加密，导入后由目标系统重新加密。
 - 跨机器恢复时，源机器的 DPAPI/Keychain 密文无法在目标机器解密，需要重新填写 API Key。
+- **MCP `args`、AI 日志预览、聊天/正文不属于 Provider Key codec**：不要把密钥写进 MCP 参数或正文。无 Key 备份会遮蔽 MCP 参数中的常见密钥形式，但不会扫描作者正文；含 Key 备份需按敏感文件保管。
+- Provider 接口地址不能包含用户名/密码或密钥查询参数；更换地址/服务类型时必须重新填写 API Key，避免已存 Key 被转发到新端点。
 - Electron 45 废弃同步 `safeStorage` API；当前固定主版本使用同步接口，后续升级应迁移到异步 codec。
 
 ## `.yanfield` 文件关联
@@ -186,7 +190,7 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 ## 验证清单
 
 - `npm test`：插件构建、清单、i18n、备份与完整冒烟。
-- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 冒烟。
+- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 冒烟。
 - `npm run smoke:m3`：FTS、RAG 索引/检索/Agent 注入、关系图/时间线、多模型并行与错误隔离。
 - `npm run smoke:m4`：闪念 CRUD/校验、文风资产持久化、Agent 提示词注入。
 - `npm run smoke:m42`：全书顺序、强度派生、伏笔问题、看板冲突校验、场景包可见性、图谱时间线与 AI 资料包重试。
@@ -195,6 +199,7 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 - `npm run smoke:m45`：沙盘临时结果/显式保存、分支防环与唯一选中、圆桌、双文风、取消恢复、MCP 协议/白名单/不可信回执、v14 备份重映射与 v13 兼容。
 - `npm run smoke:m51`：EPUB ZIP/mimetype/OPF/NAV/NCX、整书/分卷/单章/范围顺序、XHTML 净化、元数据、确定性与 Markdown 兼容。
 - `npm run smoke:m52`：v14 作品级正文 delta、保存/导入/版本恢复/删除、趋势/连续日/目标、CSV/JSON 安全、备份重映射与 v13 兼容。
+- `npm run smoke:m53`：Provider Key 掩码、probe/models 外送防护、错误脱敏、备份 includeKeys 矩阵与 MCP 参数脱敏。
 - `npm run test:desktop`：Electron 运行时、OS 加密、备份暂存、单实例锁、便携迁移。
 - 向导与能力探测：用 mock OpenAI 服务验证流式/工具/非流式/无工具降级；定时备份验证立即执行与保留份数。
 - 打包产物额外建议用 CDP 验证窗口渲染、第二次启动退出、`.yanfield` 握手与导入弹窗。

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureReady } from "./seed";
+import { redactSecrets } from "./security/redact";
 
 /** 业务错误：带 HTTP 状态码，handle() 会原样返回给客户端 */
 export class ApiError extends Error {
@@ -53,9 +54,10 @@ export function handle<P extends Record<string, string> = Record<string, string>
       const params = (ctx && ctx.params ? await ctx.params : ({} as Record<string, string>)) as P;
       return await fn(req, { params });
     } catch (err) {
-      if (err instanceof ApiError) return bad(err.message, err.status);
-      console.error("[yanfield] route error:", err);
-      return bad(err instanceof Error ? err.message : "服务器内部错误", 500);
+      if (err instanceof ApiError) return bad(redactSecrets(err.message), err.status);
+      const message = redactSecrets(err instanceof Error ? err.message : "服务器内部错误");
+      console.error("[yanfield] route error:", redactSecrets(err instanceof Error ? err.stack ?? err.message : String(err)));
+      return bad(message, 500);
     }
   };
 }

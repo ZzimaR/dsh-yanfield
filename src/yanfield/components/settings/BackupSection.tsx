@@ -142,7 +142,7 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
       const response = await fetch(apiUrl("/api/backup/export"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope, novelIds: selected, password: scope === "all" && includeKeys ? password : "", preferences }),
+        body: JSON.stringify({ scope, novelIds: selected, password: scope === "all" && includeKeys ? password : "", includeKeys: scope === "all" && includeKeys, preferences }),
       })
       if (!response.ok) await parseResponse(response)
       await downloadBackup(response)
