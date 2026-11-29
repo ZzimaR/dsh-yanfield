@@ -60,8 +60,22 @@ try {
   assert.equal(rolled.status, "ROLLED_BACK")
   assert.ok(rolled.rolledBackAt)
 
+  // Four critical states: PREPARING, CAPTURE_CURRENT, APPLYING_RESTORE, ROLLED_BACK.
+  const preparing = { ...manifest, status: "PREPARING", phase: "PREPARING" }
+  const interrupted = reconcileRecoveryManifest(preparing, { dbExists: true, postRestoreExists: false })
+  assert.equal(interrupted.action, "MARK_FAILED")
+  assert.equal(interrupted.status, "FAILED_RECONCILED")
+  assert.equal(interrupted.phase, "FAILED")
+
   assert.equal(reconcileRecoveryManifest(rolling, { dbExists: true, postRestoreExists: false }).action, "REVERT_TO_READY")
   assert.equal(reconcileRecoveryManifest(rolling, { dbExists: true, postRestoreExists: true }).action, "RESUME_ROLLBACK")
+
+  const applying = { ...manifest, status: "ROLLING_BACK", phase: "APPLYING_RESTORE" }
+  const resumed = reconcileRecoveryManifest(applying, { dbExists: true, postRestoreExists: true })
+  assert.equal(resumed.action, "RESUME_ROLLBACK")
+  assert.equal(resumed.status, "ROLLING_BACK")
+  assert.equal(resumed.phase, "APPLYING_RESTORE")
+
   assert.equal(reconcileRecoveryManifest(rolled, { dbExists: true, postRestoreExists: true }).action, "CLEAN_POST_RESTORE")
   assert.equal(reconcileRecoveryManifest(manifest, { dbExists: true, postRestoreExists: false }).action, "NONE")
   assert.match(createRecoveryId(new Date("2026-11-29T12:00:00.000Z"), "abcdef"), /^2026-11-29T12-00-00-000Z-abcdef$/)
