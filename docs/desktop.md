@@ -176,7 +176,9 @@ AI 面板顶部新增「多模型对比」Sheet：选择 2–4 个模型，对�
 ## 自动更新与签名
 
 - 使用 `electron-updater`，发布渠道配置为 GitHub Releases：`duxiangli/dsh-yanfield`。
-- 打包版启动 10 秒后自动检查；也可从「帮助 → 检查更新」手动检查。默认不自动下载，由用户确认。
+- 启动自动检查默认关闭，偏好保存在 `app.getPath("userData")/desktop-preferences.json`；文件缺失或损坏时安全回退为关闭。可在「设置 → 关于 → 离线与更新」显式开启，开启后也只在启动时检查，离线自动跳过。
+- 可从「帮助 → 检查更新」或关于页手动检查；手动检查在离线时快速给出提示，默认不自动下载，由用户确认。
+- 默认零后台外联：冷启动、写作、主题切换和本地面板不会主动请求外网；云端模型、手动更新、外部链接和用户配置的远程 MCP 属于显式在线能力。
 - 目前仓库没有发布 Release，因此更新链路尚未端到端验证。发布、打 Tag、推送 npm 都必须由仓库所有者明确决定。
 - 当前没有代码签名证书，Windows 安装包跳过签名，可能出现 SmartScreen 提示。正式分发前应配置签名与公证。
 
@@ -190,7 +192,8 @@ Electron 与 electron-builder 的二进制默认从 GitHub 下载。国内网络
 ## 验证清单
 
 - `npm test`：插件构建、清单、i18n、备份与完整冒烟。
-- `npm run test:standalone`：独立服务、FTS 触发器、定时备份与 M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 冒烟。
+- `npm run test:standalone`：独立服务、FTS 触发器、定时备份、M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 冒烟，以及零外网运行时门禁。
+- Standalone / Desktop 构建会扫描产物外链；Desktop smoke 断言默认不武装更新调度且更新器调用次数为 0。
 - `npm run smoke:m3`：FTS、RAG 索引/检索/Agent 注入、关系图/时间线、多模型并行与错误隔离。
 - `npm run smoke:m4`：闪念 CRUD/校验、文风资产持久化、Agent 提示词注入。
 - `npm run smoke:m42`：全书顺序、强度派生、伏笔问题、看板冲突校验、场景包可见性、图谱时间线与 AI 资料包重试。

@@ -176,7 +176,9 @@ Settings has a separate **MCP** section. The first version is a stdio client onl
 ## Updates and signing
 
 - `electron-updater` is configured for GitHub Releases at `duxiangli/dsh-yanfield`.
-- Packaged builds check ten seconds after startup; Help → Check for updates triggers a manual check. Downloads require user confirmation.
+- Startup update checks are off by default. The preference lives in `app.getPath("userData")/desktop-preferences.json`; a missing or corrupt file fails closed to off. Users can opt in under Settings → About → Offline & updates, and even then checks run only at startup and are skipped while offline.
+- Help → Check for updates and the About page provide manual checks. Offline checks return quickly, and downloads require user confirmation.
+- Zero silent outbound traffic is the default: cold start, writing, theme changes, and local panels do not contact the internet. Cloud models, manual update checks, external links, and user-configured remote MCP servers are explicit online actions.
 - The repository has no published Release yet, so the update path is not end-to-end verified. Publishing, tagging, and npm releases require an explicit owner decision.
 - No code-signing certificate is configured, so Windows packages are unsigned and may trigger SmartScreen. Configure signing and notarization before public distribution.
 
@@ -191,7 +193,8 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 
 - `npm test`: plugin build, manifest, i18n, backup smoke, full smoke.
 - `npm run smoke:standalone`: static shell, novel CRUD, demo provider, cross-site rejection.
-- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, and the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 smokes.
+- `npm run test:standalone`: standalone service, FTS triggers, scheduled backups, the M3 / M4.1 / M4.2 / M4.3 / M4.4 / M4.5 / M5.1 / M5.2 / M5.3 smokes, and the zero-external-request runtime gate.
+- Standalone / Desktop builds scan shipped artifacts for external resources; Desktop smoke asserts that the update scheduler is not armed and the updater call count is zero by default.
 - `npm run smoke:m3`: FTS, RAG indexing/search/agent injection, graph/timeline, parallel comparison, and error isolation.
 - `npm run smoke:m4`: spark CRUD/validation, style asset persistence, and agent prompt injection.
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.

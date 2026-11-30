@@ -21,6 +21,7 @@ const env = {
   YANFIELD_PORT: "0",
   YANFIELD_PORTABLE_DIR: path.join(dir, "portable"),
   YANFIELD_PORTABLE_MARKER: path.join(dir, "portable-mode.json"),
+  YANFIELD_UPDATE_CHECK_DELAY_MS: "0",
   DEEPSEEK_API_KEY: "",
 }
 
@@ -55,7 +56,10 @@ try {
   assert.equal(result.secondInstanceBlocked, true, "second instance was not blocked")
   assert.equal(result.portableMigration, true, "portable migration failed")
   assert.equal(result.portableAssets, true, "portable asset migration failed")
-  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock, portable database/assets)`)
+  assert.equal(result.autoCheckUpdates, false, "auto update must default off")
+  assert.equal(result.autoUpdateSchedulerArmed, false, "default update scheduler must not be armed")
+  assert.equal(result.updateCheckCalls, 0, "default startup must not call the updater")
+  console.log(`[yanfield] desktop smoke ok (Electron ${result.electron} / Node ${result.node}, encryption=${result.encryptionAvailable}, codec, staged backup, single-instance lock, portable database/assets, zero silent update checks)`)
 } catch (error) {
   failed = true
   console.error("[yanfield] desktop smoke FAILED:", error.message)

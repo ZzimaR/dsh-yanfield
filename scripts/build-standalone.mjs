@@ -8,6 +8,7 @@ import { existsSync, statSync } from "node:fs"
 import { copyFile, mkdir, readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { assertOfflineArtifacts } from "./offline-resources.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const deskRoot = path.join(root, "src", "yanfield")
@@ -104,4 +105,5 @@ await build({
 
 await copyFile(path.join(root, "standalone", "index.html"), path.join(outDir, "index.html"))
 await copyFile(path.join(root, "icon.svg"), path.join(outDir, "icon.svg"))
-console.log("[yanfield] built dist/standalone (server.mjs + app.js + index.html)")
+await assertOfflineArtifacts(outDir, root)
+console.log("[yanfield] built dist/standalone (server.mjs + app.js + index.html; offline resource gate ok)")

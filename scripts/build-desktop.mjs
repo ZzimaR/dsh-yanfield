@@ -9,6 +9,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import zlib from "node:zlib"
+import { assertOfflineArtifacts } from "./offline-resources.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const outDir = path.join(root, "dist", "desktop")
@@ -153,4 +154,5 @@ await build({
   logLevel: "info",
 })
 
-console.log("[yanfield] built dist/desktop (main.cjs + preload.cjs + resources)")
+await assertOfflineArtifacts(outDir, root)
+console.log("[yanfield] built dist/desktop (main.cjs + preload.cjs + resources; offline resource gate ok)")
