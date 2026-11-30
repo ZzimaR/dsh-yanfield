@@ -28,22 +28,27 @@ export const POST = handle(async (request) => {
   let quote = input.quote ?? "";
   let startOffset = input.startOffset;
   let endOffset = input.endOffset;
-  if (startOffset === undefined || endOffset === undefined) {
-    if (!quote) return bad("批注文本范围无效");
-    const matches: number[] = [];
-    let index = text.indexOf(quote);
-    while (index >= 0) { matches.push(index); index = text.indexOf(quote, index + Math.max(1, quote.length)) }
-    if (matches.length !== 1) return bad("批注引用无法唯一定位");
-    startOffset = matches[0];
-    endOffset = startOffset + quote.length;
+  const overview = !quote.trim();
+  if (overview) {
+    quote = "";
+    startOffset = 0;
+    endOffset = 1;
+  } else {
+    if (startOffset === undefined || endOffset === undefined) {
+      const matches: number[] = [];
+      let index = text.indexOf(quote);
+      while (index >= 0) { matches.push(index); index = text.indexOf(quote, index + Math.max(1, quote.length)) }
+      if (matches.length !== 1) return bad("批注引用无法唯一定位");
+      startOffset = matches[0];
+      endOffset = startOffset + quote.length;
+    }
+    const from = Number(startOffset);
+    const to = Number(endOffset);
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from || to > text.length) return bad("批注文本范围无效");
+    startOffset = from;
+    endOffset = to;
+    if (quote !== text.slice(from, to)) return bad("批注引用与正文不匹配");
   }
-  const from = Number(startOffset);
-  const to = Number(endOffset);
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to > text.length) return bad("批注文本范围无效");
-  startOffset = from;
-  endOffset = to;
-  if (!quote) quote = text.slice(from, to);
-  if (quote !== text.slice(from, to)) return bad("批注引用与正文不匹配");
   if (!input.body?.trim() || input.body.length > 4000) return bad("批注内容不能为空且不能超过 4000 字");
   if (!input.authorName?.trim() || input.authorName.length > 80) return bad("批注者名称无效");
   if (input.status !== undefined && input.status !== "open" && input.status !== "resolved") return bad("批注状态无效");
@@ -55,14 +60,14 @@ export const POST = handle(async (request) => {
     novelId,
     chapterId,
     parentId: input.parentId ?? null,
-    startOffset,
-    endOffset,
+    startOffset: startOffset as number,
+    endOffset: endOffset as number,
     quote,
     body: input.body.trim(),
     authorName: input.authorName.trim(),
     externalId: null,
-    contentHash: sha256(text),
-    anchorState: "valid",
+    contentHash: overview ? "" : sha256(text),
+    anchorState: overview ? "stale" : "valid",
     status: input.status ?? "open",
   }), { status: 201 });
 });

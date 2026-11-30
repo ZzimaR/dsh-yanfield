@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, FileJson, LocateFixed, MessageSquarePlus, Reply, Upload } from "lucide-react";
+import { Download, FileJson, LocateFixed, MessageSquarePlus, RefreshCw, Reply, Upload } from "lucide-react";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Select, Spinner, Textarea, useToast } from "@/components/ui/kit";
 import { ApiError, apiDelete, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { useT, type Translate } from "@/lib/i18n";
@@ -33,7 +33,7 @@ function parseCommentImport(raw: string, novelId: string, tr: Translate): TrialC
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(tr("批注文件格式无效。"));
   const candidate = value as Record<string, unknown>;
-  if (candidate.format !== "yanfield-comments" || candidate.version !== 1
+  if (candidate.format !== "yanfield-comments" || (candidate.version !== 1 && candidate.version !== 2)
     || candidate.novelId !== novelId || typeof candidate.exportedAt !== "string"
     || !Array.isArray(candidate.comments) || candidate.comments.length > 2000) {
     throw new Error(tr("批注文件格式无效或不属于当前作品。"));
@@ -85,11 +85,14 @@ export function ReaderPanel({ novelId, currentChapterId, chapters, flush, select
     setBusyAction("import");
     try {
       const payload = parseCommentImport(await file.text(), novelId, tr);
-      const result = await apiPost<{ imported: number; skipped: number }>("/api/trial-pack/import", payload);
+      const result = await apiPost<{ imported: number; skipped: number; exact: number; relocated: number; orphaned: number }>("/api/trial-pack/import", payload);
       setCommentsRevision((revision) => revision + 1);
       notifyDataChanged("reader-comments");
       toast({
-        title: tr("已导入 {count} 条批注，跳过 {skipped} 条。", { count: result.imported, skipped: result.skipped }),
+        title: tr("已导入 {count} 条批注。", { count: result.imported }),
+        description: tr("精确 {exact} 条，重定位 {relocated} 条，总评 {orphaned} 条，跳过 {skipped} 条。", {
+          exact: result.exact, relocated: result.relocated, orphaned: result.orphaned, skipped: result.skipped,
+        }),
         tone: "success",
       });
     } catch (importError) {
@@ -316,24 +319,55 @@ function ReaderChapterComments({ novelId, chapter, flush, selection, revision, o
     }
   }
 
+  async function relocate(comment: ReaderComment): Promise<void> {
+    if (actionBusyId) return;
+    setActionBusyId(comment.id);
+    try {
+      await flush();
+      const updated = await apiPost<ReaderComment>(`/api/reader-comments/${encodeURIComponent(comment.id)}/relocate`, { novelId });
+      commentsApi.setData((current) => ({
+        items: (current?.items ?? []).map((item) => item.id === updated.id ? updated : item),
+      }));
+      notifyDataChanged("reader-comments");
+      if (!updated.quote) {
+        toast({ title: tr("未找到原段"), description: tr("已归入本章总评，请手动在正文中重新添加引用。") });
+      } else if (updated.anchorState === "valid") {
+        toast({ title: tr("已重新定位"), description: tr("批注已挂到当前正文。"), tone: "success" });
+      } else {
+        toast({ title: tr("已重新定位，请核对"), description: tr("原段导出后已修改，引用位置需要作者确认。") });
+      }
+    } catch (relocateError) {
+      toast({ title: tr("重新定位失败"), description: messageOf(relocateError, tr), tone: "error" });
+    } finally {
+      setActionBusyId(null);
+    }
+  }
+
   function commentCard(comment: ReaderComment, nested = false): React.ReactNode {
     const replies = nested ? [] : comments.filter((item) => item.parentId === comment.id);
+    const overview = !comment.quote;
     return (
       <div key={comment.id} className="min-w-0">
         <Card className="min-w-0 p-3" padded={false}>
           <div className="p-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge tone={comment.anchorState === "valid" ? "success" : "gold"}>
-                {comment.anchorState === "valid" ? tr("锚点有效") : tr("锚点已失效")}
+              <Badge tone={overview ? "gold" : comment.anchorState === "valid" ? "success" : "gold"}>
+                {overview ? tr("本章总评") : comment.anchorState === "valid" ? tr("锚点有效") : tr("锚点已失效")}
               </Badge>
               <Badge tone={comment.status === "resolved" ? "jade" : "default"}>{comment.status === "resolved" ? tr("已解决") : tr("待处理")}</Badge>
               <span className="ml-auto text-[10.5px] text-ink-3">{formatDateTime(comment.createdAt)}</span>
             </div>
             <p className="mt-2 break-words text-[11.5px] font-medium text-ink">{comment.authorName}</p>
-            {!nested ? <blockquote className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-accent/30 pl-2.5 text-[12px] leading-relaxed text-ink-3">{comment.quote}</blockquote> : null}
+            {!nested && comment.quote ? <blockquote className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-accent/30 pl-2.5 text-[12px] leading-relaxed text-ink-3">{comment.quote}</blockquote> : null}
             <p className="mt-2 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink-2">{comment.body}</p>
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <Button size="sm" variant="ghost" icon={<LocateFixed className="size-3.5" />} loading={actionBusyId === comment.id} onClick={() => void locate(comment)}>{tr("定位到正文")}</Button>
+              {overview ? (
+                <span className="self-center text-[11px] text-ink-3">{tr("请手动在正文中重新添加引用。")}</span>
+              ) : comment.anchorState === "valid" ? (
+                <Button size="sm" variant="ghost" icon={<LocateFixed className="size-3.5" />} loading={actionBusyId === comment.id} onClick={() => void locate(comment)}>{tr("定位到正文")}</Button>
+              ) : (
+                <Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />} loading={actionBusyId === comment.id} onClick={() => void relocate(comment)}>{tr("重新定位")}</Button>
+              )}
               {!nested ? <Button size="sm" variant="ghost" icon={<Reply className="size-3.5" />} onClick={() => {
                 setReplyTo(comment);
                 setReplyAuthor(authorName);

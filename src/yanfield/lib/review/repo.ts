@@ -114,4 +114,17 @@ export function updateReaderComment(id: string, input: Partial<Pick<ReaderCommen
   patchRow("reader_comments", id, COMMENT_COLS, input as Record<string, unknown>);
   return getReaderComment(id)!;
 }
+export function relocateReaderComment(id: string, input: {
+  startOffset: number;
+  endOffset: number;
+  quote: string;
+  contentHash: string;
+  anchorState: ReaderComment["anchorState"];
+}): ReaderComment {
+  run(
+    "UPDATE reader_comments SET start_offset = ?, end_offset = ?, quote = ?, content_hash = ?, anchor_state = ?, updated_at = ? WHERE id = ?",
+    [input.startOffset, input.endOffset, input.quote, input.contentHash, input.anchorState, nowIso(), id],
+  );
+  return getReaderComment(id)!;
+}
 export function deleteReaderComment(id: string): void { run("DELETE FROM reader_comments WHERE id = ?", [id]); }

@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 export const GET = handle(async (request) => {
   const novelId = requireQueryParam(request, "novelId", "novelId");
   if (!core.getNovel(novelId)) return bad("作品不存在", 404);
-  return ok({ format: "yanfield-comments", version: 1, novelId, exportedAt: new Date().toISOString(), comments: [] });
+  return ok({ format: "yanfield-comments", version: 2, novelId, exportedAt: new Date().toISOString(), comments: [] });
 });
