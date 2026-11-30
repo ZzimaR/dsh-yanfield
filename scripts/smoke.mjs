@@ -663,6 +663,77 @@ try {
     tool("read", { kind: "archive", id: archiveChapter.id }), reply,
   ], { chapterId: archiveChapter.id, context: { includeArchives: true } })
   assert.equal(futureRead.steps[0].status, "error")
+  const readArchive = (id) => tool("read", { kind: "archive", id })
+  const archiveLookup = await agentRun("Check archive availability", [
+    readArchive(qaVolume.id),
+    (messages) => {
+      const receipt = chapterReceipt(messages)
+      assert.equal(receipt.retryable, false)
+      assert.match(receipt.error.message, /从章节目录选择/)
+      return readArchive(qaVolume.id)
+    },
+    (messages) => {
+      assert.equal(chapterReceipt(messages).reused, true)
+      return tool("search", { kind: "chapter", query: laterChapter.title })
+    },
+    (messages) => {
+      assert.equal(chapterReceipt(messages).items[0].archiveStatus, "missing")
+      return readArchive(laterChapter.id)
+    },
+    (messages) => {
+      const receipt = chapterReceipt(messages)
+      assert.equal(receipt.chapterId, laterChapter.id)
+      assert.equal(receipt.missing, true)
+      return reply
+    },
+  ], { chapterId: localChapter.id, context: { includeArchives: true } })
+  assert.equal(archiveLookup.status, "complete")
+  assert.deepEqual(archiveLookup.steps.map(step => step.status), ["error", "error", "complete", "complete"])
+  assert.equal(archiveLookup.steps[3].detail, "该章尚无故事档案")
+
+  const worldText = '海风吹过，"等潮退再走"。'.repeat(330)
+  const { data: longWorld } = await api("POST", "/world", { novelId, title: "Tide ledger", category: "rule", summary: "", content: worldText })
+  await api("POST", "/world", { novelId, title: "Harbor bell", category: "rule", summary: "A cue in the Salt Crossing sequence." })
+  let worldPage
+  await agentRun("Verify the tide ledger", [
+    tool("search", { kind: "world", query: "Salt Crossing" }),
+    (messages) => {
+      assert.equal(chapterReceipt(messages).total, 0)
+      return tool("search", { kind: "world", query: "Salt Crossing", match: "title-or-summary" })
+    },
+    (messages) => {
+      const receipt = chapterReceipt(messages)
+      assert.equal(receipt.match, "title-or-summary")
+      assert.equal(receipt.items[0].title, "Harbor bell")
+      assert.equal(receipt.items[0].matchedBy, "summary")
+      return tool("search", { query: longWorld.title })
+    },
+    (messages) => {
+      const receipt = chapterReceipt(messages)
+      assert.equal(receipt.error.code, "SEARCH_KIND_REQUIRED")
+      return tool("search", { kind: "world", query: longWorld.title })
+    },
+    (messages) => {
+      const item = chapterReceipt(messages).items[0]
+      assert.equal(item.summaryPreview, "")
+      assert.equal(item.content, undefined)
+      return tool("read", { kind: "world", id: longWorld.id })
+    },
+    (messages) => {
+      worldPage = chapterReceipt(messages)
+      assert.equal(worldPage.field, "content")
+      assert.equal(worldPage.source, "saved")
+      assert.equal(worldPage.contentEnd, worldPage.content.length)
+      assert(worldPage.nextOffset > 0)
+      return tool("read", { kind: "world", id: longWorld.id, offset: worldPage.nextOffset })
+    },
+    (messages) => {
+      const lastPage = chapterReceipt(messages)
+      assert.equal(lastPage.nextOffset, null)
+      assert.equal(worldPage.content + lastPage.content, worldText)
+      return reply
+    },
+  ], { context: { includeWorld: true } })
   await api("PATCH", `/chapters/${localChapter.id}`, { content: "<p>Author edit after review opened.</p>" })
   assert.equal((await apply(localRun, localRun.changes)).status, 409)
   assert.equal((await api("GET", `/chapters/${localChapter.id}`)).data.content, "<p>Author edit after review opened.</p>")
