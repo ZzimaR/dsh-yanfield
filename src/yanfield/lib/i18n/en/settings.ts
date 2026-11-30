@@ -110,6 +110,17 @@ export const settings: Record<string, TranslateValue> = {
   "改动会自动保存。": "Changes save automatically.",
 
   // 关于
+  "离线与更新": "Offline & updates",
+  "启动时自动检查更新": "Check for updates automatically at startup",
+  "默认关闭以保持纯本地离线；开启后仅在启动时检查，离线自动跳过。": "Off by default to keep Yanfield local-first. When enabled, checks run only at startup and are skipped while offline.",
+  "检查更新": "Check for updates",
+  "当前处于离线状态，无法连接更新服务器。": "You are offline, so Yanfield cannot reach the update server.",
+  "当前已是最新版本。": "Yanfield is up to date.",
+  "发现新版本 {version}": "Version {version} is available",
+  "暂时无法检查更新，请稍后重试。": "Could not check for updates right now. Please try again later.",
+  "开发构建不接入更新通道；打包发布后此处会检查 GitHub Releases。": "Development builds are not wired to the update channel; packaged releases check GitHub Releases here.",
+  "更新设置保存失败": "Could not save update preferences",
+  "默认零后台外联；仅在你主动使用云端模型、手动检查更新或打开外部链接时发起网络请求。": "No background outbound traffic by default. Network requests happen only when you use a cloud model, check for updates manually, or open an external link.",
   "砚田 Yanfield": "Yanfield",
   "砚田是 DeepSeek Harness 里的写作台。书稿留在本机，模型用当前 profile 里已经配好的服务。": "Yanfield is a writing desk inside DeepSeek Harness. Your manuscript stays on this device; models use the services already set up in your current profile.",
   "不可商用": "Noncommercial",

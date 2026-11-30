@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Info, ShieldCheck, Sparkles } from "lucide-react";
+import { ExternalLink, Info, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { InkstoneMark } from "@/components/brand/InkstoneMark";
-import { Badge, Card } from "@/components/ui/kit";
+import { Badge, Button, Card, Switch } from "@/components/ui/kit";
 import { GITHUB_URL, DOCS_URL, ISSUES_URL, VERSION } from "@/components/landing/constants";
 import { BUILD_STAMP } from "@/lib/build-info";
 import { useT } from "@/lib/i18n";
-import { isStandaloneApp } from "@/lib/app-mode";
+import { getDesktopBridge, isDesktopApp, isStandaloneApp, type DesktopBridgeInfo, type DesktopUpdateResult } from "@/lib/app-mode";
 
 const STACK = ["DeepSeek Harness", "React", "TypeScript", "Tailwind CSS v4", "TipTap", "SQLite", "lucide-react"];
 
@@ -29,6 +29,54 @@ const CREDITS = [
 
 export function AboutSection() {
   const tr = useT();
+  const [desktopInfo, setDesktopInfo] = React.useState<DesktopBridgeInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = React.useState(false);
+  const [updateMessage, setUpdateMessage] = React.useState("");
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    void getDesktopBridge()?.getInfo().then(setDesktopInfo).catch(() => undefined);
+  }, []);
+
+  async function setAutoCheckUpdates(enabled: boolean) {
+    const bridge = getDesktopBridge();
+    if (!bridge || updateBusy) return;
+    setUpdateBusy(true);
+    setUpdateMessage("");
+    try {
+      const result = await bridge.setAutoCheckUpdates(enabled);
+      if (!result.ok) throw new Error(result.error || tr("更新设置保存失败"));
+      setDesktopInfo((current) => current ? { ...current, autoCheckUpdates: result.autoCheckUpdates } : current);
+    } catch (error) {
+      setUpdateMessage(error instanceof Error ? error.message : tr("更新设置保存失败"));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
+  function describeUpdateResult(result: DesktopUpdateResult): string {
+    if (result.status === "offline") return tr("当前处于离线状态，无法连接更新服务器。");
+    if (result.status === "up-to-date") return tr("当前已是最新版本。");
+    if (result.status === "update-available") return tr("发现新版本 {version}", { version: result.version ?? "" });
+    if (result.status === "unsupported") return tr("开发构建不接入更新通道；打包发布后此处会检查 GitHub Releases。");
+    return tr("暂时无法检查更新，请稍后重试。");
+  }
+
+  async function checkForUpdates() {
+    const bridge = getDesktopBridge();
+    if (!bridge || updateBusy) return;
+    setUpdateBusy(true);
+    setUpdateMessage("");
+    try {
+      const result = await bridge.checkForUpdates();
+      setUpdateMessage(describeUpdateResult(result));
+    } catch (error) {
+      setUpdateMessage(error instanceof Error ? error.message : tr("暂时无法检查更新，请稍后重试。"));
+    } finally {
+      setUpdateBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div>
@@ -36,6 +84,11 @@ export function AboutSection() {
         <p className="mt-1 text-[12px] leading-6 text-ink-3">{isStandaloneApp()
           ? tr("砚田是本地运行的长篇写作台。书稿留在本机，模型用你配置的 DeepSeek 或本地推理服务。")
           : tr("砚田是 DeepSeek Harness 里的写作台。书稿留在本机，模型用当前 profile 里已经配好的服务。")}</p>
+        {isStandaloneApp() ? (
+          <p className="mt-1 text-[11.5px] leading-6 text-ink-3">
+            {tr("默认零后台外联；仅在你主动使用云端模型、手动检查更新或打开外部链接时发起网络请求。")}
+          </p>
+        ) : null}
       </div>
 
       <Card className="p-4">
@@ -91,6 +144,28 @@ export function AboutSection() {
           </div>
         </dl>
       </Card>
+
+      {desktopInfo ? (
+        <Card className="p-4">
+          <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <RefreshCw className="size-3.5 text-ink-3" aria-hidden />
+            {tr("离线与更新")}
+          </h3>
+          <div className="mt-3 space-y-3">
+            <Switch
+              checked={desktopInfo.autoCheckUpdates}
+              disabled={updateBusy}
+              label={tr("启动时自动检查更新")}
+              hint={tr("默认关闭以保持纯本地离线；开启后仅在启动时检查，离线自动跳过。")}
+              onChange={(checked) => void setAutoCheckUpdates(checked)}
+            />
+            <Button variant="secondary" size="sm" icon={<RefreshCw className="size-3.5" />} loading={updateBusy} onClick={() => void checkForUpdates()}>
+              {tr("检查更新")}
+            </Button>
+            {updateMessage ? <p role="status" className="text-[11.5px] leading-6 text-ink-2">{updateMessage}</p> : null}
+          </div>
+        </Card>
+      ) : null}
 
       <Card className="p-4">
         <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">

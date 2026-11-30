@@ -11,7 +11,7 @@
  *
  * Smoke: electron dist/desktop/main.cjs --yanfield-smoke
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, safeStorage, shell, Tray } from "electron"
 import { autoUpdater } from "electron-updater"
 import fs from "node:fs"
 import path from "node:path"
@@ -23,6 +23,15 @@ import { MAX_BACKUP_FILE } from "../src/yanfield/lib/backup-format"
 import * as repo from "../src/yanfield/lib/repo"
 import { getDb, getDbPath } from "../src/yanfield/lib/db"
 import { assetDirectory, copyAssetDirectory } from "../src/yanfield/lib/universe/asset-transfer"
+import { desktopPreferencesPath, readDesktopUpdatePreferences, writeDesktopUpdatePreferences } from "./preferences"
+import {
+  createAutoUpdateScheduler,
+  performUpdateCheck,
+  UPDATE_CHECK_TIMEOUT_MS,
+  type AutoUpdateScheduler,
+  type DesktopUpdatePreferences,
+  type UpdateCheckResult,
+} from "./update-policy"
 
 const resourcesDir = path.join(__dirname, "resources")
 const staticDir = path.join(__dirname, "..", "standalone")
@@ -36,6 +45,24 @@ let server: LocalServerHandle | null = null
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+let updatePreferences: DesktopUpdatePreferences | undefined
+let autoUpdateScheduler: AutoUpdateScheduler | null = null
+let autoUpdateSchedulerArmed = false
+let updateCheckCalls = 0
+
+function updatePreferencesFile(): string {
+  return desktopPreferencesPath(app.getPath("userData"));
+}
+
+function getUpdatePreferences(): DesktopUpdatePreferences {
+  if (!updatePreferences) updatePreferences = readDesktopUpdatePreferences(updatePreferencesFile());
+  return updatePreferences;
+}
+
+function saveUpdatePreferences(preferences: DesktopUpdatePreferences): void {
+  updatePreferences = preferences;
+  writeDesktopUpdatePreferences(updatePreferencesFile(), preferences);
+}
 
 /* ------------------------------ portable mode ------------------------------ */
 
@@ -100,7 +127,20 @@ function registerDesktopIpc(): void {
     portable: portableEnabled(),
     version: app.getVersion(),
     platform: process.platform,
+    autoCheckUpdates: getUpdatePreferences().autoCheckUpdates,
+    autoUpdateSchedulerArmed,
+    updateCheckCalls,
   }))
+  ipcMain.handle("yanfield:set-auto-check-updates", (event, value: unknown) => {
+    if (!trustedIpcSender(event)) return { ok: false, autoCheckUpdates: getUpdatePreferences().autoCheckUpdates, error: "untrusted sender" }
+    if (typeof value !== "boolean") return { ok: false, autoCheckUpdates: getUpdatePreferences().autoCheckUpdates, error: "boolean required" }
+    saveUpdatePreferences({ autoCheckUpdates: value })
+    return { ok: true, autoCheckUpdates: value }
+  })
+  ipcMain.handle("yanfield:check-for-updates", (event) => {
+    if (!trustedIpcSender(event)) return { status: "error", code: "UPDATE_FAILED" } satisfies UpdateCheckResult
+    return checkForUpdates(true)
+  })
   ipcMain.handle("yanfield:set-portable", async (event, value: unknown) => {
     if (!trustedIpcSender(event)) return { ok: false, error: "untrusted sender" }
     if (typeof value !== "boolean") return { ok: false, error: "boolean required" }
@@ -222,21 +262,67 @@ function createTray(): void {
   tray.on("click", () => { win?.show(); win?.focus() })
 }
 
-function checkForUpdates(manual: boolean): void {
-  autoUpdater.checkForUpdates().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error)
-    console.log("[yanfield] update check failed:", message)
+async function checkForUpdates(manual: boolean): Promise<UpdateCheckResult> {
+  if (!app.isPackaged) {
+    const result: UpdateCheckResult = { status: "unsupported", code: "UPDATE_UNSUPPORTED" }
     if (manual) {
       dialog.showMessageBox({
         type: "info",
         title: L("检查更新", "Check for updates"),
-        message: L("暂时无法检查更新。", "Could not check for updates right now."),
-        detail: app.isPackaged
-          ? message
-          : L("开发构建不接入更新通道；打包发布后此处会检查 GitHub Releases。", "Development builds are not wired to the update channel; packaged releases check GitHub Releases here."),
+        message: L("开发构建不接入更新通道；打包发布后此处会检查 GitHub Releases。", "Development builds are not wired to the update channel; packaged releases check GitHub Releases here."),
       })
     }
+    return result
+  }
+  const result = await performUpdateCheck({
+    online: net.isOnline(),
+    currentVersion: app.getVersion(),
+    timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
+    check: () => {
+      updateCheckCalls += 1
+      return autoUpdater.checkForUpdates()
+    },
   })
+  if (result.status === "error") console.log("[yanfield] update check failed:", result.code ?? "UPDATE_FAILED")
+  if (manual && result.status === "offline") {
+    dialog.showMessageBox({
+      type: "info",
+      title: L("检查更新", "Check for updates"),
+      message: L("当前处于离线状态，无法连接更新服务器。", "You are offline, so Yanfield cannot reach the update server."),
+    })
+  } else if (manual && result.status === "up-to-date") {
+    dialog.showMessageBox({
+      type: "info",
+      title: L("检查更新", "Check for updates"),
+      message: L("当前已是最新版本。", "Yanfield is up to date."),
+    })
+  } else if (manual && result.status === "error") {
+    dialog.showMessageBox({
+      type: "info",
+      title: L("检查更新", "Check for updates"),
+      message: L("暂时无法检查更新，请稍后重试。", "Could not check for updates right now. Please try again later."),
+    })
+  }
+  return result
+}
+
+function scheduleAutoUpdateCheck(delayMs: number): void {
+  autoUpdateScheduler?.cancel()
+  autoUpdateScheduler = createAutoUpdateScheduler({
+    preferences: getUpdatePreferences(),
+    packaged: app.isPackaged,
+    isOnline: () => net.isOnline(),
+    delayMs,
+    currentVersion: app.getVersion(),
+    check: () => {
+      updateCheckCalls += 1
+      return autoUpdater.checkForUpdates()
+    },
+    onResult: (result) => {
+      if (result.status === "error") console.log("[yanfield] automatic update check failed:", result.code ?? "UPDATE_FAILED")
+    },
+  })
+  autoUpdateSchedulerArmed = autoUpdateScheduler.armed
 }
 
 function createMenu(): void {
@@ -326,6 +412,12 @@ async function runSmoke(): Promise<void> {
     results.serverUrl = server.url
     const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string }
     results.version = system.version
+    updatePreferences = { autoCheckUpdates: false }
+    scheduleAutoUpdateCheck(0)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    results.autoCheckUpdates = getUpdatePreferences().autoCheckUpdates
+    results.autoUpdateSchedulerArmed = autoUpdateSchedulerArmed
+    results.updateCheckCalls = updateCheckCalls
 
     const created = repo.createProvider({
       name: "desktop-smoke", kind: "deepseek", baseUrl: "https://api.deepseek.com",
@@ -488,6 +580,7 @@ if (isSecondProbe) {
         }
       })
     })
-    if (app.isPackaged) setTimeout(() => checkForUpdates(false), 10000)
+    const configuredDelay = Number(process.env.YANFIELD_UPDATE_CHECK_DELAY_MS)
+    scheduleAutoUpdateCheck(Number.isFinite(configuredDelay) ? configuredDelay : 10000)
   })
 }

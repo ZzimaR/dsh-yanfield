@@ -9,15 +9,26 @@ declare global {
   }
 }
 
+export interface DesktopUpdateResult {
+  status: "offline" | "up-to-date" | "update-available" | "unsupported" | "error";
+  code?: "UPDATE_OFFLINE" | "UPDATE_TIMEOUT" | "UPDATE_FAILED" | "UPDATE_UNSUPPORTED";
+  version?: string;
+}
+
 export interface DesktopBridgeInfo {
   portable: boolean;
   version: string;
   platform: string;
+  autoCheckUpdates: boolean;
+  autoUpdateSchedulerArmed: boolean;
+  updateCheckCalls: number;
 }
 
 export interface DesktopBridge {
   getInfo(): Promise<DesktopBridgeInfo>;
   setPortable(enabled: boolean): Promise<{ ok: boolean; restarting?: boolean; error?: string }>;
+  setAutoCheckUpdates(enabled: boolean): Promise<{ ok: boolean; autoCheckUpdates: boolean; error?: string }>;
+  checkForUpdates(): Promise<DesktopUpdateResult>;
 }
 
 export function isStandaloneApp(): boolean {
