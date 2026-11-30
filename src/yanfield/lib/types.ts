@@ -1709,6 +1709,7 @@ export const COVER_STYLES: Record<string, { from: string; to: string; ink: strin
 export interface SystemInfo {
   version: string;
   schemaVersion: number;
+  workspaceRevision: string;
   dbPath: string;
   dataDir: string;
   customDbPath: boolean;

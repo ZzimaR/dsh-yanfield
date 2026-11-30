@@ -7,7 +7,7 @@ import type { BackupImportResult, BackupPreferences, BackupPreview } from "@/lib
 import type { AgentRun } from "@/lib/ai/agent/types"
 import type { AiAction } from "@/lib/types"
 import { uid } from "@/lib/ui/cn"
-import { applySchemaMigrations, getDb, getDbPath, openBackupDatabase, SCHEMA_VERSION, tx, type DB } from "./index"
+import { applySchemaMigrations, bumpWorkspaceRevision, getDb, getDbPath, openBackupDatabase, SCHEMA_VERSION, tx, type DB } from "./index"
 import { invalidBackup } from "./backup-file"
 import { remapId, restoreActions, restoreAgentRun, restoreRelations, restoreReviewFindings, restoreUniverseDetails } from "./backup-references"
 import { sanitizeBackupPreferences, remapBackupPreferences } from "@/lib/backup-preferences"
@@ -638,6 +638,7 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
   const selectedAssetIds = new Set(rows.asset_files.map(row => String(row.id)))
   const restoredAssets: AssetFile[] = []
   let journal: RestoreJournal | undefined
+  let workspaceRevision: string | undefined
 
   if (selected) {
     for (const payload of snapshot.assets.filter(asset => selectedAssetIds.has(asset.id))) {
@@ -678,6 +679,7 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
       })
       insertRows(db, table, prepared)
     }
+    if (!selected) workspaceRevision = bumpWorkspaceRevision()
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
@@ -693,6 +695,7 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
     recoveryId: journal?.recoveryId,
     assetSafe: journal ? true : undefined,
     assetStats: journal ? { movedOld: journal.manifest.assets.length, writtenNew: snapshot.assets.length } : undefined,
+    workspaceRevision,
     schema: snapshot.sourceSchema,
     targetSchema: SCHEMA_VERSION,
     migrationSteps: snapshot.diagnostics.migrationSteps,

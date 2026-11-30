@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { apiUrl } from "@/lib/client/api"
+import { assetUrl, useWorkspaceRevision } from "@/lib/client/workspace-revision"
 import { useT } from "@/lib/i18n"
 import type { MoodboardCard } from "@/lib/types"
 import { cn } from "@/lib/ui/cn"
@@ -15,6 +15,7 @@ export function MoodboardCanvas({ cards, selectedId, onSelect, onMove }: {
   onMove: (card: MoodboardCard, point: { x: number; y: number }) => void
 }) {
   const tr = useT()
+  const workspaceRevision = useWorkspaceRevision()
   const [scrollRef, size] = useElementSize<HTMLDivElement>()
   const boardRef = React.useRef<HTMLDivElement>(null)
   const [preview, setPreview] = React.useState<{ id: string; x: number; y: number } | null>(null)
@@ -118,7 +119,7 @@ export function MoodboardCanvas({ cards, selectedId, onSelect, onMove }: {
               >
                 {card.assetId ? (
                   <img
-                    src={apiUrl(`/api/assets/${card.assetId}`)}
+                    src={assetUrl(card.assetId, workspaceRevision)}
                     alt={card.title || tr("情绪板图片")}
                     draggable={false}
                     className="h-full w-full object-cover"

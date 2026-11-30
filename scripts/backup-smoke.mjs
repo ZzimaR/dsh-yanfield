@@ -262,10 +262,18 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const restored = await importFile(encrypted, restoreOptions)
     assert.equal(restored.status, 200, JSON.stringify(restored.data))
     assert.equal(restored.data.preferences.global["yanfield:theme"], "dark")
+    assert.match(restored.data.workspaceRevision, /^[a-f0-9-]{36}$/i)
     for (const { name } of persistent) {
-      const rows = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()
+      let rows = db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()
         .map(row => ({ ...row, ...(name === "providers" ? { api_key: "" } : {}) }))
-      assert.deepEqual(rows, manifest.rows[name], `Full restore must round-trip ${name}`)
+      let expected = manifest.rows[name]
+      if (name === "app_settings") {
+        const revision = rows.find(row => row.key === "workspace.revision")
+        assert.equal(revision?.value, JSON.stringify(restored.data.workspaceRevision))
+        rows = rows.filter(row => row.key !== "workspace.revision")
+        expected = expected.filter(row => row.key !== "workspace.revision")
+      }
+      assert.deepEqual(rows, expected, `Full restore must round-trip ${name}`)
     }
     assert.equal((await api("GET", novelRoute)).data.title, original.title)
     assert.equal((await api("GET", `/novels/${copyId}`)).status, 404)

@@ -4,6 +4,8 @@ import SettingsDialogHost from "@/components/settings/SettingsDialogHost"
 import { EditorSaveGuardProvider } from "@/lib/editor/navigation"
 import { BACKUP_RESTORED_EVENT, useApi, useDataChanged } from "@/lib/client/api"
 import { clearSessions } from "@/lib/ui/session-cache"
+import { clearRecoveryDrafts } from "@/lib/editor/draft-recovery"
+import { WorkspaceRevisionSync } from "@/lib/client/workspace-revision"
 import { applySurfaceDataset, applyUiFont, getStoredUiFont, syncSurfaceTheme } from "@/lib/ui/theme"
 import type { AppSettings } from "@/lib/types"
 import { resetFloatWindowSize } from "@/components/editor/FloatWindow"
@@ -64,6 +66,11 @@ export function YanfieldApp() {
   useEffect(() => {
     const refreshAfterRestore = () => {
       clearSessions()
+      try { clearRecoveryDrafts(window.sessionStorage) } catch { /* Storage can be disabled. */ }
+      // Editor unmount cleanup runs after this event; clear any draft it writes on the way out.
+      window.setTimeout(() => {
+        try { clearRecoveryDrafts(window.sessionStorage) } catch { /* Storage can be disabled. */ }
+      }, 0)
       resetFloatWindowSize()
       try {
         syncSurfaceTheme()
@@ -87,9 +94,10 @@ export function YanfieldApp() {
 
   return (
     <ToastProvider>
-      <SetupGate />
-      <SparkInboxHost />
       <EditorSaveGuardProvider key={restoreVersion}>
+        <WorkspaceRevisionSync />
+        <SetupGate />
+        <SparkInboxHost />
         <InterfaceMotion />
         <div className="yf-content">
           <DeskPages />

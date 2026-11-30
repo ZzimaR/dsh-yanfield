@@ -24,6 +24,7 @@ import { downloadNovelExport } from "@/components/library/utils";
 import type { NovelListResponse } from "@/components/library/types";
 import { BackupSection } from "./BackupSection";
 import { BackupScheduleSection } from "./BackupScheduleSection";
+import { RecoverySection } from "./RecoverySection";
 import { navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
 import { isStandaloneApp, getDesktopBridge, isDesktopApp, type DesktopBridgeInfo } from "@/lib/app-mode";
 
@@ -244,6 +245,10 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
 
       <BackupSection novels={novels} saveSettings={saveSettings} refresh={() => void novelsApi.refresh()} />
       {isStandaloneApp() ? <BackupScheduleSection /> : null}
+      <RecoverySection prepare={async () => {
+        await saveGuard.flush();
+        await saveSettings();
+      }} />
 
       {isDesktopApp() ? (
         <Card className="p-4">

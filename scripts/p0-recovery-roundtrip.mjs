@@ -97,6 +97,10 @@ try {
 
   // Initial state A.
   server = await startServer("target-a")
+  const systemA = await json(server, "/system")
+  assert.equal(systemA.status, 200, systemA.text)
+  const revisionA = systemA.value.workspaceRevision
+  assert.match(revisionA, /^[a-f0-9-]{36}$/i)
   const novelA = await json(server, "/novels", "POST", { title: "Roundtrip A" })
   assert.equal(novelA.status, 201, novelA.text)
   const assetA = await createAsset(server, novelA.value.id, "a.png", pngA)
@@ -110,8 +114,15 @@ try {
   assert.equal(restored.status, 200, restored.text)
   assert.equal(restored.value.assetSafe, true)
   assert.ok(restored.value.recoveryId)
-  const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}`)
+  const revisionB = restored.value.workspaceRevision
+  assert.match(revisionB, /^[a-f0-9-]{36}$/i)
+  assert.notEqual(revisionB, revisionA)
+  const systemB = await json(server, "/system")
+  assert.equal(systemB.value.workspaceRevision, revisionB)
+  const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}?v=${encodeURIComponent(revisionB)}`)
   assert.equal(assetBAfter.status, 200)
+  assert.match(assetBAfter.headers.get("cache-control") ?? "", /no-store/)
+  assert.equal(assetBAfter.headers.get("x-yanfield-revision"), revisionB)
   assert.deepEqual(Buffer.from(await assetBAfter.arrayBuffer()), pngB)
   assert.equal((await fetch(`${server.base}/assets/${assetA.id}`)).status, 404)
 
@@ -123,14 +134,28 @@ try {
   const rolled = await json(server, `/recovery/${restored.value.recoveryId}/rollback`, "POST", { confirm: true })
   assert.equal(rolled.status, 200, rolled.text)
   assert.equal(rolled.value.status, "ROLLED_BACK")
-  const assetAAfter = await fetch(`${server.base}/assets/${assetA.id}`)
+  const revisionAfterRollback = rolled.value.workspaceRevision
+  assert.match(revisionAfterRollback, /^[a-f0-9-]{36}$/i)
+  assert.notEqual(revisionAfterRollback, revisionB)
+  const systemAfterRollback = await json(server, "/system")
+  assert.equal(systemAfterRollback.value.workspaceRevision, revisionAfterRollback)
+  const assetAAfter = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`)
   assert.equal(assetAAfter.status, 200)
+  assert.match(assetAAfter.headers.get("cache-control") ?? "", /no-store/)
+  assert.equal(assetAAfter.headers.get("x-yanfield-revision"), revisionAfterRollback)
   assert.deepEqual(Buffer.from(await assetAAfter.arrayBuffer()), pngA)
   assert.equal((await fetch(`${server.base}/assets/${assetB.id}`)).status, 404)
   await assert.rejects(readFile(path.join(server.dbPath, "..", "assets", "post-restore-extra.bin")))
   const novels = await json(server, "/novels")
   assert.ok(novels.value.items.some((novel) => novel.id === novelA.value.id))
   assert.ok(!novels.value.items.some((novel) => novel.id === novelB.value.id))
+
+  await stopServer(server)
+  server = await startServer("target-a")
+  const systemRestarted = await json(server, "/system")
+  assert.equal(systemRestarted.value.workspaceRevision, revisionAfterRollback)
+  const assetARestarted = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`)
+  assert.deepEqual(Buffer.from(await assetARestarted.arrayBuffer()), pngA)
 
   console.log("P0 recovery roundtrip: ok")
   failed = false

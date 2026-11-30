@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { closeDatabase, getDb, getDbPath } from "@/lib/db";
+import { bumpWorkspaceRevision, closeDatabase, getDb, getDbPath } from "@/lib/db";
 import { liveAssetsRoot, getRecoveryManifest, validateRecoveryArtifacts } from "./recovery-service";
 import { recoveryApiError } from "./recovery-api";
 import { captureDatabaseSnapshot, copyDirectory, moveDirectory } from "./recovery-transaction";
@@ -27,18 +27,12 @@ async function verifyLiveAssets(manifest: RecoveryManifest): Promise<void> {
   }
 }
 
-async function restoreDatabase(snapshotPath: string): Promise<{ schemaVersion: number; books: number }> {
+async function replaceDatabase(snapshotPath: string): Promise<{ schemaVersion: number; books: number }> {
   const target = getDbPath()
   closeDatabase()
-  try {
-    await copyFile(snapshotPath, target)
-    await rm(`${target}-wal`, { force: true })
-    await rm(`${target}-shm`, { force: true })
-  } catch (error) {
-    // Reopen the previous database if the copy itself failed.
-    getDb()
-    throw error
-  }
+  await copyFile(snapshotPath, target)
+  await rm(`${target}-wal`, { force: true })
+  await rm(`${target}-shm`, { force: true })
   const db = getDb()
   const integrity = db.prepare("PRAGMA integrity_check").get() as { integrity_check?: string } | undefined
   if (integrity?.integrity_check !== "ok") {
@@ -47,6 +41,22 @@ async function restoreDatabase(snapshotPath: string): Promise<{ schemaVersion: n
   const schemaVersion = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version)
   const books = Number((db.prepare("SELECT COUNT(*) AS count FROM novels").get() as { count: number }).count)
   return { schemaVersion, books }
+}
+
+/** A failed swap must reopen the post-restore database, never a partially written target. */
+async function replaceDatabaseWithFallback(snapshotPath: string, fallbackPath: string): Promise<{ schemaVersion: number; books: number }> {
+  try {
+    return await replaceDatabase(snapshotPath)
+  } catch (error) {
+    await replaceDatabase(fallbackPath).catch(() => undefined)
+    throw error
+  }
+}
+
+async function restorePostRestoreState(postRestore: string): Promise<void> {
+  await replaceDatabase(path.join(postRestore, "db.sqlite"))
+  await moveDirectory(liveAssetsRoot(), path.join(postRestore, "rollback-failed-assets"))
+  await moveDirectory(path.join(postRestore, "assets"), liveAssetsRoot())
 }
 
 /**
@@ -59,6 +69,7 @@ export async function rollbackRecovery(id: string): Promise<{
   schemaVersion: number;
   assetCount: number;
   books: number;
+  workspaceRevision: string;
 }> {
   const { manifest: current, dir } = await getRecoveryManifest(id)
   if (current.status === "ROLLED_BACK") {
@@ -83,24 +94,20 @@ export async function rollbackRecovery(id: string): Promise<{
 
   let result: { schemaVersion: number; books: number }
   try {
-    result = await restoreDatabase(validated.dbPath)
+    result = await replaceDatabaseWithFallback(validated.dbPath, path.join(postRestore, "db.sqlite"))
     await verifyLiveAssets(manifest)
   } catch (error) {
-    // If the database was already swapped, leave ROLLING_BACK for idempotent resume.
-    // Otherwise put the post-restore assets back and return the journal to READY.
+    // Restore both halves of the post-restore state so READY remains retryable.
+    // If compensation itself fails, keep ROLLING_BACK for cold-start resume.
     try {
-      const dbNow = getDb()
-      const currentHash = createHash("sha256").update(await readFile(getDbPath())).digest("hex")
-      void dbNow
-      if (currentHash !== manifest.dbSnapshot.sha256) throw error
-      await moveDirectory(liveAssetsRoot(), path.join(dir, "assets"))
-      await moveDirectory(path.join(postRestore, "assets"), liveAssetsRoot())
+      await restorePostRestoreState(postRestore)
       const ready = transitionRecoveryManifest(phaseManifest, "READY", "DONE")
       await writeRecoveryManifestAtomic(dir, ready)
     } catch { /* keep ROLLING_BACK for cold-start reconciliation */ }
     throw error
   }
 
+  const workspaceRevision = bumpWorkspaceRevision()
   const rolled = transitionRecoveryManifest(phaseManifest, "ROLLED_BACK", "DONE")
   await writeRecoveryManifestAtomic(dir, rolled)
   return {
@@ -109,6 +116,7 @@ export async function rollbackRecovery(id: string): Promise<{
     schemaVersion: result.schemaVersion,
     assetCount: manifest.assets.length,
     books: result.books,
+    workspaceRevision,
   }
 }
 
@@ -119,6 +127,7 @@ export async function resumeRecoveryRollback(id: string): Promise<{
   schemaVersion: number;
   assetCount: number;
   books: number;
+  workspaceRevision: string;
 }> {
   const { manifest: current, dir } = await getRecoveryManifest(id)
   if (current.status === "ROLLED_BACK") {
@@ -136,8 +145,9 @@ export async function resumeRecoveryRollback(id: string): Promise<{
   const phaseManifest: RecoveryManifest = { ...manifest, phase: "APPLYING_RESTORE" }
   await writeRecoveryManifestAtomic(dir, phaseManifest)
   await copyDirectory(path.join(dir, "assets"), liveAssetsRoot())
-  const result = await restoreDatabase(validated.dbPath)
+  const result = await replaceDatabaseWithFallback(validated.dbPath, path.join(postRestore, "db.sqlite"))
   await verifyLiveAssets(manifest)
+  const workspaceRevision = bumpWorkspaceRevision()
   const rolled = transitionRecoveryManifest(phaseManifest, "ROLLED_BACK", "DONE")
   await writeRecoveryManifestAtomic(dir, rolled)
   return {
@@ -146,5 +156,6 @@ export async function resumeRecoveryRollback(id: string): Promise<{
     schemaVersion: result.schemaVersion,
     assetCount: manifest.assets.length,
     books: result.books,
+    workspaceRevision,
   }
 }

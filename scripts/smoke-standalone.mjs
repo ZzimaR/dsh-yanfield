@@ -102,6 +102,25 @@ try {
   const recoveryEntry = await fetch(`${url}/yanfield/api/recovery/${recoveryId}`)
   assert.equal(recoveryEntry.status, 200)
   assert.equal((await recoveryEntry.json()).canRollback, true)
+  const pin = await fetch(`${url}/yanfield/api/recovery/${recoveryId}`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ pinned: true }),
+  })
+  const pinText = await pin.text()
+  assert.equal(pin.status, 200, pinText)
+  assert.equal(JSON.parse(pinText).pinned, true)
+  const invalidPin = await fetch(`${url}/yanfield/api/recovery/${recoveryId}`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ pinned: "yes" }),
+  })
+  assert.equal(invalidPin.status, 400)
+  const invalidPinBody = await invalidPin.json()
+  assert.equal(invalidPinBody.details.code, "RECOVERY_INVALID")
+  assert.equal(invalidPinBody.details.errors[0].code, "RECOVERY_PIN_INVALID")
+  const prune = await fetch(`${url}/yanfield/api/recovery/prune`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
+  })
+  const pruneText = await prune.text()
+  assert.equal(prune.status, 200, pruneText)
+  assert.equal(JSON.parse(pruneText).removed, 0)
   const rollback = await fetch(`${url}/yanfield/api/recovery/${recoveryId}/rollback`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }),
   })

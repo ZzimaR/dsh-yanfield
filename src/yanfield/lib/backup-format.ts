@@ -45,12 +45,34 @@ export interface BackupPreview {
   assetSummary: { count: number; totalBytes: number; verified: boolean }
 }
 
+export interface RecoveryEntry {
+  recoveryId: string;
+  status: "PREPARING" | "READY" | "ROLLING_BACK" | "ROLLED_BACK" | "FAILED_RECONCILED" | "CLEANED" | "LEGACY" | "CORRUPT";
+  phase?: string;
+  createdAt: string;
+  expiresAt?: string;
+  reason?: string;
+  sourceBackupName?: string;
+  sourceSchema?: number;
+  assetSafe: boolean;
+  legacySnapshot: boolean;
+  assetCount: number;
+  dbSizeBytes: number;
+  recoveryFile: string;
+  canRollback: boolean;
+  canCleanup: boolean;
+  pinned?: boolean;
+  reconcileAction?: string;
+  corruptError?: { code: string; path: string };
+}
+
 export interface BackupImportResult {
   books: number
   recoveryFile?: string
   preferences: BackupPreferences
   recoveryId?: string
   assetSafe?: boolean
+  workspaceRevision?: string
   assetStats?: { movedOld: number; writtenNew: number }
   schema?: number
   targetSchema?: number

@@ -1,37 +1,20 @@
 import { DatabaseSync } from "node:sqlite";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { getDbPath } from "@/lib/db";
 import { sha256 } from "@/lib/provenance/hash";
 import { ApiError } from "@/lib/api-utils";
+import type { RecoveryEntry } from "@/lib/backup-format";
 import {
   canRollbackManifest,
   readRecoveryManifest,
   reconcileRecoveryManifest,
   recoveryDirectory,
+  writeRecoveryManifestAtomic,
   type RecoveryManifest,
   type RecoveryStatus,
 } from "./recovery-journal";
 import { recoveryApiError, toRecoveryApiError } from "./recovery-api";
-
-export interface RecoveryEntry {
-  recoveryId: string;
-  status: RecoveryStatus | "LEGACY" | "CORRUPT";
-  phase?: string;
-  createdAt: string;
-  reason?: string;
-  sourceBackupName?: string;
-  sourceSchema?: number;
-  assetSafe: boolean;
-  legacySnapshot: boolean;
-  assetCount: number;
-  dbSizeBytes: number;
-  recoveryFile: string;
-  canRollback: boolean;
-  canCleanup: boolean;
-  reconcileAction?: string;
-  corruptError?: { code: string; path: string };
-}
 
 function dataRoot(): string {
   return path.dirname(getDbPath());
@@ -84,6 +67,7 @@ async function journalEntry(id: string, manifest: RecoveryManifest): Promise<Rec
     status: manifest.status,
     phase: manifest.phase,
     createdAt: manifest.createdAt,
+    expiresAt: manifest.expiresAt,
     reason: manifest.reason,
     sourceBackupName: manifest.sourceBackupName,
     sourceSchema: manifest.dbSnapshot.schemaVersion,
@@ -94,6 +78,7 @@ async function journalEntry(id: string, manifest: RecoveryManifest): Promise<Rec
     recoveryFile: `recovery/${id}/db.sqlite`,
     canRollback: canRollbackManifest(manifest),
     canCleanup,
+    pinned: manifest.pinned,
     reconcileAction: reconciliation.action,
   }
 }
@@ -225,6 +210,61 @@ export async function validateRecoveryArtifacts(id: string, options: { allowRoll
     }
   }
   return { manifest, dir, dbPath, assetCount: manifest.assets.length }
+}
+
+export async function setRecoveryPinned(id: string, pinned: boolean): Promise<RecoveryEntry> {
+  const { manifest, dir } = await manifestFor(id)
+  if (manifest.status === "PREPARING" || manifest.status === "ROLLING_BACK") {
+    throw recoveryApiError(409, "RECOVERY_STATE_CONFLICT", "RECOVERY_IN_PROGRESS", `recovery.${id}.status`, "恢复事务进行中，不能修改固定状态")
+  }
+  const next = { ...manifest, pinned }
+  await writeRecoveryManifestAtomic(dir, next)
+  return journalEntry(id, next)
+}
+
+async function directorySize(dir: string): Promise<number> {
+  let total = 0
+  let names: string[]
+  try { names = await readdir(dir) } catch { return 0 }
+  for (const name of names) {
+    const target = path.join(dir, name)
+    const info = await lstat(target).catch(() => null)
+    if (!info) continue
+    total += info.isDirectory() ? await directorySize(target) : info.size
+  }
+  return total
+}
+
+/** Conservative GC: pinned + newest N + newest READY are always retained. */
+export async function pruneRecoveryEntries(options: { keep?: number; olderThanDays?: number } = {}): Promise<{ removed: number; freedBytes: number }> {
+  const entries = (await listRecoveryEntries()).filter((entry) => entry.status !== "CORRUPT")
+  const keep = Math.max(1, Math.min(10, Math.floor(Number.isFinite(options.keep) ? options.keep! : 3)))
+  const olderThanDays = Math.max(1, Math.min(365, Math.floor(Number.isFinite(options.olderThanDays) ? options.olderThanDays! : 7)))
+  const cutoff = Date.now() - olderThanDays * 86400000
+  const ordered = [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const protectedIds = new Set(ordered.slice(0, keep).map((entry) => entry.recoveryId))
+  const newestReady = ordered.find((entry) => entry.status === "READY")
+  if (newestReady) protectedIds.add(newestReady.recoveryId)
+  let removed = 0
+  let freedBytes = 0
+  for (const entry of ordered) {
+    if (entry.pinned || protectedIds.has(entry.recoveryId)) continue
+    const expiredReady = entry.status === "READY" && Boolean(entry.expiresAt && Date.parse(entry.expiresAt) <= cutoff)
+    const expiredLegacy = entry.legacySnapshot && Date.parse(entry.createdAt) <= cutoff
+    const terminal = ["ROLLED_BACK", "FAILED_RECONCILED", "CLEANED"].includes(entry.status)
+    const expiredTerminal = terminal && Date.parse(entry.createdAt) <= cutoff
+    if (!expiredReady && !expiredLegacy && !expiredTerminal) continue
+    const dir = entry.legacySnapshot ? path.join(dataRoot(), entry.recoveryFile) : recoveryDirectory(recoveryRoot(), entry.recoveryId)
+    const size = await directorySize(dir)
+    try {
+      await cleanupRecovery(entry.recoveryId, true)
+    } catch {
+      continue
+    }
+    freedBytes += size
+    removed++
+  }
+  return { removed, freedBytes }
 }
 
 export async function cleanupRecovery(id: string, abandon: boolean): Promise<{ removed: boolean }> {

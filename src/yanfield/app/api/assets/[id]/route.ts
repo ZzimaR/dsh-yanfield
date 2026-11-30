@@ -1,4 +1,5 @@
 import { handle, notFound, ok } from "@/lib/api-utils";
+import { getWorkspaceRevision } from "@/lib/db";
 import { readAssetBytes, removeAssetFile } from "@/lib/universe/assets";
 
 export const runtime = "nodejs";
@@ -12,7 +13,10 @@ export const GET = handle<{ id: string }>(async (_request, { params }) => {
     headers: {
       "content-type": result.asset.mime,
       "content-length": String(result.asset.size),
-      "cache-control": "private, max-age=3600",
+      "cache-control": "private, no-store, max-age=0, must-revalidate",
+      "expires": "0",
+      "pragma": "no-cache",
+      "x-yanfield-revision": getWorkspaceRevision(),
       "x-content-type-options": "nosniff",
     },
   });

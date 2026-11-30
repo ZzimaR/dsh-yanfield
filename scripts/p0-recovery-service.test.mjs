@@ -69,6 +69,40 @@ try {
   assert.equal(entry.assetSafe, true)
   assert.equal((await service.validateRecoveryArtifacts(recoveryId)).assetCount, 1)
 
+  const pinned = await service.setRecoveryPinned(recoveryId, true)
+  assert.equal(pinned.pinned, true)
+  assert.equal((await service.getRecoveryEntry(recoveryId)).pinned, true)
+
+  async function writeJournal(id, status, createdAt, expiresAt) {
+    const journalDir = path.join(dir, "recovery", id)
+    await mkdir(journalDir, { recursive: true })
+    await writeFile(path.join(journalDir, "db.sqlite"), dbBytes)
+    await writeRecoveryManifestAtomic(journalDir, {
+      ...manifest,
+      recoveryId: id,
+      status,
+      phase: "DONE",
+      createdAt,
+      expiresAt,
+      assets: [],
+      pinned: false,
+    })
+  }
+
+  const pinnedManifest = { ...manifest, createdAt: "2026-11-01T12:00:00.000Z", expiresAt: "2026-11-02T12:00:00.000Z", pinned: true }
+  await writeRecoveryManifestAtomic(recoveryDir, pinnedManifest)
+  await writeJournal("recovery-newest-ready", "READY", "2026-11-29T12:00:00.000Z", "2026-12-06T12:00:00.000Z")
+  await writeJournal("recovery-old-ready", "READY", "2026-11-01T12:00:00.000Z", "2026-11-02T12:00:00.000Z")
+  await writeJournal("recovery-old-terminal", "ROLLED_BACK", "2026-11-01T12:00:00.000Z", "2026-11-02T12:00:00.000Z")
+  const pruned = await service.pruneRecoveryEntries({ keep: 1, olderThanDays: 1 })
+  assert.equal(pruned.removed, 2)
+  assert.ok(pruned.freedBytes > 0)
+  const remaining = new Set((await service.listRecoveryEntries()).map(item => item.recoveryId))
+  assert.equal(remaining.has(recoveryId), true)
+  assert.equal(remaining.has("recovery-newest-ready"), true)
+  assert.equal(remaining.has("recovery-old-ready"), false)
+  assert.equal(remaining.has("recovery-old-terminal"), false)
+
   await assert.rejects(service.getRecoveryEntry("../escape"), (error) => {
     assert.equal(error.status, 400)
     assert.equal(error.details.code, "RECOVERY_INVALID")

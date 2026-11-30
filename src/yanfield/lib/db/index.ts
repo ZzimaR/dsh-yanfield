@@ -601,6 +601,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_novel ON agent_runs(novel_id, created_
 
 export type DB = DatabaseSync;
 
+const WORKSPACE_REVISION_KEY = "workspace.revision";
+
 let dbInstance: DB | null = null;
 
 function columnsOf(db: DB, table: string): Set<string> {
@@ -919,6 +921,33 @@ export function closeDatabase(): void {
   if (!dbInstance) return;
   dbInstance.close();
   dbInstance = null;
+}
+
+/** Persistent cache-busting token for workspace-wide replacements such as restore/rollback. */
+export function getWorkspaceRevision(): string {
+  const row = get<{ value: string }>("SELECT value FROM app_settings WHERE key = ?", [WORKSPACE_REVISION_KEY]);
+  if (row) {
+    try {
+      const value: unknown = JSON.parse(row.value);
+      if (typeof value === "string" && /^[a-f0-9-]{36}$/i.test(value)) return value;
+    } catch {
+      /* Replace a malformed value below. */
+    }
+  }
+  return writeWorkspaceRevision(randomUUID());
+}
+
+/** Generate a fresh token even when the restored database contains an older revision. */
+export function bumpWorkspaceRevision(): string {
+  return writeWorkspaceRevision(randomUUID());
+}
+
+function writeWorkspaceRevision(revision: string): string {
+  run(
+    "INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+    [WORKSPACE_REVISION_KEY, JSON.stringify(revision), nowIso()],
+  );
+  return revision;
 }
 
 export function getDb(): DB {

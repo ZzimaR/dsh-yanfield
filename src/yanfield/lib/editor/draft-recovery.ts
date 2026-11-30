@@ -45,3 +45,11 @@ export function removeMatchingRecoveryDraft(storage: DraftStorage, draft: Chapte
   const saved = readRecoveryDraft(storage, draft.chapterId);
   if (saved && sameChapterDraft(saved, draft)) storage.removeItem(KEY_PREFIX + draft.chapterId);
 }
+
+/** A whole-workspace restore invalidates every browser recovery draft. */
+export function clearRecoveryDrafts(storage: Pick<Storage, "length" | "key" | "removeItem">): void {
+  for (let index = storage.length - 1; index >= 0; index -= 1) {
+    const key = storage.key(index);
+    if (key?.startsWith(KEY_PREFIX)) storage.removeItem(key);
+  }
+}

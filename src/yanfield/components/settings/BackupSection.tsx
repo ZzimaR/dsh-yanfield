@@ -5,6 +5,7 @@ import { Download, HardDriveDownload, Upload } from "lucide-react"
 import { Button, Card, ConfirmDialog, Dialog, Input, useToast } from "@/components/ui/kit"
 import { useEditorSaveGuard } from "@/lib/editor/navigation"
 import { apiUrl, notifyBackupRestored, notifyDataChanged, parseResponse } from "@/lib/client/api"
+import { setWorkspaceRevision } from "@/lib/client/workspace-revision"
 import { useLocale, useT } from "@/lib/i18n"
 import { BACKUP_EXTENSION, MAX_BACKUP_FILE, type BackupImportResult, type BackupPreview } from "@/lib/backup-format"
 import { readBackupPreferences, writeBackupPreferences } from "@/lib/backup-preferences"
@@ -184,6 +185,7 @@ export function BackupSection({ novels, saveSettings, refresh }: BackupSectionPr
       setPreview(null)
       setPassword("")
       if (mode === "restore") {
+        setWorkspaceRevision(result.workspaceRevision)
         notifyBackupRestored()
         toast({ title: tr("整库恢复完成"), description: tr("恢复前的数据库备份已保存到数据目录。"), tone: "success" })
       } else {
