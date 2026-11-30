@@ -133,8 +133,8 @@ A map node can project an existing place card or stand alone. The item ledger us
 - **Revision candidates**: audit reports never edit the manuscript directly. Generate revision candidates through the existing Agent review/apply flow.
 - **Local provenance**: chapter-level SHA-256 chains store normalized text, algorithm identifiers, source update time, and the previous hash. Current chapters and historical versions can be recorded, verified, and exported as JSON evidence packages.
 - **Evidence boundary**: local integrity evidence does not prove authorship, originality, creation time, or ownership, and is not notarization or a trusted timestamp. Chapters/books with provenance records cannot be deleted until those records are exported or removed.
-- **Trial packs**: exports contain only chapter titles and sanitized manuscript text in JSON, never API keys, absolute paths, outlines, cards, archives, chats, or AI logs.
-- **Reader comments**: comments anchor to normalized text ranges and quotes, support one reply level, open/resolved states, and stale-anchor warnings. Imports are transactional, deduplicated by external ID, and reject conflicts without editing the manuscript.
+- **Trial packs**: exports contain only chapter titles and sanitized manuscript text in JSON; v2 also records paragraph offsets and fingerprints, never API keys, absolute paths, outlines, cards, archives, chats, or AI logs.
+- **Reader comments**: comments anchor to text ranges and quotes, support one reply level, open/resolved states, and anchor status. After edits, returned comments relocate by exact range, paragraph fingerprint, or a unique fuzzy match; unmatched comments become chapter notes. Imports are transactional, deduplicated by external ID, and reject conflicts without editing the manuscript.
 
 The first model audit uses a bounded chapter sample and clearly marks truncation for very long books; rules still cover the full book. Trial packs over 500 chapters are rejected and should be split.
 
@@ -197,6 +197,7 @@ Electron and electron-builder download binaries from GitHub by default. For rest
 - `npm run smoke:m42`: global chapter order, intensity derivation, foreshadow issues, board conflict checks, scene-pack visibility, graph timeline, and AI pack retries.
 - `npm run smoke:m43`: universes/maps/assets on v14, cross-book/universe validation, map cycles, asset safety, asset backup/copy remapping, and v13 backup compatibility.
 - `npm run smoke:m44`: rule/model audits, evidence validation, cancellation, provenance chains, trial-pack redaction, comment conflicts, v14 backup remapping, and v13 compatibility.
+- `npm run test:p0`: locked sentences, asset-safe recovery, trial-comment relocation, and workspace mutation guards.
 - `npm run smoke:m45`: sandbox temporary results/explicit saves, branch cycles and unique selection, writers' room, style arena, cancellation recovery, MCP protocol/allowlist/untrusted receipts, v14 backup remapping, and v13 compatibility.
 - `npm run smoke:m51`: EPUB ZIP/mimetype/OPF/NAV/NCX, book/volume/chapter/range order, XHTML sanitization, metadata, determinism, and Markdown compatibility.
 - `npm run smoke:m52`: v14 per-book manuscript deltas, save/import/version-restore/delete, trends/streaks/goals, CSV/JSON safety, backup remapping, and v13 compatibility.

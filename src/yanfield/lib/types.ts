@@ -1229,12 +1229,22 @@ export interface ReaderComment {
   updatedAt: string;
 }
 
+export interface TrialParagraph {
+  index: number;
+  startOffset: number;
+  endOffset: number;
+  /** sha256(normalizeParagraph(text)) */
+  hash: string;
+}
+
 export interface TrialChapter {
   id: string;
   title: string;
   contentHtml: string;
   contentText: string;
   contentHash: string;
+  /** Trial protocol v2; v1 packs omit this field. */
+  paragraphs?: TrialParagraph[];
 }
 
 export interface TrialComment {
@@ -1248,11 +1258,16 @@ export interface TrialComment {
   authorName: string;
   status: ReaderCommentStatus;
   createdAt: string;
+  /** Trial protocol v2 relocation hints; v1 comments omit them. */
+  paragraphIndex?: number;
+  paragraphHash?: string;
+  prefix?: string;
+  suffix?: string;
 }
 
 export interface TrialCommentImport {
   format: "yanfield-comments";
-  version: 1;
+  version: 1 | 2;
   novelId: string;
   exportedAt: string;
   comments: TrialComment[];
@@ -1260,7 +1275,7 @@ export interface TrialCommentImport {
 
 export interface TrialPack {
   format: "yanfield-trial";
-  version: 1;
+  version: 1 | 2;
   novelId: string;
   title: string;
   exportedAt: string;

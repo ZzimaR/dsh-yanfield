@@ -197,7 +197,7 @@ try {
   assert.equal((await post("/trial-pack/import", commentFile)).skipped, 2)
   const conflictFile = structuredClone(commentFile)
   conflictFile.comments[0].body = "冲突内容"
-  assert.equal((await call("/trial-pack/import", { method: "POST", body: conflictFile })).status, 400)
+  assert.equal((await call("/trial-pack/import", { method: "POST", body: conflictFile })).status, 409)
   const crossChapter = structuredClone(commentFile)
   crossChapter.comments = [{ ...crossChapter.comments[0], id: "cross-root", chapterId: chapter1.id }, { ...crossChapter.comments[1], id: "cross-reply", chapterId: chapter2.id, parentId: "cross-root", quote: "账本又少了一页", startOffset: 0, endOffset: 7 }]
   assert.equal((await call("/trial-pack/import", { method: "POST", body: crossChapter })).status, 400)
