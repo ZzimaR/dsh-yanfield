@@ -141,7 +141,7 @@ export function SettingsDialog({ open, onClose, section }: SettingsDialogProps) 
               </select>
             </div>
 
-            <div ref={contentRef} className="scroll-thin @container/settings min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 @min-[720px]/settings:px-6 @min-[720px]/settings:py-5">
+            <div ref={contentRef} data-yf-layout="settings" className="scroll-thin @container/settings min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 @min-[720px]/settings:px-6 @min-[720px]/settings:py-5">
               {settingsApi.loading && !editor.settings ? (
                 <div className="space-y-4">
                   <Skeleton className="h-24 w-full" />

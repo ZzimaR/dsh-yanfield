@@ -72,6 +72,8 @@ interface EditorCanvasProps {
   aiBar?: React.ReactNode;
   review?: {run:AgentRun;changeId:string}|null;
   onCloseReview?:()=>void;
+  /** 窄屏抽屉/弹层打开时隐藏选区工具条 */
+  selectionToolbarHidden?: boolean;
 }
 
 const EMPTY_SELECTION: SelectionInfo = { text: "", from: 0, to: 0, empty: true };
@@ -165,6 +167,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     aiBar,
     review,
     onCloseReview,
+    selectionToolbarHidden,
   } = props;
 
   const tr = useT();
@@ -497,7 +500,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} onAskAi={onAskAi} />
+      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
     </div>
   );
 }

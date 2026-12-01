@@ -88,7 +88,7 @@ export function ReviewWorkbenchHost({
               label: <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap"><Icon className="size-3.5 shrink-0" aria-hidden />{tr(label)}</span>,
             }))}
           />
-          <div className="min-h-0 min-w-0 flex-1">
+          <div data-yf-layout="review" className="min-h-0 min-w-0 flex-1">
             {active.tab === "audit" ? (
               <AuditPanel
                 novelId={novelId}

@@ -103,7 +103,7 @@ export function ReaderPanel({ novelId, currentChapterId, chapters, flush, select
   }
 
   return (
-    <div className="@container/reader space-y-4 p-3 @min-[640px]/reader:p-4">
+    <div data-yf-layout="reader" className="@container/reader space-y-4 p-3 @min-[640px]/reader:p-4">
       <Card className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>

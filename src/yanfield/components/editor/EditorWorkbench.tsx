@@ -1049,6 +1049,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 onEditorReady={handleEditorReady}
                 onSelectionChange={setSelection}
                 onAskAi={requestAiFocus}
+                selectionToolbarHidden={narrowDrawer !== "none"}
                 onExitImmersive={exitImmersive}
                 onSave={saveChapter}
                 review={review}

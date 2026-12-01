@@ -1,6 +1,7 @@
 .bar {
   container-type: inline-size;
-  height: 36px;
+  height: calc(36px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   flex-shrink: 0;
 }
 .content {

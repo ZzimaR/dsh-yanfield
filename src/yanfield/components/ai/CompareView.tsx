@@ -118,7 +118,7 @@ export function CompareView({
         </div>
       </div>
     }>
-      <div className="@container/compare space-y-4 p-4">
+      <div data-yf-layout="compare" className="@container/compare space-y-4 p-4">
         {ragWarning ? (
           <div role="status" className="flex items-start gap-1.5 rounded-md border border-danger/20 bg-danger/5 px-3 py-2 text-[11.5px] leading-relaxed text-ink-2">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden />

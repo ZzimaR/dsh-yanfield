@@ -302,7 +302,7 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
   const currentChapter = chapters.find((chapter) => chapter.id === currentChapterId);
 
   return (
-    <div className="@container/audit space-y-4 p-3 @min-[640px]/audit:p-4">
+    <div data-yf-layout="audit" className="@container/audit space-y-4 p-3 @min-[640px]/audit:p-4">
       <Card className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
