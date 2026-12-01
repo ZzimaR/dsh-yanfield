@@ -150,6 +150,18 @@ try {
   assert.equal(partialEvents.find((event) => event.type === "compare-done")?.status, "partial")
   assert.ok(partialEvents.some((event) => event.type === "target-end" && event.slotId === "b" && event.status === "error"))
 
+  await patch({ rag: { enabled: true, providerId: bad.id, model: "bad", topK: 3 } })
+  const degraded = await fetch(base + "/ai/agent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ novelId: novel.id, message: "灯塔", locale: "zh" }) })
+  const degradedEvents = sseEvents(await degraded.text())
+  const degradedRun = [...degradedEvents].reverse().find((event) => event.type === "agent")?.run
+  assert.equal(degradedRun?.ragStatus, "degraded")
+  assert.ok(degradedRun?.ragWarning?.code)
+  assert.match(degradedRun?.ragWarning?.message ?? "", /检索/)
+  const degradedCompare = await fetch(base + "/ai/compare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ novelId: novel.id, message: "x", targets: [{ slotId: "a", providerId: demo.id, model: "yanfield-demo" }, { slotId: "b", providerId: provider.id, model: "mock-embed" }] }) })
+  const degradedCompareEvents = sseEvents(await degradedCompare.text())
+  assert.equal(degradedCompareEvents.find((event) => event.type === "compare-start")?.ragStatus, "degraded")
+  await patch({ rag: { enabled: true, providerId: provider.id, model: "mock-embed", topK: 3 } })
+
   console.log("[yanfield] M3 smoke ok (FTS, RAG index/search/injection, graph/timeline, parallel compare + error isolation)")
 } catch (error) {
   failed = true

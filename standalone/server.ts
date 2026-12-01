@@ -21,6 +21,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { handleHttp } from "../src/http"
 import { ensureReady } from "../src/yanfield/lib/seed"
+import { reconcileInterruptedRuns } from "../src/yanfield/lib/db/runtime-reconcile"
 import { startBackupScheduler } from "../src/yanfield/lib/backup-schedule"
 import { reconcileRecoveryJournals } from "../src/yanfield/lib/backup/recovery-reconcile"
 import { mcpManager } from "../src/yanfield/lib/mcp/manager"
@@ -100,6 +101,7 @@ export async function startLocalServer(options: LocalServerOptions = {}): Promis
 
   await ensureReady()
   await reconcileRecoveryJournals().catch(() => undefined)
+  reconcileInterruptedRuns()
 
   const server = http.createServer((req, res) => {
     const url = (req.url ?? "/").split("?")[0]

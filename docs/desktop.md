@@ -22,17 +22,20 @@
 - 应用菜单提供打开备份、重新加载、缩放、全屏、检查更新、文档与关于。
 - 默认数据目录与独立版一致：Windows `%APPDATA%\Yanfield`；`YANFIELD_DB_PATH` 可覆盖。
 
-## API Key 加密
+## API Key 凭据库
 
-桌面壳安装 `safeStorage` 编解码器（Windows DPAPI / macOS Keychain / Linux libsecret），Provider 写入 SQLite 前加密为 `yf-enc:v1:` 前缀的密文，读取时透明解密。
+Provider API Key 不再写入 SQLite。业务库的 `providers.api_key` 列保留但恒为空；密钥按 `provider.id` 存放在数据目录下的 `secrets.enc.json`，与书稿库物理分离。
 
-- **独立服务与 DSH 插件没有系统密钥库 codec**：Provider API Key 会以明文保存在本机 SQLite 中。必须依赖操作系统账户权限、磁盘加密与数据目录访问控制；POSIX 平台启动时会把数据库目录收紧为 `0700`、数据库/WAL/SHM 为 `0600`。只监听回环并不等于密钥已加密。
-- **桌面系统加密不可用时不再静默**：启动时显示明确警告；该情况下 Key 同样以明文落盘。Linux 需安装并解锁 libsecret/keyring。
-- 旧库的明文 Key 继续可读，下一次写入时升级为密文。
-- 含 Key 的备份现在必须同时满足：整库范围、显式 `includeKeys=true`、密码 ≥8 字符；只设置密码不会再隐式包含 Key。备份文件本身仍经 AES-256-GCM 加密，导入后由目标系统重新加密。
-- 跨机器恢复时，源机器的 DPAPI/Keychain 密文无法在目标机器解密，需要重新填写 API Key。
-- **MCP `args`、AI 日志预览、聊天/正文不属于 Provider Key codec**：不要把密钥写进 MCP 参数或正文。无 Key 备份会遮蔽 MCP 参数中的常见密钥形式，但不会扫描作者正文；含 Key 备份需按敏感文件保管。
-- Provider 接口地址不能包含用户名/密码或密钥查询参数；更换地址/服务类型时必须重新填写 API Key，避免已存 Key 被转发到新端点。
+- **桌面版**：使用系统 `safeStorage`（Windows DPAPI / macOS Keychain / Linux libsecret）加密，`secretStorageMode=os_keychain`。系统加密不可用时，自动降级为本地独立主密钥文件（AES-256-GCM）并明确提示，不再以明文落库。
+- **独立版**：默认 AES-256-GCM + 同目录 `secrets.master.key`（`local_encrypted_vault`）。主密钥与密文同目录可防误备份/误拷数据库/WAL 泄露，但**不能防整个数据目录被整体拷走**；可设置 `YANFIELD_SECRET_KEY` 外部注入主密钥（`env_master_key`），此时不落主密钥文件。
+- **DSH 插件**：`YANFIELD_IN_DSH=1` 时 `DEEPSEEK_API_KEY` 不写入数据库或凭据库，运行时从环境变量只读解析（`host_env`）；用户手工保存的自定义 Provider Key 仍进入独立凭据库。
+- 冷启动会把旧库 `providers.api_key` 中的明文/旧密文迁入凭据库，回读确认后清空原列，并执行 `wal_checkpoint(TRUNCATE)` + `VACUUM` 清除残影。
+- `YANFIELD_SECRET_KEY` 变更、主密钥文件缺失或凭据解密失败时 fail-closed：拒绝覆盖凭据库并返回 `SECRET_STORE_UNAVAILABLE` / `SECRET_DECRYPT_FAILED`，需要重新填写 Key。
+- POSIX 平台会把 `secrets.enc.json` 与 `secrets.master.key` 收紧为 `0600`；Windows 依赖当前用户目录 ACL，不宣称 POSIX `0600` 语义。
+- 含 Key 的备份必须同时满足：整库范围、显式 `includeKeys=true`、密码 ≥8 字符；导出时从凭据库注入明文，导入时写回凭据库，数据库始终为空。无 Key 备份恢复时保留本机同 id 或同端点的 Key。
+- 跨机器恢复：凭据库不会随数据库一起迁移；含 Key 备份可恢复 Key，否则需重新填写。
+- **MCP `args`、AI 日志预览、聊天/正文不属于凭据库**：不要把密钥写进 MCP 参数或正文。无 Key 备份会遮蔽 MCP 参数中的常见密钥形式，但不会扫描作者正文；含 Key 备份需按敏感文件保管。
+- Provider 接口地址不能包含用户名/密码或密钥查询参数；远程明文 HTTP 携带 Key 会被拒绝。更换地址/服务类型时必须重新填写 API Key，避免已存 Key 被转发到新端点。
 - Electron 45 废弃同步 `safeStorage` API；当前固定主版本使用同步接口，后续升级应迁移到异步 codec。
 
 ## `.yanfield` 文件关联

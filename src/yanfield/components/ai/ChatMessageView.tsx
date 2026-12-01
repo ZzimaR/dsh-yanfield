@@ -134,7 +134,7 @@ export const ChatMessageView = React.memo(function ChatMessageView({
             <div className="flex items-start gap-2 text-danger">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words font-medium">
-                {message.errorTitle || message.error}
+                {tr(message.errorTitle || message.error)}
               </span>
               {canRetry ? (
                 <button

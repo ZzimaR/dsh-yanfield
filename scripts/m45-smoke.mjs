@@ -75,6 +75,12 @@ const mock = http.createServer((req, res) => {
     const body = JSON.parse(raw || "{}")
     lastMessages = body.messages || []
     const system = String(lastMessages.find((message) => message.role === "system")?.content ?? "")
+    if (mockMode === "roundtable-partial" && (system.includes("fiction writer") || system.includes("写手"))) {
+      res.statusCode = 502
+      res.setHeader("content-type", "application/json")
+      res.end(JSON.stringify({ error: { message: "writer unavailable" } }))
+      return
+    }
     const reply = () => {
       if (res.destroyed) return
       res.setHeader("content-type", "text/event-stream")
@@ -195,8 +201,29 @@ try {
   const roundtableEvents = await sse(`/sandboxes/${sandbox.id}/generate`, { novelId: novel.id, mode: "roundtable", locale: "zh" })
   const roundtable = roundtableEvents.find((event) => event.type === "sandbox-done")
   assert.equal(roundtable.branches.length, 3)
+  assert.equal(roundtable.totalParticipants, 3)
+  assert.equal(roundtable.succeededCount, 3)
+  assert.equal(roundtable.failedParticipants.length, 0)
   assert.equal((await get(`/sandboxes/${sandbox.id}/branches?novelId=${novel.id}`)).items.length, 3)
-  const changedInput = await patch(`/sandboxes/${sandbox.id}?novelId=${novel.id}`, { prompt: "改变剧情问题", expectedUpdatedAt: roundtable.sandbox.updatedAt })
+  mockMode = "roundtable-partial"
+  const partialEvents = await sse(`/sandboxes/${sandbox.id}/generate`, { novelId: novel.id, mode: "roundtable", locale: "zh" })
+  const partial = partialEvents.find((event) => event.type === "sandbox-done")
+  assert.equal(partial.branches.length, 2)
+  assert.equal(partial.totalParticipants, 3)
+  assert.equal(partial.succeededCount, 2)
+  assert.equal(partial.failedParticipants.length, 1)
+  assert.equal(partial.failedParticipants[0].role, "写手")
+  assert.ok(partial.failedParticipants[0].errorCode)
+  assert.equal(partial.failedParticipants[0].retryable, true)
+  assert.equal(partial.sandbox.status, "complete")
+  assert.equal(partial.sandbox.error, "")
+  mockMode = "normal"
+  const retryEvents = await sse(`/sandboxes/${sandbox.id}/generate`, { novelId: novel.id, mode: "roundtable", locale: "zh", roles: ["写手"] })
+  const retry = retryEvents.find((event) => event.type === "sandbox-done")
+  assert.equal(retry.branches.length, 1)
+  assert.match(retry.branches[0].label, /写手/)
+  assert.equal(retry.failedParticipants.length, 0)
+  const changedInput = await patch(`/sandboxes/${sandbox.id}?novelId=${novel.id}`, { prompt: "改变剧情问题", expectedUpdatedAt: retry.sandbox.updatedAt })
   assert.equal(changedInput.inputFingerprint, "")
   const staleRoundtable = roundtable.branches[0]
   assert.equal((await call(`/sandboxes/${sandbox.id}/branches?novelId=${novel.id}`, { method: "POST", body: { label: staleRoundtable.label, premise: staleRoundtable.premise, consequences: staleRoundtable.consequences, recommendation: staleRoundtable.recommendation, source: staleRoundtable.source, inputFingerprint: staleRoundtable.inputFingerprint, expectedUpdatedAt: changedInput.updatedAt } })).status, 409)

@@ -22,17 +22,20 @@ The plain local service is still available: run `npm run build:standalone`, then
 - The application menu provides Open backup, Reload, Zoom, Full screen, Check for updates, Documentation, and About.
 - The default data directory matches the standalone app: `%APPDATA%\Yanfield` on Windows. `YANFIELD_DB_PATH` overrides it.
 
-## API key encryption
+## API key vault
 
-The desktop shell installs a `safeStorage` codec (Windows DPAPI / macOS Keychain / Linux libsecret). Provider keys are stored in SQLite as `yf-enc:v1:` ciphertext and transparently decrypted on read.
+Provider API keys are no longer written to SQLite. The `providers.api_key` column remains for schema compatibility but is always empty; keys are stored by `provider.id` in `secrets.enc.json` in the data directory, physically separate from the manuscript database.
 
-- **The standalone server and DSH plugin have no OS keychain codec**: provider API keys are stored as plaintext in the local SQLite database. Protect them with OS account permissions, disk encryption, and data-directory access control. On POSIX, startup restricts the database directory to `0700` and the database/WAL/SHM files to `0600`. Loopback-only networking does not encrypt keys at rest.
-- **Unavailable desktop encryption is no longer silent**: startup shows an explicit warning and keys fall back to plaintext in that case. On Linux, install and unlock libsecret/keyring.
-- Legacy plaintext keys remain readable and are upgraded on the next write.
-- A backup containing keys now requires full-library scope, explicit `includeKeys=true`, and a password of at least 8 characters. A password alone no longer implicitly includes keys. The file itself remains AES-256-GCM encrypted, and the target system re-encrypts imported keys.
-- After migrating to another machine, DPAPI/Keychain ciphertext from the source machine cannot be decrypted; re-enter the API keys.
-- **MCP `args`, AI log previews, chats, and manuscript text are outside the provider-key codec**: never put secrets in MCP arguments or prose. Keyless backups redact common secret forms in MCP arguments but do not scan author text; treat key-inclusive backups as sensitive files.
-- Provider endpoints cannot contain usernames/passwords or secret query parameters. Changing the endpoint or service type requires re-entering the API key so a stored key is never forwarded to a new endpoint.
+- **Desktop**: keys are encrypted with the system `safeStorage` service (Windows DPAPI / macOS Keychain / Linux libsecret), `secretStorageMode=os_keychain`. If system encryption is unavailable, Yanfield falls back to a local master-key file (AES-256-GCM) with an explicit warning instead of storing plaintext.
+- **Standalone**: AES-256-GCM with `secrets.master.key` in the same folder (`local_encrypted_vault`). Keeping the key and ciphertext together protects against accidentally backing up or copying the database/WAL, but **not against copying the whole data directory**. Set `YANFIELD_SECRET_KEY` to inject the master key externally (`env_master_key`); no master-key file is written in that mode.
+- **DSH plugin**: with `YANFIELD_IN_DSH=1`, `DEEPSEEK_API_KEY` is never written to the database or vault; it is resolved read-only from the environment at runtime (`host_env`). Custom provider keys saved by the user still go to the separate vault.
+- On cold start, legacy `providers.api_key` values are moved into the vault, verified by reading them back, then cleared from SQLite with `wal_checkpoint(TRUNCATE)` + `VACUUM` to remove residual plaintext.
+- Changing `YANFIELD_SECRET_KEY`, a missing master-key file, or a decryption failure fails closed: Yanfield refuses to overwrite the vault and returns `SECRET_STORE_UNAVAILABLE` / `SECRET_DECRYPT_FAILED`; re-enter the key.
+- On POSIX, `secrets.enc.json` and `secrets.master.key` are restricted to `0600`. Windows relies on the current user's directory ACL; it does not claim POSIX `0600` semantics.
+- A backup containing keys requires full-library scope, explicit `includeKeys=true`, and a password of at least 8 characters. Export injects plaintext from the vault; import writes keys back to the vault while the database stays empty. A keyless restore keeps a local key with the same provider id or endpoint.
+- The vault is not migrated with the database. Use a key-inclusive backup to move keys, or re-enter them on the target machine.
+- **MCP `args`, AI log previews, chats, and manuscript text are outside the vault**: never put secrets in MCP arguments or prose. Keyless backups redact common secret forms in MCP arguments but do not scan author text; treat key-inclusive backups as sensitive files.
+- Provider endpoints cannot contain usernames/passwords or secret query parameters, and remote plaintext HTTP with a key is rejected. Changing the endpoint or service type requires re-entering the API key so a stored key is never forwarded to a new endpoint.
 - Electron 45 deprecates the synchronous `safeStorage` API. The current major pin uses the synchronous interface; a later upgrade should move to an async codec.
 
 ## `.yanfield` file association

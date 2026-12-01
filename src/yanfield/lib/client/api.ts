@@ -225,7 +225,7 @@ export function streamStyleArena(req: { novelId: string; chapterId?: string | nu
   return fetch(apiUrl("/api/ai/style-arena"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: handlers.signal }).then((res) => consumeSse(res, handlers));
 }
 
-export function streamSandbox(req: { novelId: string; sandboxId: string; mode: "model" | "roundtable"; locale?: "zh" | "en"; expectedUpdatedAt?: string }, handlers: StreamHandlers<import("@/lib/types").SandboxStreamEvent>): Promise<void> {
+export function streamSandbox(req: { novelId: string; sandboxId: string; mode: "model" | "roundtable"; locale?: "zh" | "en"; expectedUpdatedAt?: string; roles?: string[] }, handlers: StreamHandlers<import("@/lib/types").SandboxStreamEvent>): Promise<void> {
   return fetch(apiUrl(`/api/sandboxes/${encodeURIComponent(req.sandboxId)}/generate`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal: handlers.signal }).then((res) => consumeSse(res, handlers));
 }
 

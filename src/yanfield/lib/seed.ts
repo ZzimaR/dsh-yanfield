@@ -21,6 +21,7 @@ import {
 } from "./defaults";
 import * as repo from "./repo";
 import { recoverInterruptedSandboxes } from "./sandbox/repo";
+import { reconcileInterruptedRuns } from "./db/runtime-reconcile";
 import type { AppSettings, Novel, ProviderConfig, Volume } from "./types";
 import { DEFAULT_APP_SETTINGS } from "./types";
 
@@ -43,6 +44,7 @@ export async function ensureReady(): Promise<void> {
 async function initialize(): Promise<void> {
   const firstRun = !get("SELECT 1 FROM app_settings WHERE key = 'app'");
   recoverInterruptedSandboxes();
+  reconcileInterruptedRuns();
   repo.ensureBuiltinPresets(BUILTIN_PRESETS);
   ensureDefaultSettings();
   ensureDemoProvider();

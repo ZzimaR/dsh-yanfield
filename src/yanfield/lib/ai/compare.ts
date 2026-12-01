@@ -4,7 +4,7 @@ import { assembleContext } from "@/lib/ai/context";
 import { mergeContextConfig } from "@/lib/ai/engine";
 import { agentPreamble, withLanguageDirective } from "@/lib/ai/prompts";
 import { redactProviderEndpoint, streamCompletion, type AiMessage } from "@/lib/ai/provider";
-import { formatRagContext, searchRag } from "@/lib/ai/rag";
+import { retrieveRag } from "@/lib/ai/rag-status";
 import { modelThinking } from "@/lib/ai/thinking";
 import * as repo from "@/lib/repo";
 import { estimateTokens, uid } from "@/lib/ui/cn";
@@ -42,17 +42,26 @@ export async function* runCompare(request: CompareRequest, signal?: AbortSignal)
   const targets = resolveTargets(request.targets)
   const config = mergeContextConfig(request.context)
   const context = assembleContext({ novelId: novel.id, chapterId: request.chapterId, config, selection: request.selection, mentions: request.mentions })
-  let ragText = ""
-  if (repo.getSettings().rag.enabled) {
-    try { ragText = formatRagContext(await searchRag(novel.id, request.message, request.chapterId)) } catch { ragText = "" }
-  }
+  const rag = await retrieveRag({
+    novelId: novel.id,
+    query: request.message,
+    chapterId: request.chapterId,
+    enabled: repo.getSettings().rag.enabled,
+  })
+  const ragText = rag.text
   const locale = request.locale ?? "zh"
   const messages: AiMessage[] = [
     { role: "system", content: withLanguageDirective(`You are a writing assistant. Answer the author's request directly in one pass. Do not claim to have changed files.\n${agentPreamble("supervisor", repo.getSettings())}\n${context.text}${ragText ? `\n${ragText}` : ""}`, locale) },
     { role: "user", content: request.message },
   ]
   const runId = uid("cmp")
-  yield { type: "compare-start", runId, targets: targets.map(({ slotId, providerId, model, providerName }) => ({ slotId, providerId, model, providerName })) }
+  yield {
+    type: "compare-start",
+    runId,
+    targets: targets.map(({ slotId, providerId, model, providerName }) => ({ slotId, providerId, model, providerName })),
+    ragStatus: rag.status,
+    ragWarning: rag.warning,
+  }
 
   const queue: CompareStreamEvent[] = []
   const outcomes = new Map<string, { status: "complete" | "error" | "aborted" | "timeout"; usage: AiUsage }>()

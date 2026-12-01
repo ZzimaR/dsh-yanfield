@@ -30,7 +30,7 @@ import { handToAssistant } from "@/lib/editor/hand-off";
 import type { SelectionInfo } from "@/lib/editor/types";
 import { getYanfieldLocale, useT, type Translate } from "@/lib/i18n";
 import { cn, formatDateTime } from "@/lib/ui/cn";
-import type { Chapter, SandboxBranch, StorySandbox } from "@/lib/types";
+import type { Chapter, SandboxBranch, SandboxFailedParticipant, StorySandbox } from "@/lib/types";
 import { branchReference, buildBranchTree, continueFromBranch, isAbortError } from "./helpers";
 
 type SandboxMode = "model" | "roundtable";
@@ -215,6 +215,7 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
   const [chapterId, setChapterId] = React.useState<string | null>(currentChapterId);
   const [parentId, setParentId] = React.useState<string | null>(null);
   const [temporaryBranches, setTemporaryBranches] = React.useState<SandboxBranch[]>([]);
+  const [failedParticipants, setFailedParticipants] = React.useState<SandboxFailedParticipant[]>([]);
   const [viewedBranchKey, setViewedBranchKey] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
   const [settingsBusy, setSettingsBusy] = React.useState(false);
@@ -260,6 +261,7 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
     setSettingsBusy(false);
     setBranchBusyId(null);
     setTemporaryBranches([]);
+    setFailedParticipants([]);
     setViewedBranchKey(null);
     setParentId(null);
     setProgress("");
@@ -389,13 +391,14 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
     }
   }
 
-  async function generate(): Promise<void> {
+  async function generate(retryRoles?: string[]): Promise<void> {
     if (!sandbox || generating) return;
     const target = sandbox;
     const controller = new AbortController();
     abortRef.current = controller;
     setGenerating(true);
     setError("");
+    if (!retryRoles?.length) setFailedParticipants([]);
     setProgress(tr("正在准备推演…"));
     try {
       await flush();
@@ -430,9 +433,9 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
       }
       if (sandboxIdRef.current !== target.id) return;
       mergeSandbox(latest);
-      setTemporaryBranches([]);
-      setViewedBranchKey(null);
-      await streamSandbox({ novelId, sandboxId: current.id, mode, locale: getYanfieldLocale(), expectedUpdatedAt: current.updatedAt }, {
+      if (!retryRoles?.length) setTemporaryBranches([]);
+      if (!retryRoles?.length) setViewedBranchKey(null);
+      await streamSandbox({ novelId, sandboxId: current.id, mode, locale: getYanfieldLocale(), expectedUpdatedAt: current.updatedAt, roles: retryRoles }, {
         signal: controller.signal,
         onEvent: (event) => {
           if (!aliveRef.current || controller.signal.aborted) return;
@@ -442,10 +445,24 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
             setProgress(mode === "roundtable" ? tr("主编、写手与设定编辑正在分别推演…") : tr("正在探索可能的剧情走向…"));
           } else if (event.type === "sandbox-done") {
             mergeSandbox(event.sandbox);
-            setTemporaryBranches(event.branches);
-            setViewedBranchKey(event.branches[0] ? `temporary:${event.branches[0].id}` : null);
+            if (retryRoles?.length) {
+              setTemporaryBranches((current) => {
+                const labels = new Set(event.branches.map((branch) => branch.label));
+                return [...current.filter((branch) => !labels.has(branch.label)), ...event.branches];
+              });
+              setFailedParticipants((current) => {
+                const retried = new Set(retryRoles);
+                return [...current.filter((item) => !retried.has(item.role)), ...event.failedParticipants];
+              });
+            } else {
+              setTemporaryBranches(event.branches);
+              setFailedParticipants(event.failedParticipants);
+            }
+            if (event.branches[0]) setViewedBranchKey(`temporary:${event.branches[0].id}`);
             setProgress("");
-            if (event.branches.length) {
+            if (event.failedParticipants.length) {
+              toast({ title: tr("{count} 位角色生成失败", { count: event.failedParticipants.length }), tone: "error" });
+            } else if (event.branches.length) {
               toast({ title: tr("已生成 {count} 条临时分支", { count: event.branches.length }), tone: "success" });
             }
           } else if (event.type === "error") {
@@ -785,6 +802,32 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
                   </div>
                   {temporaryBranches.length ? <Button size="sm" variant="ghost" onClick={() => setDiscardTemporaryOpen(true)}>{tr("丢弃本次结果")}</Button> : null}
                 </div>
+                {failedParticipants.length ? (
+                  <div role="alert" className="rounded-md border border-danger/25 bg-danger/5 px-3 py-2 text-[11.5px] leading-5 text-ink-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-danger">{tr("{count} 位角色生成失败", { count: failedParticipants.length })}</span>
+                      {failedParticipants.some((item) => item.retryable) && !generating ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<RefreshCw className="size-3.5" aria-hidden />}
+                          onClick={() => void generate(failedParticipants.filter((item) => item.retryable).map((item) => item.role))}
+                        >
+                          {tr("重试失败角色")}
+                        </Button>
+                      ) : null}
+                    </div>
+                    <ul className="mt-1 space-y-0.5">
+                      {failedParticipants.map((item) => (
+                        <li key={`${item.role}:${item.errorCode}`} className="break-words">
+                          <span className="font-medium">{item.role}</span>
+                          <span className="text-ink-3"> · {item.errorCode}</span>
+                          {item.error ? <span className="text-ink-3"> · {tr(item.error)}</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 {temporaryBranches.length ? (
                   <div className="space-y-3">{temporaryBranches.map((branch) => renderBranch(branch, true))}</div>
                 ) : (
@@ -860,6 +903,7 @@ export function SandboxPanel({ novelId, currentChapterId, chapters, selection, f
         onClose={() => setDiscardTemporaryOpen(false)}
         onConfirm={() => {
           setTemporaryBranches([]);
+          setFailedParticipants([]);
           setViewedBranchKey(null);
           setDiscardTemporaryOpen(false);
           toast({ title: tr("本次结果已丢弃"), tone: "default" });

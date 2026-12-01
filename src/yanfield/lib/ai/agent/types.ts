@@ -1,4 +1,4 @@
-import type { AiUsage, ContextConfig } from "@/lib/types";
+import type { AiUsage, ContextConfig, RagStatus, RagWarning } from "@/lib/types";
 
 export type EntityKind = "chapter" | "blueprint" | "character" | "world" | "location" | "foreshadow" | "outline" | "volume-outline";
 export type Fields = Record<string, unknown>;
@@ -81,7 +81,8 @@ export interface AgentRun {
   sessionId?:string; messageId?:string;
   requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "scenePackText" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
   status: "running" | "ready" | "complete" | "aborted" | "error";
-  errorCode?:string; diagnostics?:AgentDiagnostic[];
+  errorCode?:string; diagnostics?:AgentDiagnostic[]; reconciledAt?:string;
+  ragStatus?:RagStatus; ragWarning?:RagWarning;
   progress?: {id:string;text:string;stepIndex:number}[];
   thoughts?: AgentThought[];
   linkTitles?: Record<string, string>;

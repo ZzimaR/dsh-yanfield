@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Columns2, Copy, Play, Square } from "lucide-react";
+import { CircleAlert, Columns2, Copy, Play, Square } from "lucide-react";
 import { Badge, Button, IconButton, Markdown, Sheet, Spinner, useToast } from "@/components/ui/kit";
 import { apiGet, streamAiCompare } from "@/lib/client/api";
 import { copyText } from "@/lib/ui/clipboard";
 import { useT } from "@/lib/i18n";
-import type { AiUsage, CompareStreamEvent, CompareTargetInput, ContextConfig, ProviderConfig } from "@/lib/types";
+import type { AiUsage, CompareStreamEvent, CompareTargetInput, ContextConfig, ProviderConfig, RagWarning } from "@/lib/types";
 
 interface Output {
   text: string;
@@ -41,6 +41,7 @@ export function CompareView({
   const [prompt, setPrompt] = React.useState("");
   const [outputs, setOutputs] = React.useState<Record<string, Output>>({});
   const [streaming, setStreaming] = React.useState(false);
+  const [ragWarning, setRagWarning] = React.useState<RagWarning | null>(null);
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
@@ -76,11 +77,13 @@ export function CompareView({
     abortRef.current = controller
     setStreaming(true)
     onStreamingChange(true)
+    setRagWarning(null)
     setOutputs(Object.fromEntries(selected.map((target) => [target.slotId, { text: "", reasoning: "", status: "pending" }])))
     try {
       await streamAiCompare({ novelId, chapterId, message: prompt.trim(), targets: selected, selection, mentions, context }, {
         signal: controller.signal,
         onEvent: (event: CompareStreamEvent) => {
+          if (event.type === "compare-start") setRagWarning(event.ragWarning ?? null)
           if (event.type === "target-start") setOutputs((current) => ({ ...current, [event.slotId]: { ...(current[event.slotId] ?? { text: "", reasoning: "", status: "pending" }), status: "streaming" } }))
           if (event.type === "target-delta") setOutputs((current) => ({ ...current, [event.slotId]: { ...(current[event.slotId] ?? { text: "", reasoning: "", status: "streaming" }), text: (current[event.slotId]?.text ?? "") + event.text } }))
           if (event.type === "target-reasoning") setOutputs((current) => ({ ...current, [event.slotId]: { ...(current[event.slotId] ?? { text: "", reasoning: "", status: "streaming" }), reasoning: (current[event.slotId]?.reasoning ?? "") + event.text } }))
@@ -116,6 +119,12 @@ export function CompareView({
       </div>
     }>
       <div className="space-y-4">
+        {ragWarning ? (
+          <div role="status" className="flex items-start gap-1.5 rounded-md border border-danger/20 bg-danger/5 px-3 py-2 text-[11.5px] leading-relaxed text-ink-2">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden />
+            <span className="break-words">{tr(ragWarning.message)}</span>
+          </div>
+        ) : null}
         <div className="rounded-md border border-line bg-surface-2/40 p-3">
           <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-[12px] font-medium text-ink"><Columns2 className="size-3.5 text-ink-3" aria-hidden />{tr("选择对比模型")}</h3><Badge tone={selected.length >= 2 ? "jade" : "gold"}>{tr("已选 {count} 个", { count: selected.length })}</Badge></div>
           {loading ? <Spinner size="sm" /> : (

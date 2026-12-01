@@ -18,7 +18,7 @@ import { displayAgentReply } from "./reply"
 import { getRun, saveRun } from "./store"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { openWorkspace } from "./workspace"
-import { formatRagContext, searchRag } from "@/lib/ai/rag"
+import { retrieveRag } from "@/lib/ai/rag-status"
 import { mcpReferencePrompt } from "@/lib/mcp/manager"
 
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
@@ -38,16 +38,20 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const window = model?.contextWindow ?? 0
   const reserve = config.maxTokens || model?.maxOutputTokens || 8000
   const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
-  let ragText = ""
-  if (repo.getSettings().rag.enabled && target.provider.kind !== "demo") {
-    try { ragText = formatRagContext(await searchRag(novel.id, request.message, request.chapterId)) } catch { ragText = "" }
-  }
+  const rag = await retrieveRag({
+    novelId: novel.id,
+    query: request.message,
+    chapterId: request.chapterId,
+    enabled: repo.getSettings().rag.enabled,
+  })
+  const ragText = rag.text
   const started = Date.now()
   const run: AgentRun = {
     id: uid("agent"), novelId: novel.id, chapterId: request.chapterId ?? null, request: request.message,
     status: "running", summary: "正在理解任务", error: "", steps: [], changes: [], references: [],
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: 0 },
     model: target.model, provider: target.provider.name, preview: "",
+    ragStatus: rag.status, ragWarning: rag.warning,
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
   const previousRunId = retry?.requestContext?.previousRunId ?? (retry ? undefined : request.previousRunId)

@@ -333,6 +333,10 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     {(thinking || completedThoughts) ? <div className="px-1 py-1">
       <ThinkingPreview text={thinking ? thought?.text ?? "" : ""} completed={completedThoughts} active={thinking} live={Boolean(streaming && running)} />
     </div> : null}
+    {run.ragStatus === "degraded" && run.ragWarning ? <div role="status" className="mx-1 mb-1 flex items-start gap-1.5 rounded-md border border-danger/20 bg-danger/5 px-2.5 py-1.5 text-[11px] leading-relaxed text-ink-2">
+      <CircleAlert className="mt-0.5 size-3 shrink-0 text-danger" aria-hidden />
+      <span className="break-words">{tr(run.ragWarning.message)}</span>
+    </div> : null}
     <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(chip)}</div>:null}/>
     {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(chip)}</div></details>:null}
     {reply.trim()?<AgentReply text={reply} streaming={Boolean(streamedText)}/>:null}

@@ -282,7 +282,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
           {tr("本地备份")}
         </h3>
         <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
-          {tr("全部书稿、设置和 API Key 都保存在下面这个数据库文件里{location}：", {
+          {tr("全部书稿和设置保存在下面这个数据库文件里{location}；API Key 不进入这个数据库。", {
             location: systemApi.data?.customDbPath ? tr("（自定义位置）") : "",
           })}
         </p>
@@ -292,9 +292,15 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
         <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
           {tr("备份时先停服，再复制整个文件夹（含可能存在的 -wal / -shm 文件）；运行中请使用 SQLite 在线备份，不要直接复制文件。")}
           {" "}
-          {isStandaloneApp()
-            ? tr("桌面版 API Key 由操作系统加密后写入数据库，请仍妥善保管数据库与备份。")
-            : tr("数据库包含明文 API Key，请妥善保管。")}
+          {systemApi.data?.secretStorageMode === "os_keychain"
+            ? tr("API Key 由操作系统凭据保险箱加密，独立存放在 secrets.enc.json，不进入书稿数据库。")
+            : systemApi.data?.secretStorageMode === "env_master_key"
+              ? tr("API Key 使用 YANFIELD_SECRET_KEY 派生的主密钥加密，独立存放在 secrets.enc.json，不进入书稿数据库。")
+              : systemApi.data?.secretStorageMode === "host_env"
+                ? tr("当前模型服务使用环境变量托管密钥，未写入本地数据库。")
+                : systemApi.data
+                  ? tr("API Key 使用本地独立主密钥文件（AES-256-GCM）加密，独立存放在 secrets.enc.json，不进入书稿数据库；主密钥与密文同目录，无法防止整个数据目录被整体拷走。")
+                  : null}
         </p>
         <div className="mt-2.5 flex flex-wrap gap-2">
           <Button

@@ -125,7 +125,7 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
 
   const apiKeyHint = provider
     ? tr("当前密钥：{key}；留空表示不修改。", { key: provider.hasKey ? provider.apiKeyMasked || tr("已设置") : tr("未设置") })
-    : tr("密钥只写入本机数据库，不会上传到任何服务器。");
+    : tr("密钥写入独立凭据库（secrets.enc.json），不会进入书稿数据库，也不会上传到任何服务器。");
 
   return (
     <Dialog

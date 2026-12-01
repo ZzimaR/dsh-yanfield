@@ -460,6 +460,12 @@ export interface AiUsage {
   reportedCost?: {amount:number;currency:"USD"|"CNY";complete:boolean};
 }
 
+export type RagStatus = "ok" | "degraded" | "unavailable";
+export interface RagWarning {
+  code: string;
+  message: string;
+}
+
 export type AiStreamEvent =
   | { type: "agent"; run: import("@/lib/ai/agent/types").AgentRun }
   | { type: "agent-preview"; runId: string; text: string }
@@ -482,7 +488,7 @@ export interface CompareTargetInfo extends CompareTargetInput {
 }
 
 export type CompareStreamEvent =
-  | { type: "compare-start"; runId: string; targets: CompareTargetInfo[] }
+  | { type: "compare-start"; runId: string; targets: CompareTargetInfo[]; ragStatus?: RagStatus; ragWarning?: RagWarning }
   | { type: "target-start"; slotId: string }
   | { type: "target-delta"; slotId: string; text: string }
   | { type: "target-reasoning"; slotId: string; text: string }
@@ -1374,10 +1380,25 @@ export interface McpToolInfo {
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
 }
 
+export interface SandboxFailedParticipant {
+  role: string;
+  status: "failed" | "aborted";
+  error: string;
+  errorCode: string;
+  retryable: boolean;
+}
+
 export type SandboxStreamEvent =
   | { type: "sandbox-start"; sandboxId: string }
   | { type: "sandbox-progress"; text: string }
-  | { type: "sandbox-done"; sandbox: StorySandbox; branches: SandboxBranch[] }
+  | {
+      type: "sandbox-done";
+      sandbox: StorySandbox;
+      branches: SandboxBranch[];
+      totalParticipants: number;
+      succeededCount: number;
+      failedParticipants: SandboxFailedParticipant[];
+    }
   | { type: "error"; message: string };
 
 export interface McpCallResult {

@@ -8,6 +8,7 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "长篇设定检索暂不可用，本次未参考历史向量记忆。": "Long-form context search is temporarily unavailable, so this reply did not use earlier vector memory.",
   "执行记录": "Activity log",
   "工具状态": "Tool status",
   "已应用 {count} 项改动。": { one: "Applied {count} change.", other: "Applied {count} changes." },
