@@ -219,15 +219,19 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
           )}
         </div>
         {form.kind === "harness" ? null : (
+        <>
         <Input
+          id="provider-api-key"
           label={provider ? tr("API Key（可选）") : tr("API Key")}
           type="password"
           autoComplete="off"
           value={form.apiKey}
           onChange={(event) => update("apiKey", event.target.value)}
           placeholder={provider ? tr("留空表示不修改") : "sk-…"}
-          hint={apiKeyHint}
+          aria-describedby="provider-api-key-hint"
         />
+        <p id="provider-api-key-hint" className="-mt-0.5 break-words text-[11px] leading-relaxed text-ink-3">{apiKeyHint}</p>
+        </>
         )}
         <ProviderModelsField
           models={form.models}

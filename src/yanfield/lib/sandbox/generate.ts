@@ -125,7 +125,10 @@ async function generateBranch(input: SandboxRequest, sandbox: StorySandbox, role
       retryable = error.status === 429 || error.status >= 500;
     }
     const raw = timedOut ? (locale === "en" ? "Sandbox generation timed out." : "沙盘生成超时。") : error instanceof Error ? error.message : String(error);
-    failure = redactProviderEndpoint(raw.replaceAll(target.provider.apiKey, "[redacted]")).slice(0, 500);
+    const visible = locale === "en" && /[\u3400-\u9fff]/.test(raw)
+      ? `The model service failed${error instanceof ProviderError ? ` (HTTP ${error.status})` : ""}. Retry later or switch model services.`
+      : raw;
+    failure = redactProviderEndpoint(visible.replaceAll(target.provider.apiKey, "[redacted]")).slice(0, 500);
     return { status: aborted ? "aborted" : "failed", error: failure, errorCode, retryable, usage };
   } finally {
     if (usage.estimatedTokens) {
