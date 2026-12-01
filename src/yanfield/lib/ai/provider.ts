@@ -10,13 +10,20 @@ import { redactSecrets } from "@/lib/security/redact";
  * 统一输出 ProviderChunk 流，由 engine 组装成 AiStreamEvent。
  */
 import type { ModelOption, ProviderConfig } from "@/lib/types";
+import { createRunDeadline, isAiTimeoutError, withStreamTimeouts } from "./async-timeouts";
+import { classifyProviderNetworkError, providerEndpointScope, providerTransportIssue } from "./endpoint-policy";
+import { parseSseLine } from "./stream-protocol";
 
 export class ProviderError extends Error {
   status: number;
-  constructor(message: string, status = 500) {
+  code?: string;
+  childCode?: string;
+  constructor(message: string, status = 500, details?: { code?: string; childCode?: string }) {
     super(message);
     this.name = "ProviderError";
     this.status = status;
+    this.code = details?.code;
+    this.childCode = details?.childCode;
   }
 }
 
@@ -48,6 +55,8 @@ export interface CompletionRequest {
   purpose?: "connection-test";
   /** Structured planner output only; prose generation must remain plain text. */
   outputFormat?: "json";
+  /** Agent follow-up turns may legitimately end with no new text after tool calls. */
+  allowEmpty?: boolean;
   disableThinking?: boolean;
   thinkingLevel?: ThinkingLevel;
   tools?: {name:string;description:string;parameters:Record<string,unknown>}[];
@@ -198,12 +207,46 @@ async function httpError(response: Response, provider: ProviderConfig): Promise<
   return new ProviderError(friendlyHttpMessage(response.status, raw, provider.name || provider.kind), response.status);
 }
 
-/** 统一超时：默认 3 分钟上不封顶（长篇续写可能较慢），与调用方的取消信号合并 */
-const DEFAULT_TIMEOUT_MS = 180000;
-function withTimeout(signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
-  if (!signal) return timeout;
-  return typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : signal;
+function assertProviderTransport(provider: ProviderConfig): void {
+  const issue = providerTransportIssue(provider.baseUrl, provider.apiKey);
+  if (issue) throw new ProviderError(issue.message, 400, { code: issue.code, childCode: issue.childCode });
+}
+
+function protocolError(message: string, childCode: string): ProviderError {
+  return new ProviderError(message, 502, { code: "AI_UPSTREAM_PROTOCOL_ERROR", childCode });
+}
+
+function streamError(message: string, code: string): ProviderError {
+  return new ProviderError(message, 502, { code, childCode: code });
+}
+
+function networkProviderError(error: unknown, provider: ProviderConfig): ProviderError | null {
+  const classified = classifyProviderNetworkError(error, providerEndpointScope(provider.baseUrl || (provider.kind === "deepseek" ? "https://api.deepseek.com" : "")));
+  return classified ? new ProviderError(classified.message, 503, { code: classified.code, childCode: classified.code }) : null;
+}
+
+function connectBudget(signal: AbortSignal | undefined, timeoutMs: number): {
+  signal: AbortSignal;
+  timedOut: () => boolean;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  let timedOut = false;
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.max(1, timeoutMs));
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    },
+  };
 }
 
 /** 推理型模型通常不接受 temperature / max_tokens 参数，直接省略避免 400 */
@@ -213,10 +256,11 @@ function isReasoningModel(model: string): boolean {
 
 async function* readSse(response: Response): AsyncGenerator<string> {
   const body = response.body;
-  if (!body) return;
+  if (!body) throw streamError("模型服务返回了空响应体", "AI_STREAM_TRUNCATED");
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let sawData = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -226,19 +270,27 @@ async function* readSse(response: Response): AsyncGenerator<string> {
       while (newline >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, "");
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith("data:")) {
-          const payload = line.slice(5).trim();
-          if (payload) yield payload;
+        const parsed = parseSseLine(line);
+        if (parsed.kind === "malformed") throw streamError("模型流式响应格式无效", "AI_STREAM_MALFORMED");
+        if (parsed.kind === "data" && parsed.payload) {
+          sawData = true;
+          yield parsed.payload;
         }
         newline = buffer.indexOf("\n");
       }
     }
-    const tail = buffer.trim();
-    if (tail.startsWith("data:")) {
-      const payload = tail.slice(5).trim();
-      if (payload) yield payload;
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      const parsed = parseSseLine(buffer);
+      if (parsed.kind === "malformed") throw streamError("模型流式响应格式无效", "AI_STREAM_MALFORMED");
+      if (parsed.kind === "data" && parsed.payload) {
+        sawData = true;
+        yield parsed.payload;
+      }
     }
+    if (!sawData) throw streamError("模型流式响应没有有效数据", "AI_STREAM_MALFORMED");
   } finally {
+    try { await reader.cancel(); } catch { /* already closed */ }
     reader.releaseLock();
   }
 }
@@ -254,6 +306,8 @@ function openAiChatUrl(provider: ProviderConfig): string {
 
 async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
   const { provider, model, messages, temperature, maxTokens, signal } = request;
+  assertProviderTransport(provider);
+  const connectTimeoutMs = providerEndpointScope(provider.baseUrl) === "local" ? 60_000 : 30_000;
   const reasoning = isReasoningModel(model);
   const params=thinkingParameters(provider,model,request.thinkingLevel);
   const profile=thinkingProfile(provider,model);
@@ -281,12 +335,26 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
           max_tokens: maxTokens && maxTokens > 0 ? maxTokens : undefined,
         }),
   };
-  const send = (body: Record<string, unknown>) => fetch(openAiChatUrl(provider), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders(provider) },
-    body: JSON.stringify(body),
-    signal: withTimeout(signal),
-  });
+  const send = async (body: Record<string, unknown>) => {
+    const budget = connectBudget(signal, connectTimeoutMs);
+    try {
+      return await fetch(openAiChatUrl(provider), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(provider) },
+        body: JSON.stringify(body),
+        redirect: "error",
+        signal: budget.signal,
+      });
+    } catch (error) {
+      if (budget.timedOut()) throw new ProviderError("连接模型服务超时，请检查网络或服务状态", 504, { code: "AI_TIMEOUT", childCode: "AI_CONNECT_TIMEOUT" });
+      if (signal?.aborted) throw error;
+      const network = networkProviderError(error, provider);
+      if (network) throw network;
+      throw error;
+    } finally {
+      budget.cleanup();
+    }
+  };
   let nonStreaming = false;
   let response = await send(payload);
   if (!response.ok && payload.stream) {
@@ -339,43 +407,76 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
   }
 
   let outputLimited = false;
-  const functionCalls=new Map<number,{id:string;name:string;arguments:string}>();
-  for await (const payload of readSse(response)) {
-    if (payload === "[DONE]") break;
-    const json = safeJson(payload);
-    const errorMessage = pickString(get(json, "error", "message"));
-    if (errorMessage) throw new ProviderError(redactProviderErrorText(errorMessage, provider));
-
-    const choice = get(json, "choices", "0");
-    if(get(choice,"finish_reason")==="length") outputLimited=true;
-    const delta = asRecord(get(choice, "delta"));
-    if (delta) {
-      const reasoning = pickString(delta.reasoning_content) || pickString(delta.reasoning);
-      if (reasoning) yield { type: "reasoning", text: reasoning };
-      const text = pickString(delta.content);
-      if (text) yield { type: "delta", text };
-      if (request.tools && Array.isArray(delta.tool_calls)) {
-        for (const item of delta.tool_calls) {
-          const entry=asRecord(item),fn=asRecord(entry?.function);
-          if(!entry||!fn)continue;
-          const index=typeof entry.index==="number"?entry.index:0;
-          const call=functionCalls.get(index)||{id:"",name:"",arguments:""};
-          call.id ||= pickString(entry.id);call.name+=pickString(fn.name);call.arguments+=pickString(fn.arguments);functionCalls.set(index,call);
-        }
-      }
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    const text = await response.clone().text();
+    const json = safeJson(text);
+    const upstreamMessage = pickString(get(json, "error", "message")) || pickString(get(json, "message")) || pickString(get(json, "error"));
+    if (upstreamMessage) {
+      throw protocolError(redactProviderErrorText(upstreamMessage, provider).slice(0, 200), "AI_HTTP_200_JSON_ERROR");
     }
-    const usage = asRecord(get(json, "usage"));
-    if (usage) {
-      yield {
-        type: "usage",
-        promptTokens: pickNumber(usage.prompt_tokens),
-        completionTokens: pickNumber(usage.completion_tokens),
-        ...(openAiCachedTokens(usage)!==undefined?{cachedInputTokens:openAiCachedTokens(usage)}:{}),
-        ...(reportedUsageCost(usage)?{cost:reportedUsageCost(usage)}:{}),
-      };
+    if (contentType.includes("application/json") || /^\s*\{/.test(text)) {
+      throw protocolError("模型服务返回了 JSON 而不是流式响应", "AI_HTTP_200_JSON_ERROR");
     }
   }
+  const functionCalls=new Map<number,{id:string;name:string;arguments:string}>();
+  let sawDone = false;
+  let sawFinish = false;
+  let emitted = false;
+  try {
+    for await (const payload of withStreamTimeouts(readSse(response), {
+      connectTimeoutMs: 45_000,
+      idleTimeoutMs: 45_000,
+      signal,
+      onTimeout: () => undefined,
+    })) {
+      if (payload === "[DONE]") { sawDone = true; break; }
+      const json = safeJson(payload);
+      if (!json) throw streamError("模型流式数据格式无效", "AI_STREAM_MALFORMED");
+      const errorMessage = pickString(get(json, "error", "message"));
+      if (errorMessage) throw new ProviderError(redactProviderErrorText(errorMessage, provider));
+
+      const choice = get(json, "choices", "0");
+      const finishReason = pickString(get(choice, "finish_reason"));
+      if (finishReason) sawFinish = true;
+      if(finishReason==="length") outputLimited=true;
+      const delta = asRecord(get(choice, "delta"));
+      if (delta) {
+        const reasoning = pickString(delta.reasoning_content) || pickString(delta.reasoning);
+        if (reasoning) { emitted = true; yield { type: "reasoning", text: reasoning }; }
+        const text = pickString(delta.content);
+        if (text) { emitted = true; yield { type: "delta", text }; }
+        if (request.tools && Array.isArray(delta.tool_calls)) {
+          if (delta.tool_calls.length) emitted = true;
+          for (const item of delta.tool_calls) {
+            const entry=asRecord(item),fn=asRecord(entry?.function);
+            if(!entry||!fn)continue;
+            const index=typeof entry.index==="number"?entry.index:0;
+            const call=functionCalls.get(index)||{id:"",name:"",arguments:""};
+            call.id ||= pickString(entry.id);call.name+=pickString(fn.name);call.arguments+=pickString(fn.arguments);functionCalls.set(index,call);
+          }
+        }
+      }
+      const usage = asRecord(get(json, "usage"));
+      if (usage) {
+        yield {
+          type: "usage",
+          promptTokens: pickNumber(usage.prompt_tokens),
+          completionTokens: pickNumber(usage.completion_tokens),
+          ...(openAiCachedTokens(usage)!==undefined?{cachedInputTokens:openAiCachedTokens(usage)}:{}),
+          ...(reportedUsageCost(usage)?{cost:reportedUsageCost(usage)}:{}),
+        };
+      }
+    }
+  } catch (error) {
+    if (isAiTimeoutError(error)) {
+      throw new ProviderError(error.message, 504, { code: "AI_TIMEOUT", childCode: error.code });
+    }
+    throw error;
+  }
   if(outputLimited && request.purpose!=="connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
+  if (!sawDone && !sawFinish) throw streamError("模型流在完成前中断，请重试", "AI_STREAM_TRUNCATED");
+  if (!request.allowEmpty && !emitted && !functionCalls.size) throw streamError("模型返回了空内容，请重试", "AI_STREAM_EMPTY_RESPONSE");
   if (functionCalls.size) yield { type: "tool-calls", calls: completeToolCalls(functionCalls) };
 }
 
@@ -585,6 +686,7 @@ function numberField(record: Record<string, unknown>, key: string): number | und
 }
 
 async function* streamHarness(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
+  assertProviderTransport(request.provider);
   const bridge = getHarnessBridge();
   if (!bridge) throw new ProviderError("DeepSeek Harness 的模型服务还没有就绪", 503);
   const tools = request.tools?.map((tool) => ({
@@ -603,16 +705,26 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
     signal: request.signal,
   };
   let outputLimited = false;
+  let emitted = false;
   const functionCalls = new Map<number, { id: string; name: string; arguments: string }>();
   try {
-    for await (const raw of bridge.stream(input)) {
+    const connectTimeoutMs = providerEndpointScope(request.provider.baseUrl) === "local" ? 60_000 : 30_000;
+    for await (const raw of withStreamTimeouts(bridge.stream(input), {
+      connectTimeoutMs,
+      idleTimeoutMs: 45_000,
+      signal: request.signal,
+      onTimeout: () => undefined,
+    })) {
       const chunk = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
       if (!chunk || typeof chunk.type !== "string") continue;
       if (chunk.type === "text-delta" && typeof chunk.text === "string") {
+        emitted = true;
         yield { type: "delta", text: chunk.text };
       } else if (chunk.type === "reasoning-delta" && typeof chunk.text === "string") {
+        emitted = true;
         yield { type: "reasoning", text: chunk.text };
       } else if (chunk.type === "tool-call-delta") {
+        emitted = true;
         const index = typeof chunk.index === "number" ? chunk.index : 0;
         const call = functionCalls.get(index) || { id: "", name: "", arguments: "" };
         if (typeof chunk.id === "string") call.id ||= chunk.id;
@@ -649,7 +761,12 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
       }
     }
   } catch (error) {
+    if (isAiTimeoutError(error)) {
+      throw new ProviderError(error.message, 504, { code: "AI_TIMEOUT", childCode: error.code });
+    }
     if (error instanceof ProviderError || (error instanceof Error && error.name === "AbortError")) throw error;
+    const network = networkProviderError(error, request.provider);
+    if (network) throw network;
     const message = error instanceof Error ? error.message : "模型调用失败";
     if (input.reasoningEffort && /UNSUPPORTED_REASONING_EFFORT/i.test(message)) {
       yield* streamHarness({ ...request, thinkingLevel: "default" });
@@ -658,6 +775,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
     throw new ProviderError(redactProviderErrorText(message, request.provider));
   }
   if (outputLimited && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
+  if (!emitted && !functionCalls.size && !request.allowEmpty) throw streamError("模型返回了空内容，请重试", "AI_STREAM_EMPTY_RESPONSE");
   if (functionCalls.size) yield { type: "tool-calls", calls: completeToolCalls(functionCalls) };
 }
 
@@ -665,17 +783,28 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
 
 export async function* streamCompletion(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
   assertCompletionWithinWindow(request);
-  switch (request.provider.kind) {
-    case "demo":
-      yield* streamDemo(request);
-      break;
-    case "harness":
-      yield* streamHarness(request);
-      break;
-    case "deepseek":
-    default:
-      yield* streamOpenAiCompatible(request);
-      break;
+  const deadline = createRunDeadline(request.signal, 300_000);
+  const timedRequest = { ...request, signal: deadline.signal };
+  try {
+    switch (request.provider.kind) {
+      case "demo":
+        yield* streamDemo(timedRequest);
+        break;
+      case "harness":
+        yield* streamHarness(timedRequest);
+        break;
+      case "deepseek":
+      default:
+        yield* streamOpenAiCompatible(timedRequest);
+        break;
+    }
+  } catch (error) {
+    if (deadline.timedOut()) {
+      throw new ProviderError("AI 任务总时限已到，请缩小任务范围后重试", 504, { code: "AI_TIMEOUT", childCode: "AI_RUN_DEADLINE_EXCEEDED" });
+    }
+    throw error;
+  } finally {
+    deadline.cleanup();
   }
   yield { type: "done" };
 }
@@ -754,17 +883,18 @@ export async function listProviderModels(
       models: discovered?.length ? discovered : provider.models,
     };
   }
+  assertProviderTransport(provider);
+  const scope = providerEndpointScope(provider.baseUrl);
   const key = provider.apiKey?.trim() ?? "";
-  if (!key) {
+  if (!key && scope !== "local") {
     throw new ProviderError("未填写 API Key，无法拉取模型列表", 400);
   }
   const base = resolveBaseUrl(provider);
   const url = /\/v\d+$/i.test(base) ? joinPath(base, "models") : joinPath(base, "v1/models");
   const headers: Record<string, string> = { ...authHeaders(provider) };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const budget = connectBudget(undefined, 25_000);
   try {
-    const response = await fetch(url, { headers, signal: controller.signal });
+    const response = await fetch(url, { headers, redirect: "error", signal: budget.signal });
     if (!response.ok) throw await httpError(response, provider);
     const payload = safeJson(await response.text());
     const models: ModelOption[] = [];
@@ -787,15 +917,13 @@ export async function listProviderModels(
     }
     return { models: unique, endpoint: url };
   } catch (error) {
+    if (budget.timedOut()) throw new ProviderError("拉取模型列表超时（25 秒）：检查 Base URL 与本机网络/代理", 502, { code: "AI_TIMEOUT", childCode: "AI_CONNECT_TIMEOUT" });
     if (error instanceof ProviderError || (error instanceof Error && error.name === "AbortError")) throw error;
+    const network = networkProviderError(error, provider);
+    if (network) throw network;
     const raw = redactProviderErrorText(error instanceof Error ? error.message : "拉取模型列表失败", provider);
-    throw new ProviderError(
-      /aborted|abort/i.test(raw)
-        ? "拉取模型列表超时（25 秒）：检查 Base URL 与本机网络/代理"
-        : raw,
-      502,
-    );
+    throw new ProviderError(raw, 502);
   } finally {
-    clearTimeout(timer);
+    budget.cleanup();
   }
 }

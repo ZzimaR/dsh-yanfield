@@ -43,6 +43,7 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
         provider: target.provider, model: target.model, messages: input, maxTokens, signal, tools,
         temperature: options.temperature ?? 0.4, thinkingLevel, disableThinking: !deepThinking,
         outputFormat: options.structured && target.provider.kind === "deepseek" ? "json" : undefined,
+        allowEmpty: true,
       })) {
         signal?.throwIfAborted()
         if (chunk.type === "usage") usage = chunk

@@ -451,7 +451,7 @@ function errorMessage(error: unknown): string {
 }
 
 function errorCode(error: unknown): string {
-  if (error instanceof ProviderError) return "provider";
+  if (error instanceof ProviderError) return error.code ?? "provider";
   if (error instanceof ApiError) return "request";
   if (error instanceof Error && error.name === "AbortError") return "aborted";
   return "unknown";

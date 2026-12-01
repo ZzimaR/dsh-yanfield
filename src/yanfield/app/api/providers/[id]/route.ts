@@ -3,6 +3,7 @@ import * as repo from "@/lib/repo";
 import type { ProviderConfig } from "@/lib/types";
 import { isObject, pickEnum, pickFields, readBody, type FieldSpec } from "@/app/api/_lib/http";
 import { PROVIDER_KINDS, isMaskedApiKey, maskProvider, normalizeBaseUrl, providerBaseUrlError } from "@/app/api/_lib/providers";
+import { providerTransportIssue } from "@/lib/ai/endpoint-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,6 +56,13 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
   }
   const changesEndpoint = (patch.baseUrl !== undefined && normalizeBaseUrl(patch.baseUrl) !== normalizeBaseUrl(current.baseUrl)) || nextKind !== current.kind;
   if (changesEndpoint && !rotatesKey && current.apiKey) return bad("更换接口地址或服务类型需要重新填写 API Key");
+  const nextBase = patch.baseUrl ?? current.baseUrl;
+  const nextKey = rotatesKey ? patch.apiKey ?? "" : current.apiKey;
+  const transport = providerTransportIssue(nextBase, nextKey);
+  if (transport) return bad(transport.message, 400, {
+    code: transport.code,
+    errors: [{ code: transport.childCode, path: "provider.baseUrl", message: "remote HTTP cannot carry an API key" }],
+  });
   if (Object.keys(patch).length === 0) return ok(maskProvider(current));
   return ok(maskProvider(repo.updateProvider(params.id, patch)));
 });

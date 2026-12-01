@@ -9,6 +9,7 @@ import { bad, handle, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { ProviderConfig, ProviderKind } from "@/lib/types";
 import { PROVIDER_KINDS, isMaskedApiKey, normalizeBaseUrl, providerBaseUrlError } from "@/app/api/_lib/providers";
+import { providerEndpointScope, providerTransportIssue } from "@/lib/ai/endpoint-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,15 +32,21 @@ export const POST = handle(async (request) => {
   const rawKey = str(body.apiKey);
   const newKey = rawKey && !isMaskedApiKey(rawKey) ? rawKey : "";
   const apiKey = newKey || (stored?.apiKey ?? "");
-  if (!apiKey && kind !== "demo" && kind !== "harness") {
-    return bad("请先填写 API Key，再拉取模型列表");
-  }
   const requestedBase = str(body.baseUrl);
   const baseUrl = requestedBase || stored?.baseUrl || "";
+  const scope = providerEndpointScope(baseUrl || (kind === "deepseek" ? "https://api.deepseek.com" : ""));
+  if (!apiKey && kind !== "demo" && kind !== "harness" && scope !== "local") {
+    return bad("请先填写 API Key，再拉取模型列表");
+  }
   if (requestedBase) {
     const error = providerBaseUrlError(requestedBase, kind);
     if (error) return bad(error);
   }
+  const transport = providerTransportIssue(baseUrl, apiKey);
+  if (transport) return bad(transport.message, 400, {
+    code: transport.code,
+    errors: [{ code: transport.childCode, path: "provider.baseUrl", message: "remote HTTP cannot carry an API key" }],
+  });
   if (stored && !newKey && (normalizeBaseUrl(baseUrl) !== normalizeBaseUrl(stored.baseUrl) || kind !== stored.kind)) {
     return bad("更换接口地址或服务类型需要重新填写 API Key");
   }

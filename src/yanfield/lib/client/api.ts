@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CodexItem, CodexTurn } from "@/lib/ai/codex";
 import type { AiChatRequest, AiStreamEvent, AiTaskRequest, CompareRequest, CompareStreamEvent } from "@/lib/types";
 import { getYanfieldLocale, t } from "@/lib/i18n/core";
+import { isTerminalClientEvent } from "@/lib/ai/stream-protocol";
 
 export class ApiError extends Error {
   status: number;
@@ -147,18 +148,33 @@ async function consumeSse<T = AiStreamEvent>(res: Response, handlers: StreamHand
     throw new ApiError(message, res.status);
   }
   if (!res.body) throw new ApiError(t("服务端没有返回流式响应"), 500);
+  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    throw new ApiError(t("服务端没有返回流式响应"), 502, {
+      code: "AI_UPSTREAM_PROTOCOL_ERROR",
+      errors: [{ code: "AI_HTTP_200_JSON_ERROR", path: "response.contentType", message: "expected text/event-stream" }],
+    });
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let completed = false;
+  let sawTerminal = false;
   const emit = (block: string) => {
     for (const line of block.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed.startsWith("data:")) continue;
       const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
+      if (!payload) continue;
+      if (payload === "[DONE]") { sawTerminal = true; continue; }
       let event: T;
-      try { event = JSON.parse(payload) as T } catch { continue }
+      try { event = JSON.parse(payload) as T; } catch {
+        throw new ApiError(t("AI 流式响应格式无效"), 502, {
+          code: "AI_STREAM_MALFORMED",
+          errors: [{ code: "AI_STREAM_MALFORMED", path: "response.event", message: "malformed SSE data" }],
+        });
+      }
+      if (isTerminalClientEvent(event)) sawTerminal = true;
       handlers.onEvent(event);
     }
   };
@@ -176,6 +192,12 @@ async function consumeSse<T = AiStreamEvent>(res: Response, handlers: StreamHand
     }
     buffer += decoder.decode();
     if (buffer.trim()) emit(buffer);
+    if (!sawTerminal && !handlers.signal?.aborted) {
+      throw new ApiError(t("AI 流在完成前中断，请重试"), 502, {
+        code: "AI_STREAM_TRUNCATED",
+        errors: [{ code: "CLIENT_EOF_WITHOUT_TERMINAL_EVENT", path: "response.terminal", message: "stream ended without a terminal event" }],
+      });
+    }
   } finally {
     if (!completed) await reader.cancel().catch(() => undefined);
     reader.releaseLock();

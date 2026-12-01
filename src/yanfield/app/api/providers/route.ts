@@ -4,6 +4,7 @@ import * as repo from "@/lib/repo";
 import type { ProviderConfig } from "@/lib/types";
 import { isObject, pickEnum, pickFields, readBody, requireString, type FieldSpec } from "@/app/api/_lib/http";
 import { PROVIDER_KINDS, maskProvider, providerBaseUrlError } from "@/app/api/_lib/providers";
+import { providerTransportIssue } from "@/lib/ai/endpoint-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,11 @@ export const POST = handle(async (request) => {
   if (input.baseUrl !== undefined) {
     const error = providerBaseUrlError(input.baseUrl, kind);
     if (error) return bad(error);
+    const transport = providerTransportIssue(input.baseUrl, input.apiKey ?? "");
+    if (transport) return bad(transport.message, 400, {
+      code: transport.code,
+      errors: [{ code: transport.childCode, path: "provider.baseUrl", message: "remote HTTP cannot carry an API key" }],
+    });
   }
   const created = repo.createProvider({ ...input, name, kind });
   return ok(maskProvider(created), { status: 201 });
