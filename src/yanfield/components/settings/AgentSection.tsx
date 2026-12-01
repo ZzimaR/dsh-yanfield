@@ -257,7 +257,7 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
               </Button>
             </div>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid gap-3 @min-[640px]/settings:grid-cols-2">
               {FIELD_META.map((field) => {
                 const value = agent.values[field.key];
                 const hint =
@@ -273,7 +273,7 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
                 };
                 const onChange = (next: string) => handleFieldChange(agent, field.key, next);
                 return (
-                  <div key={field.key} className={cn(field.rows ? "sm:col-span-2" : undefined)}>
+                  <div key={field.key} className={cn(field.rows ? "@min-[640px]/settings:col-span-2" : undefined)}>
                     {field.rows ? (
                       <Textarea {...shared} rows={field.rows} onChange={(event) => onChange(event.target.value)} />
                     ) : (

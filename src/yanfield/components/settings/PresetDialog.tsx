@@ -136,7 +136,7 @@ export function PresetDialog({ open, preset, onClose, onSaved }: PresetDialogPro
           void submit();
         }}
       >
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-3.5 @min-[540px]/dialog:grid-cols-2">
           <Input
             label={tr("预设名称")}
             autoFocus
@@ -155,7 +155,7 @@ export function PresetDialog({ open, preset, onClose, onSaved }: PresetDialogPro
             options={FEATURE_OPTIONS.map((option) => ({ ...option, label: tr(option.label) }))}
           />
         </div>
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-3.5 @min-[540px]/dialog:grid-cols-2">
           <Select
             label={tr("任务类型")}
             value={form.modelRole}

@@ -788,7 +788,7 @@ export function Dialog({ open, onClose, title, description, footer, width = 560,
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        className="yf-dialog-motion w-full rounded-lg border border-line bg-surface shadow-float"
+        className="yf-dialog-motion @container/dialog w-full rounded-lg border border-line bg-surface shadow-float"
         style={{ maxWidth: typeof width === "number" ? `${width}px` : width }}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
@@ -800,7 +800,7 @@ export function Dialog({ open, onClose, title, description, footer, width = 560,
             <X className="size-4" />
           </IconButton>
         </div>
-        <div className="scroll-thin max-h-[65vh] overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scroll-thin max-h-[65vh] min-w-0 overflow-x-hidden overflow-y-auto px-5 py-4">{children}</div>
         {footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
       </div>
     </Overlay>
@@ -886,7 +886,7 @@ export function Sheet({
             <X className="size-4" />
           </IconButton>
         </div>
-        <div className="scroll-thin flex-1 overflow-y-auto">{children}</div>
+        <div className="scroll-thin min-w-0 flex-1 overflow-x-hidden overflow-y-auto">{children}</div>
         {footer ? <div className="border-t border-line px-4 py-3">{footer}</div> : null}
       </div>
     </Overlay>

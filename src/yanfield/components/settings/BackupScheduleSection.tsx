@@ -64,7 +64,7 @@ export function BackupScheduleSection() {
       </p>
       <div className="mt-3 space-y-3">
         <Switch checked={schedule.enabled} onChange={(checked) => void update({ enabled: checked })} label={tr("启用定时备份")} hint={tr("应用运行时每分钟检查一次计划")} />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 @min-[640px]/settings:grid-cols-3">
           <label className="block text-[11.5px] text-ink-3">
             {tr("频率")}
             <select

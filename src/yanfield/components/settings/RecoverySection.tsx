@@ -198,7 +198,7 @@ export function RecoverySection({ prepare }: { prepare: () => Promise<void> }) {
               ? createdAt.toLocaleString(locale === "zh" ? "zh-CN" : "en-US")
               : entry.createdAt;
             return (
-              <li key={entry.recoveryId} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-start">
+              <li key={entry.recoveryId} className="flex flex-col gap-3 py-3 @min-[640px]/settings:flex-row @min-[640px]/settings:items-start">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="break-all text-[12.5px] font-medium text-ink">{entry.sourceBackupName || entry.recoveryId}</span>

@@ -24,6 +24,11 @@ export default function SettingsPage() {
   const editor = useSettingsEditor(settingsApi.data, (value) => settingsApi.setData(value));
   const [active, setActive] = React.useState<SettingsSectionKey>("providers");
 
+  // Keep the page-level tab switch at the top, matching the settings dialog.
+  React.useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [active]);
+
   // 正文字体设置生效到全站（globals.css 的 html[data-prose-font="sans"] 规则）
   const proseFont = editor.settings?.proseFont;
   React.useEffect(() => {
@@ -47,10 +52,11 @@ export default function SettingsPage() {
 
   return (
     <AppShell active="settings">
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8">
+      <div className="@container/settings-page">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 @min-[768px]/settings-page:px-8">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-serif text-[24px] leading-tight text-ink sm:text-[28px]">{tr("设置")}</h1>
+            <h1 className="font-serif text-[24px] leading-tight text-ink @min-[640px]/settings-page:text-[28px]">{tr("设置")}</h1>
             <p className="mt-1 text-[12px] leading-6 text-ink-3">
               {tr("模型、提示词与写作偏好都只保存在本机。{description}。", { description: tr(activeDescription) })}
             </p>
@@ -60,9 +66,9 @@ export default function SettingsPage() {
           </div>
         </header>
 
-        <div className="mt-5 grid gap-6 lg:grid-cols-[196px_minmax(0,1fr)]">
+        <div className="mt-5 grid gap-6 @min-[1024px]/settings-page:grid-cols-[196px_minmax(0,1fr)]">
           {/* 桌面端左侧竖向导航 */}
-          <aside className="hidden lg:block">
+          <aside className="hidden @min-[1024px]/settings-page:block">
             <nav className="sticky top-6 space-y-0.5" aria-label={tr("设置分区")}>
               {SETTINGS_SECTIONS.map((section) => (
                 <button
@@ -88,7 +94,7 @@ export default function SettingsPage() {
           </aside>
 
           {/* 移动端横向分区 Tab */}
-          <div className="lg:hidden">
+          <div className="@min-[1024px]/settings-page:hidden">
             <div className="flex flex-wrap gap-1.5">
               {SETTINGS_SECTIONS.map((section) => (
                 <button
@@ -110,7 +116,7 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="min-w-0">
+          <div className="@container/settings min-w-0">
             {settingsApi.loading && !editor.settings ? (
               <div className="space-y-4">
                 <Skeleton className="h-24 w-full" />
@@ -129,6 +135,7 @@ export default function SettingsPage() {
             )}
           </div>
         </div>
+      </div>
       </div>
     </AppShell>
   );

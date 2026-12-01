@@ -191,7 +191,7 @@ export function ProviderDialog({ open, provider, preset, onClose, onSaved }: Pro
             )}
           </p>
         )}
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-3.5 @min-[540px]/dialog:grid-cols-2">
           <Input
             label={tr("名称")}
             autoFocus

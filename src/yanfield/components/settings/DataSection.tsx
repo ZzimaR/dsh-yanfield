@@ -366,7 +366,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
                   {novel.title}
                 </Link>
                 <Badge tone="default">{tr(novel.genre)}</Badge>
-                <span className="hidden shrink-0 font-mono text-[10.5px] text-ink-3 sm:inline">
+                <span className="hidden shrink-0 font-mono text-[10.5px] text-ink-3 @min-[640px]/settings:inline">
                   {tr("{words} 字", { words: formatWords(novel.wordCount ?? 0) })}
                 </span>
                 <div className="flex shrink-0 gap-1">
@@ -440,7 +440,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
               ) : null}
             </div>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 @min-[640px]/settings:grid-cols-2">
               <Select
                 label={tr("导入到")}
                 value={targetMode}
@@ -467,7 +467,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
                 />
               )}
             </div>
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid gap-2.5 @min-[640px]/settings:grid-cols-2">
               <Input
                 label={tr("装入哪一卷（可选）")}
                 value={volumeTitle}

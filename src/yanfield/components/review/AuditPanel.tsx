@@ -302,7 +302,7 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
   const currentChapter = chapters.find((chapter) => chapter.id === currentChapterId);
 
   return (
-    <div className="space-y-4 p-3 sm:p-4">
+    <div className="@container/audit space-y-4 p-3 @min-[640px]/audit:p-4">
       <Card className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -311,7 +311,7 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
           </div>
           <Button variant="ghost" size="sm" loading={reportsApi.loading} onClick={() => void reportsApi.refresh()}>{tr("刷新报告")}</Button>
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-2.5 @min-[640px]/audit:grid-cols-2 @min-[900px]/audit:grid-cols-4">
           <Select
             label={tr("检查范围")}
             value={scope}
@@ -331,7 +331,7 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
               { value: "hybrid", label: tr("混合审计") },
             ]}
           />
-          <div className="flex items-end gap-2 sm:col-span-2 xl:col-span-1">
+          <div className="flex items-end gap-2 @min-[640px]/audit:col-span-2 @min-[900px]/audit:col-span-1">
             <Button className="flex-1" variant="primary" loading={busy} disabled={busy} onClick={() => void runAudit()}>
               {mode === "rules" ? <ClipboardCheck className="size-4" aria-hidden /> : <Send className="size-4" aria-hidden />}
               {tr("开始体检")}
@@ -351,10 +351,10 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
           description={tr("选择当前章或全书，运行一次体检后在这里查看证据与建议。")}
         />
       ) : (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-4 @min-[760px]/audit:grid-cols-[270px_minmax(0,1fr)]">
           <Card className="p-2.5" >
             <h4 className="px-1 pb-2 text-[12px] font-medium text-ink-2">{tr("历史报告")}</h4>
-            <div className="scroll-thin max-h-72 space-y-1 overflow-y-auto lg:max-h-[60vh]">
+            <div className="scroll-thin max-h-72 space-y-1 overflow-y-auto @min-[760px]/audit:max-h-[60vh]">
               {reports.map((report) => (
                 <button
                   key={report.id}
@@ -387,7 +387,7 @@ export function AuditPanel({ novelId, currentChapterId, chapters, flush, onHando
                 </div>
                 {selected.summary ? <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink-2">{selected.summary}</p> : null}
                 {selected.error ? <p className="mt-2 whitespace-pre-wrap break-words text-[12px] text-danger">{tr(selected.error)}</p> : null}
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 grid gap-2 @min-[640px]/audit:grid-cols-2">
                   <Select label={tr("严重度筛选")} value={severity} onChange={(event) => setSeverity(event.target.value as "all" | AuditSeverity)} options={[
                     { value: "all", label: tr("全部严重度") },
                     ...(Object.keys(SEVERITY_LABEL) as AuditSeverity[]).map((value) => ({ value, label: tr(SEVERITY_LABEL[value]) })),

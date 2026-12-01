@@ -110,15 +110,15 @@ export function CompareView({
 
   return (
     <Sheet open={open} onClose={close} title={tr("多模型对比")} width={1080} footer={
-      <div className="flex w-full items-center justify-between gap-3">
-        <span className="text-[11px] text-ink-3">{tr("临时对比结果，不会自动改稿或写入会话。")}</span>
-        <div className="flex items-center gap-2">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 text-[11px] text-ink-3">{tr("临时对比结果，不会自动改稿或写入会话。")}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button variant="ghost" size="sm" onClick={close}>{tr("关闭")}</Button>
           {streaming ? <Button variant="danger" size="sm" icon={<Square className="size-3.5" />} onClick={() => abortRef.current?.abort()}>{tr("停止")}</Button> : <Button variant="primary" size="sm" icon={<Play className="size-3.5" />} disabled={selected.length < 2 || !prompt.trim()} onClick={() => void run()}>{tr("开始对比")}</Button>}
         </div>
       </div>
     }>
-      <div className="space-y-4">
+      <div className="@container/compare space-y-4 p-4">
         {ragWarning ? (
           <div role="status" className="flex items-start gap-1.5 rounded-md border border-danger/20 bg-danger/5 px-3 py-2 text-[11.5px] leading-relaxed text-ink-2">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden />
@@ -128,7 +128,7 @@ export function CompareView({
         <div className="rounded-md border border-line bg-surface-2/40 p-3">
           <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-[12px] font-medium text-ink"><Columns2 className="size-3.5 text-ink-3" aria-hidden />{tr("选择对比模型")}</h3><Badge tone={selected.length >= 2 ? "jade" : "gold"}>{tr("已选 {count} 个", { count: selected.length })}</Badge></div>
           {loading ? <Spinner size="sm" /> : (
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-2 grid gap-2 @min-[420px]/compare:grid-cols-2 @min-[720px]/compare:grid-cols-3">
               {providers.map((provider) => (
                 <div key={provider.id} className="rounded-md border border-line bg-surface p-2">
                   <p className="truncate text-[11px] font-medium text-ink">{provider.name}</p>
@@ -152,12 +152,12 @@ export function CompareView({
         </label>
 
         {selected.length ? (
-          <div className="scroll-thin grid auto-cols-[minmax(260px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
+          <div className="scroll-thin grid grid-flow-row gap-3 @min-[640px]/compare:auto-cols-[minmax(260px,1fr)] @min-[640px]/compare:grid-flow-col @min-[640px]/compare:overflow-x-auto @min-[640px]/compare:pb-2">
             {selected.map((target) => {
               const output = outputs[target.slotId] ?? { text: "", reasoning: "", status: "pending" }
               const provider = providers.find((item) => item.id === target.providerId)
               return (
-                <article key={target.slotId} className="flex min-h-72 flex-col rounded-lg border border-line bg-surface-2/30 p-3">
+                <article key={target.slotId} className="flex min-h-72 min-w-0 flex-col rounded-lg border border-line bg-surface-2/30 p-3">
                   <header className="flex items-start justify-between gap-2 border-b border-line pb-2">
                     <div className="min-w-0"><p className="truncate text-[11px] font-medium text-ink">{provider?.name}</p><p className="truncate font-mono text-[10px] text-ink-3">{target.model}</p></div>
                     <Badge tone={output.status === "error" || output.status === "timeout" ? "gold" : output.status === "complete" ? "jade" : "default"}>{tr(STATUS_LABEL[output.status])}</Badge>

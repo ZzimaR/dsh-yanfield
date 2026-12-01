@@ -26,6 +26,7 @@ import { useNovelTree } from "@/lib/editor/useNovelTree";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { useHotkeys, useLocalStorageState, usePanelBreakpoints, useResizePanel } from "@/lib/ui/hooks";
+import { narrowDrawerReducer, type NarrowDrawer } from "@/lib/ui/panel-layout";
 import { useVisualViewportVars } from "@/lib/ui/use-visual-viewport-vars";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
@@ -106,28 +107,33 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
    * ≥768：左栏内联（可拖宽/折叠）；<768：左栏改为 header 按钮唤起的抽屉
    * ≥1024：AI 面板内联；<1024：AI 面板改为抽屉，不挤压正文
    */
-  const { width: panelWidth, isDesktop, isWide } = usePanelBreakpoints();
-  useVisualViewportVars();  const [drawerLeftOpen, setDrawerLeftOpen] = React.useState(false);
-  const [drawerRightOpen, setDrawerRightOpen] = React.useState(false);
+  const { width: panelWidth, isDesktop, isWide, size: panelSize } = usePanelBreakpoints();
+  useVisualViewportVars();
+  const [narrowDrawer, dispatchNarrowDrawer] = React.useReducer(narrowDrawerReducer, "none" as NarrowDrawer);
+  const drawerLeftOpen = !isDesktop && narrowDrawer === "left";
+  const drawerRightOpen = !isWide && narrowDrawer === "right";
   const rightDrawerRef = React.useRef<HTMLElement>(null);
   const { present: rightDrawerPresent, ...rightDrawerMotion } = useOverlayMotion(!isWide && drawerRightOpen, rightDrawerRef);
+  React.useEffect(() => {
+    dispatchNarrowDrawer({ type: "normalize", size: panelSize });
+  }, [panelSize]);
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [pendingCommentLocation, setPendingCommentLocation] = React.useState<ReviewLocateTarget | null>(null);
   React.useEffect(() => {
     const disposeUniverse = listenUniverseWorkbench(() => {
-      setDrawerLeftOpen(false);
+      dispatchNarrowDrawer({ type: "close" });
       setPaletteOpen(false);
       setWritingToolsOpen(false);
     });
     const disposeReview = listenReviewWorkbench(() => {
-      setDrawerLeftOpen(false);
+      dispatchNarrowDrawer({ type: "close" });
       setPaletteOpen(false);
       setWritingToolsOpen(false);
     });
     const disposeSandbox = listenSandboxWorkbench(() => {
-      setDrawerLeftOpen(false);
+      dispatchNarrowDrawer({ type: "close" });
       setPaletteOpen(false);
       setWritingToolsOpen(false);
     });
@@ -226,7 +232,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations") {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
-      else if (!linkedUniverse && !linkedReview && !linkedSandbox) setDrawerLeftOpen(true);
+      else if (!linkedUniverse && !linkedReview && !linkedSandbox) dispatchNarrowDrawer({ type: "open", side: "left" });
     }
     const route = routeRef.current;
     const params = new URLSearchParams(route.searchString);
@@ -247,7 +253,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     }
     if (appliedUniverseLink.current || !panelWidth) return;
     appliedUniverseLink.current = true;
-    setDrawerLeftOpen(false);
+    dispatchNarrowDrawer({ type: "close" });
     setPaletteOpen(false);
     openUniverseWorkbench({ novelId, view: "universes" });
     const route = routeRef.current;
@@ -264,7 +270,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     }
     if (appliedReviewLink.current || !panelWidth) return;
     appliedReviewLink.current = true;
-    setDrawerLeftOpen(false);
+    dispatchNarrowDrawer({ type: "close" });
     setPaletteOpen(false);
     setWritingToolsOpen(false);
     openReviewWorkbench({ novelId, tab: "audit" });
@@ -282,7 +288,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     }
     if (appliedSandboxLink.current || !panelWidth) return;
     appliedSandboxLink.current = true;
-    setDrawerLeftOpen(false);
+    dispatchNarrowDrawer({ type: "close" });
     setPaletteOpen(false);
     setWritingToolsOpen(false);
     openSandboxWorkbench({ novelId, tab: "sandbox" });
@@ -451,7 +457,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         setChapterId(nextId);
       }
       syncChapterRoute(nextId);
-      setDrawerLeftOpen(false);
+      dispatchNarrowDrawer({ type: "close" });
       return true;
     } catch {
       return false;
@@ -590,7 +596,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       syncChapterRoute(targetChapter);
     }
     seenReviewKeys.add(reviewKey(latest.id, changeId));
-    setDrawerRightOpen(false);
+    dispatchNarrowDrawer({ type: "close" });
     setReview({ run: latest, changeId });
   }, [actions, flush, novelId, setChapterId, setReview, syncChapterRoute]);
   const openReviewRef = React.useRef(openReview);
@@ -612,7 +618,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         stashPendingCodexCard(pending);
         setTab("codex");
         if (isDesktop) setLeftOpen(true);
-        else setDrawerLeftOpen(true);
+        else dispatchNarrowDrawer({ type: "open", side: "left" });
         window.setTimeout(() => window.dispatchEvent(new CustomEvent("yanfield:open-card", { detail: pending })), 0);
         return;
       }
@@ -702,20 +708,19 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   /** 左栏：桌面折叠/展开内联栏；窄屏切换抽屉 */
   const toggleLeft = React.useCallback(() => {
     if (isDesktop) setLeftOpen((prev) => !prev);
-    else setDrawerLeftOpen((prev) => !prev);
+    else dispatchNarrowDrawer({ type: "toggle", side: "left" });
   }, [isDesktop, setLeftOpen]);
   /** 右栏：宽屏折叠/展开内联 AI 栏；窄屏切换 AI 抽屉 */
   const toggleRight = React.useCallback(() => {
     if (isWide) setRightOpen((prev) => !prev);
-    else setDrawerRightOpen((prev) => !prev);
+    else dispatchNarrowDrawer({ type: "toggle", side: "right" });
   }, [isWide, setRightOpen]);
   const toggleImmersive = React.useCallback(() => {
     setImmersive((prev) => {
       const next = !prev;
       if (next) {
         setRightOpen(false);
-        setDrawerRightOpen(false);
-        setDrawerLeftOpen(false);
+        dispatchNarrowDrawer({ type: "close" });
       }
       return next;
     });
@@ -734,7 +739,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     }
     pendingAiFocusRef.current = true;
     if (isWide) setRightOpen(true);
-    else setDrawerRightOpen(true);
+    else dispatchNarrowDrawer({ type: "open", side: "right" });
   }, [aiPanelVisible, isWide, setRightOpen]);
 
   React.useEffect(() => {
@@ -769,7 +774,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     (next: EditorLeftTab) => {
       setTab(next);
       if (isDesktop) setLeftOpen(true);
-      else setDrawerLeftOpen(true);
+      else dispatchNarrowDrawer({ type: "open", side: "left" });
     },
     [isDesktop, setTab, setLeftOpen],
   );
@@ -833,17 +838,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       },
       // Esc 退出沉浸 / 关闭抽屉（useHotkeys 的 key 是 event.key.toLowerCase()）
       esc: () => {
-        if (drawerRightOpen) setDrawerRightOpen(false);
-        else if (drawerLeftOpen) setDrawerLeftOpen(false);
+        if (narrowDrawer !== "none") dispatchNarrowDrawer({ type: "escape" });
         else if (immersive) exitImmersive();
       },
       escape: () => {
-        if (drawerRightOpen) setDrawerRightOpen(false);
-        else if (drawerLeftOpen) setDrawerLeftOpen(false);
+        if (narrowDrawer !== "none") dispatchNarrowDrawer({ type: "escape" });
         else if (immersive) exitImmersive();
       },
     },
-    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, drawerLeftOpen, drawerRightOpen, openLeftTab],
+    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, narrowDrawer, openLeftTab],
   );
 
   /* ---------------- 离开页面提示 ---------------- */
@@ -865,17 +868,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives" && next !== "relations") return;
       openLeftTab(next);
     };
-    const openAi = () => {
-      if (isWide) setRightOpen(true);
-      else setDrawerRightOpen(true);
-    };
     window.addEventListener("yanfield:editor-panel", openPanel);
-    window.addEventListener("yanfield:hand-off", openAi);
     return () => {
       window.removeEventListener("yanfield:editor-panel", openPanel);
-      window.removeEventListener("yanfield:hand-off", openAi);
     };
-  }, [isWide, openLeftTab]);
+  }, [openLeftTab]);
 
   /* ---------------- 渲染 ---------------- */
 
@@ -1097,7 +1094,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
           {/* 右栏：AI 协作（仅 ≥1024 内联，窄屏走抽屉） */}
           {showRightInline ? <div role="separator" aria-orientation="vertical" aria-label={tr("拖拽调整右栏宽度")} onPointerDown={rightPanel.onPointerDown} className="w-1 shrink-0 cursor-col-resize border-l border-line bg-surface-2/40 hover:bg-accent-soft" /> : null}
-          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={()=>setDrawerRightOpen(false)} /> : null}
+          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={()=>dispatchNarrowDrawer({ type: "close" })} /> : null}
           {/* Keep one panel mounted across collapse, immersion and responsive layouts. */}
           <aside
             ref={rightDrawerRef}
@@ -1108,14 +1105,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             role={!isWide&&drawerRightOpen?"dialog":undefined}
             aria-modal={!isWide&&drawerRightOpen?true:undefined}
           >
-            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id??null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={()=>isWide?setRightOpen(false):setDrawerRightOpen(false)}/>
+            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id??null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={()=>isWide?setRightOpen(false):dispatchNarrowDrawer({ type: "close" })}/>
           </aside>
         </div>
 
         {/* 窄屏：目录 / 章纲 / 设定 / 档案 / 叙事 抽屉 */}
         <Sheet
           open={!isDesktop && drawerLeftOpen && !immersive}
-          onClose={() => setDrawerLeftOpen(false)}
+          onClose={() => dispatchNarrowDrawer({ type: "close" })}
           title={tr("目录与资料")}
           width={356}
           side="left"

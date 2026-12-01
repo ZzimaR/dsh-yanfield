@@ -32,7 +32,7 @@ export function StyleAssetsSection({ settings, update }: { settings: AppSettings
         <Input label={tr("全局禁用词")} value={forbidden} onChange={(event) => setForbidden(event.target.value)} onBlur={() => update({ styleDna: { ...settings.styleDna, forbiddenWords: [...new Set(forbidden.split(/[、,，]/).map((word) => word.trim()).filter(Boolean))].slice(0, 200) } })} placeholder={tr("用顿号分隔，例如：不禁、不由得、深吸一口气")} />
         <div className="rounded-md border border-line bg-surface-2/40 p-3">
           <div className="flex items-center justify-between gap-2"><h4 className="flex items-center gap-1.5 text-[12px] font-medium text-ink"><BookmarkPlus className="size-3.5 text-ink-3" aria-hidden />{tr("私有金句库")}</h4><BadgeCount count={settings.goldenSnippets.length} /></div>
-          <div className="mt-2 grid gap-2 sm:grid-cols-[140px_1fr_auto]">
+          <div className="mt-2 grid gap-2 @min-[640px]/settings:grid-cols-[140px_1fr_auto]">
             <Input value={tag} onChange={(event) => setTag(event.target.value)} placeholder={tr("标签")} />
             <Input value={snippet} onChange={(event) => setSnippet(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSnippet() } }} placeholder={tr("粘贴或写下一句想保留的高光文本")} />
             <Button variant="secondary" size="md" disabled={!snippet.trim()} onClick={addSnippet}>{tr("添加")}</Button>

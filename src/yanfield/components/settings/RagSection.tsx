@@ -88,7 +88,7 @@ export function RagSection({ settings, update }: { settings: AppSettings; update
       </p>
       <div className="mt-3 space-y-3">
         <Switch checked={rag.enabled} onChange={(enabled) => update({ rag: { ...rag, enabled } })} label={tr("启用语义检索")} hint={tr("Agent 会自动召回当前章节之前的相关片段")} />
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 @min-[640px]/settings:grid-cols-2">
           <label className="block text-[11.5px] text-ink-3">
             {tr("Embedding 服务")}
             <select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-[12px] text-ink" value={rag.providerId ?? ""} onChange={(event) => update({ rag: { ...rag, providerId: event.target.value || null } })}>

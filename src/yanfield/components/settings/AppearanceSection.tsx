@@ -130,7 +130,7 @@ export function AppearanceSection({ settings, update }: AppearanceSectionProps) 
       <Card className="p-4">
         <h3 className="text-[13px] font-medium text-ink">{tr("写作行为")}</h3>
         <div className="mt-3 space-y-4">
-          <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div className="grid gap-x-6 gap-y-3 @min-[640px]/settings:grid-cols-2">
             <Switch
               checked={settings.autoSave}
               onChange={(checked) => update({ autoSave: checked })}

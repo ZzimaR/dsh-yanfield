@@ -197,7 +197,7 @@ export function ProviderModelsField({
               <li key={model.id} className="flex items-center gap-2 px-2.5 py-1.5">
                 <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-2">{model.id}</span>
                 {model.label && model.label !== model.id ? (
-                  <span className="hidden max-w-[45%] truncate text-[10.5px] text-ink-3 sm:block">{model.label}</span>
+                  <span className="hidden max-w-[45%] truncate text-[10.5px] text-ink-3 @min-[540px]/dialog:block">{model.label}</span>
                 ) : null}
                 {model.thinking?<span className="shrink-0 text-[10px] text-ink-3">{model.thinking.supported?tr("支持思考"):tr("无思考")}</span>:null}
                 {model.capabilities?.tools === true ? <Badge tone="jade">{tr("支持工具")}</Badge> : model.capabilities?.tools === false ? <Badge tone="gold">{tr("无工具")}</Badge> : null}

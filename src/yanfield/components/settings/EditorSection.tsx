@@ -141,7 +141,7 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
         </Button>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+      <div className="grid gap-4 @min-[900px]/settings:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-4">
           <Card className="p-4">
             <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
@@ -179,7 +179,7 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
               <Type className="size-3.5 text-ink-3" aria-hidden />
               {tr("字体")}
             </h3>
-            <div className="mt-3 grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            <div className="mt-3 grid gap-x-6 gap-y-4 @min-[640px]/settings:grid-cols-2">
               <div className="min-w-0">
                 <p className="mb-1.5 whitespace-nowrap text-[13px] font-medium text-ink-2">{tr("正文字体")}</p>
                 <Select

@@ -35,7 +35,7 @@ import type {
   DashboardStats,
   ProviderConfig,
 } from "@/lib/types";
-import { useMediaQuery } from "@/lib/ui/hooks";
+import { usePanelBreakpoints } from "@/lib/ui/hooks";
 import { readSession, writeSession } from "@/lib/ui/session-cache";
 import { cn, stripHtml, truncate } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
@@ -170,7 +170,7 @@ export function AiPanel({
   const bridge = useEditorBridge();
   const { toast } = useToast();
   const tr = useT();
-  const isMobile = useMediaQuery("(max-width: 767px)");
+  const { compact } = usePanelBreakpoints();
 
   const chat = useAiChat({ novelId, chapterId: chapterId ?? null, defaultAgentId });
   const chatRef = React.useRef(chat);
@@ -780,8 +780,8 @@ export function AiPanel({
 
   const rootClass = cn(
     "flex h-full min-h-0 w-full flex-col border-line bg-surface text-ink",
-    !isMobile && "max-w-[440px] md:min-w-[340px] border-l",
-    isMobile && onClose && "fixed inset-0 z-40 border-l-0",
+    !compact && "max-w-[440px] border-l",
+    compact && onClose && "fixed inset-0 z-40 border-l-0",
     className,
   );
 

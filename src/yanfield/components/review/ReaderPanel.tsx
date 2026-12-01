@@ -103,7 +103,7 @@ export function ReaderPanel({ novelId, currentChapterId, chapters, flush, select
   }
 
   return (
-    <div className="space-y-4 p-3 sm:p-4">
+    <div className="@container/reader space-y-4 p-3 @min-[640px]/reader:p-4">
       <Card className="space-y-3 p-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -391,7 +391,7 @@ function ReaderChapterComments({ novelId, chapter, flush, selection, revision, o
   }
 
   return (
-    <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div className="grid min-w-0 gap-4 @min-[900px]/reader:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div className="min-w-0 space-y-3">
         <Card className="p-3.5">
           <h3 className="text-[13.5px] font-semibold text-ink">{tr("添加试读批注")}</h3>

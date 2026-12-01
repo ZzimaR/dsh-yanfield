@@ -41,7 +41,13 @@ export function SettingsDialog({ open, onClose, section }: SettingsDialogProps) 
   const [active, setActive] = React.useState<SettingsSectionKey>("providers");
   const bounds = useYanfieldPanelBounds(open);
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const { present, ...motion } = useOverlayMotion(open && mounted, dialogRef);
+
+  // A tab switch should start at the top; the scroll container is shared by all sections.
+  React.useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [active]);
 
   // 由外部事件指定分区打开
   React.useEffect(() => {
@@ -135,7 +141,7 @@ export function SettingsDialog({ open, onClose, section }: SettingsDialogProps) 
               </select>
             </div>
 
-            <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 @min-[720px]/settings:px-6 @min-[720px]/settings:py-5">
+            <div ref={contentRef} className="scroll-thin @container/settings min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 @min-[720px]/settings:px-6 @min-[720px]/settings:py-5">
               {settingsApi.loading && !editor.settings ? (
                 <div className="space-y-4">
                   <Skeleton className="h-24 w-full" />

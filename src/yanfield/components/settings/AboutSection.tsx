@@ -197,7 +197,7 @@ export function AboutSection() {
           <Sparkles className="size-3.5 text-ink-3" aria-hidden />
           {tr("致谢")}
         </h3>
-        <ul className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
+        <ul className="mt-2.5 grid gap-1.5 @min-[640px]/settings:grid-cols-2">
           {CREDITS.map((credit) => (
             <li key={credit.name} className="text-[11.5px] text-ink-3">
               <span className="text-ink-2">{tr(credit.name)}</span>
