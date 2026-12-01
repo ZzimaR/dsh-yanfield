@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isInsideComposedPath } from "./composed";
+import { panelSize, type PanelSize } from "./panel-layout";
 import { yanfieldPanelBounds, yanfieldPanelElement, type PanelBounds } from "./portal";
 
 /** 防抖值 */
@@ -63,11 +64,29 @@ export function useMediaQuery(query: string): boolean {
 /** 插件面板可能比浏览器窗口窄，且可由宿主动态调整。 */
 export function useYanfieldPanelBounds(enabled = true): PanelBounds | null {
   const [bounds, setBounds] = useState<PanelBounds | null>(null);
+  const lastKnown = useRef<PanelBounds | null>(null);
   useLayoutEffect(() => {
     if (!enabled) return;
-    const update = () => setBounds(yanfieldPanelBounds() ?? {
-      left: 0, top: 0, width: window.innerWidth, height: window.innerHeight,
-    });
+    const same = (a: PanelBounds | null, b: PanelBounds) =>
+      Boolean(a) && a!.left === b.left && a!.top === b.top && a!.width === b.width && a!.height === b.height;
+    const update = () => {
+      const panel = yanfieldPanelElement();
+      const next = yanfieldPanelBounds();
+      if (next) {
+        lastKnown.current = next;
+        setBounds((prev) => same(prev, next) ? prev : next);
+        return;
+      }
+      if (panel) {
+        // The host exists but is collapsed/hidden or <80×80. Never fall back to
+        // the browser window here: a 390px plugin panel would be misread as desktop.
+        const fallback = lastKnown.current ?? { left: 0, top: 0, width: 0, height: 0 };
+        setBounds((prev) => same(prev, fallback) ? prev : fallback);
+        return;
+      }
+      const viewport = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      setBounds((prev) => same(prev, viewport) ? prev : viewport);
+    };
     update();
     const panel = yanfieldPanelElement();
     const observer = panel ? new ResizeObserver(update) : null;
@@ -79,6 +98,34 @@ export function useYanfieldPanelBounds(enabled = true): PanelBounds | null {
     };
   }, [enabled]);
   return bounds;
+}
+
+export interface PanelBreakpoints {
+  bounds: PanelBounds | null;
+  width: number;
+  size: PanelSize;
+  compact: boolean;
+  medium: boolean;
+  wide: boolean;
+  isDesktop: boolean;
+  isWide: boolean;
+}
+
+/** Single source of truth for structural panel breakpoints. */
+export function usePanelBreakpoints(enabled = true): PanelBreakpoints {
+  const bounds = useYanfieldPanelBounds(enabled);
+  const width = bounds?.width ?? 0;
+  const size = panelSize(width);
+  return {
+    bounds,
+    width,
+    size,
+    compact: size === "compact",
+    medium: size === "medium",
+    wide: size === "wide",
+    isDesktop: size !== "compact",
+    isWide: size === "wide",
+  };
 }
 
 /** 点击外部关闭 */

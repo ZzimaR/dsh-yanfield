@@ -25,7 +25,8 @@ import { useEditorBridgeValue } from "@/lib/editor/useEditorBridgeValue";
 import { useNovelTree } from "@/lib/editor/useNovelTree";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
-import { useHotkeys, useLocalStorageState, useResizePanel, useYanfieldPanelBounds } from "@/lib/ui/hooks";
+import { useHotkeys, useLocalStorageState, usePanelBreakpoints, useResizePanel } from "@/lib/ui/hooks";
+import { useVisualViewportVars } from "@/lib/ui/use-visual-viewport-vars";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
 import { openSparkInbox } from "@/components/spark/open";
@@ -105,10 +106,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
    * ≥768：左栏内联（可拖宽/折叠）；<768：左栏改为 header 按钮唤起的抽屉
    * ≥1024：AI 面板内联；<1024：AI 面板改为抽屉，不挤压正文
    */
-  const panelWidth = useYanfieldPanelBounds()?.width ?? 0;
-  const isDesktop = panelWidth >= 768;
-  const isWide = panelWidth >= 1024;
-  const [drawerLeftOpen, setDrawerLeftOpen] = React.useState(false);
+  const { width: panelWidth, isDesktop, isWide } = usePanelBreakpoints();
+  useVisualViewportVars();  const [drawerLeftOpen, setDrawerLeftOpen] = React.useState(false);
   const [drawerRightOpen, setDrawerRightOpen] = React.useState(false);
   const rightDrawerRef = React.useRef<HTMLElement>(null);
   const { present: rightDrawerPresent, ...rightDrawerMotion } = useOverlayMotion(!isWide && drawerRightOpen, rightDrawerRef);
