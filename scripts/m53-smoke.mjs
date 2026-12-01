@@ -1,7 +1,7 @@
 /** M5.3 smoke: provider key masking, probe/models exfiltration guards, error redaction, backups, MCP args. */
 import http from "node:http"
 import { createHash } from "node:crypto"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
@@ -156,7 +156,9 @@ try {
   const db = new DatabaseSync(dbPath)
   const stored = db.prepare("SELECT api_key FROM providers WHERE id = ?").get(provider.id).api_key
   db.close()
-  assert.equal(stored, secret, "standalone identity codec should store the key for this test")
+  assert.equal(stored, "", "standalone must never write provider keys into SQLite")
+  const vaultText = await readFile(path.join(dir, "secrets.enc.json"), "utf8")
+  assert.ok(!vaultText.includes(secret), "standalone vault leaked the provider key")
 
   const plain = decodeManifest(await exportBackup({ scope: "all" }))
   assert.equal(plain.rows.providers.find((row) => row.id === provider.id).api_key, "")
@@ -184,7 +186,7 @@ try {
   assert.ok(backedArgs.includes("[redacted]"))
   assert.ok(backedArgs.includes("--safe"))
 
-  console.log("[yanfield] M5.3 smoke ok (provider masking/probe/models exfiltration/error redaction, includeKeys matrix, MCP backup redaction, identity-at-rest documented)")
+  console.log("[yanfield] M5.3 smoke ok (provider masking/probe/models exfiltration/error redaction, includeKeys matrix, MCP backup redaction, encrypted vault at rest)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M5.3 smoke FAILED:", error.stack ?? error.message)

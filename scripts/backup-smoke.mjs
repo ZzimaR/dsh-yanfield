@@ -278,7 +278,8 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     assert.equal((await api("GET", novelRoute)).data.title, original.title)
     assert.equal((await api("GET", `/novels/${copyId}`)).status, 404)
     assert.equal((await api("GET", "/settings")).data.defaultContext.contextBudget, 12000)
-    assert.equal(db.prepare("SELECT api_key FROM providers WHERE id=?").get(provider.id).api_key, providerKey)
+    assert.equal(db.prepare("SELECT api_key FROM providers WHERE id=?").get(provider.id).api_key, "")
+    assert.equal((await api("GET", "/providers")).data.items.find(item => item.id === provider.id).hasKey, true)
     assert(!(await api("GET", "/providers")).data.items.find(item => item.id === provider.id).apiKey)
     const recoveryPath = path.join(path.dirname(dbPath), restored.data.recoveryFile)
     if (process.platform !== "win32") assert.equal((await stat(recoveryPath)).mode & 0o777, 0o600)
@@ -298,7 +299,8 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     assert.equal(plainPreview.data.assetSummary.verified, true)
     const restoredPlain = await importFile(plain, { mode: "restore", fingerprint: plainPreview.data.fingerprint })
     assert.equal(restoredPlain.status, 200)
-    assert.equal(db.prepare("SELECT api_key FROM providers WHERE id=?").get(provider.id).api_key, providerKey,
+    assert.equal(db.prepare("SELECT api_key FROM providers WHERE id=?").get(provider.id).api_key, "")
+    assert.equal((await api("GET", "/providers")).data.items.find(item => item.id === provider.id).hasKey, true,
       "A redacted restore must keep a matching local credential")
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), [])
     for (const { id } of (await api("GET", "/novels")).data.items) assert.equal((await api("DELETE", `/novels/${id}`)).status, 200)

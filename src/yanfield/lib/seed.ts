@@ -96,6 +96,7 @@ export function ensureDemoProvider(): ProviderConfig {
 
 /** 按环境变量自动创建真实模型服务（Docker / 自托管一键接上 DeepSeek） */
 export function ensureEnvProviders(): ProviderConfig[] {
+  if (process.env.YANFIELD_IN_DSH === "1") return [];
   const created: ProviderConfig[] = [];
   const existing = repo.listProviders();
   const order = ["deepseek"];

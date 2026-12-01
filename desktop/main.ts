@@ -18,6 +18,7 @@ import path from "node:path"
 import { spawn } from "node:child_process"
 import { startLocalServer, type LocalServerHandle } from "../standalone/server"
 import { setSecretCodec } from "../src/yanfield/lib/secrets"
+import { configureSecretStore } from "../src/yanfield/lib/secrets/store"
 import { stageBackup } from "../src/yanfield/lib/backup-staged"
 import { MAX_BACKUP_FILE } from "../src/yanfield/lib/backup-format"
 import * as repo from "../src/yanfield/lib/repo"
@@ -407,11 +408,13 @@ async function runSmoke(): Promise<void> {
   let ok = true
   try {
     results.encryptionAvailable = installSecretCodec()
-    results.keyStorage = results.encryptionAvailable ? "os" : "plaintext"
+    results.keyStorage = results.encryptionAvailable ? "os" : "local"
+    configureSecretStore({ dataDir: path.dirname(getDbPath()), desktop: true })
     server = await startLocalServer({ port: 0, staticDir, announce: false })
     results.serverUrl = server.url
-    const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string }
+    const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string; secretStorageMode?: string }
     results.version = system.version
+    results.secretStorageMode = system.secretStorageMode
     updatePreferences = { autoCheckUpdates: false }
     scheduleAutoUpdateCheck(0)
     await new Promise((resolve) => setTimeout(resolve, 30))
@@ -426,7 +429,8 @@ async function runSmoke(): Promise<void> {
     results.codecRoundtrip = repo.getProvider(created.id)?.apiKey === "sk-desktop-smoke"
     const raw = getDb().prepare("SELECT api_key FROM providers WHERE id = ?").get(created.id) as { api_key?: string } | undefined
     const stored = raw?.api_key ?? ""
-    results.encryptedAtRest = results.encryptionAvailable ? stored.startsWith(ENC_PREFIX) : stored === "sk-desktop-smoke"
+    const vaultText = fs.readFileSync(path.join(path.dirname(getDbPath()), "secrets.enc.json"), "utf8")
+    results.encryptedAtRest = stored === "" && !vaultText.includes("sk-desktop-smoke") && results.codecRoundtrip === true
     repo.deleteProvider(created.id)
 
     const id = stageBackup("smoke.yanfield", Buffer.from("yanfield-staged-smoke"))
@@ -459,6 +463,7 @@ async function runSmoke(): Promise<void> {
       const copiedAsset = path.join(portablePaths().dir, asset.relativePath)
       results.portableMigration = portableEnabled() && fs.existsSync(portablePaths().db)
       results.portableAssets = fs.existsSync(copiedAsset) && fs.readFileSync(copiedAsset).equals(png)
+      results.portableDatabaseClean = !fs.readFileSync(portablePaths().db).includes(Buffer.from("sk-desktop-smoke"))
       await migratePortable(false)
     }
 
@@ -466,6 +471,7 @@ async function runSmoke(): Promise<void> {
       && results.stagedRoundtrip === true && results.secondInstanceBlocked === true
       && (results.portableMigration === undefined || results.portableMigration === true)
       && (results.portableAssets === undefined || results.portableAssets === true)
+      && (results.portableDatabaseClean === undefined || results.portableDatabaseClean === true)
   } catch (error) {
     ok = false
     results.error = error instanceof Error ? error.message : String(error)
@@ -529,8 +535,8 @@ if (isSecondProbe) {
         type: "warning",
         title: L("密钥加密不可用", "Key encryption unavailable"),
         message: L(
-          "当前系统未提供可用的密钥加密服务。模型服务 API Key 将以明文保存在本机数据库中。",
-          "This system has no available key-encryption service. Model provider API keys will be stored as plaintext in the local database.",
+          "当前系统未提供可用的系统凭据加密服务。模型服务 API Key 将使用本地独立主密钥文件（AES-256-GCM）加密，不会进入书稿数据库。",
+          "This system has no available OS credential-encryption service. Model provider API keys will be encrypted with a local master-key file (AES-256-GCM) and will not enter the manuscript database.",
         ),
         detail: L(
           "请保护数据目录访问权限。若使用 Linux，请安装并解锁 libsecret/keyring 后重新启动。",
@@ -539,6 +545,7 @@ if (isSecondProbe) {
       })
     }
     applyPortableMode()
+    configureSecretStore({ dataDir: path.dirname(getDbPath()), desktop: true })
     try {
       server = await startLocalServer({ port: 0, staticDir, announce: false })
     } catch (error) {

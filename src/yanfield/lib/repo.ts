@@ -18,7 +18,8 @@ import { chatTitleFromMessage, isDefaultChatTitle } from "./chat-title";
 import { builtinAiPricing } from "./ai/deepseek-pricing";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
-import { decodeSecret, encodeSecret } from "./secrets";
+import { decodeSecret } from "./secrets";
+import { forgetProviderApiKey, providerApiKey, rememberProviderApiKey } from "./secrets/provider-credentials";
 import { countWords } from "./ui/cn";
 import { currentStreak, fillDailySeries } from "./stats/trends";
 import { redactSecrets } from "./security/redact";
@@ -1129,7 +1130,7 @@ function providerFromRow(r: Row): ProviderConfig {
     name: s(r.name),
     kind: normalizeProviderKind(r.kind),
     baseUrl: s(r.base_url),
-    apiKey: decodeSecret(s(r.api_key)),
+    apiKey: providerApiKey(s(r.id), decodeSecret(s(r.api_key)), { kind: normalizeProviderKind(r.kind), baseUrl: s(r.base_url) }),
     models: parseJson<ModelOption[]>(r.models, []),
     enabled: b(r.enabled),
     createdAt: s(r.created_at),
@@ -1152,9 +1153,15 @@ export function createProvider(input: Partial<ProviderConfig> & { name: string; 
     id: uid("prov"), name: input.name, kind: normalizeProviderKind(input.kind), baseUrl: input.baseUrl ?? "", apiKey: input.apiKey ?? "",
     models: input.models ?? [], enabled: input.enabled ?? true, createdAt: now, updatedAt: now,
   };
-  run("INSERT INTO providers (id,name,kind,base_url,api_key,models,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", [
-    p.id, p.name, p.kind, p.baseUrl, encodeSecret(p.apiKey), toJson(p.models), p.enabled ? 1 : 0, now, now,
-  ]);
+  if (p.apiKey) rememberProviderApiKey(p.id, p.apiKey);
+  try {
+    run("INSERT INTO providers (id,name,kind,base_url,api_key,models,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", [
+      p.id, p.name, p.kind, p.baseUrl, "", toJson(p.models), p.enabled ? 1 : 0, now, now,
+    ]);
+  } catch (error) {
+    forgetProviderApiKey(p.id);
+    throw error;
+  }
   return p;
 }
 
@@ -1164,7 +1171,10 @@ export function updateProvider(id: ID, data: Partial<ProviderConfig>): ProviderC
   // apiKey 传空串表示不修改
   const payload = { ...data };
   if (!payload.apiKey) delete payload.apiKey;
-  else payload.apiKey = encodeSecret(payload.apiKey);
+  else {
+    rememberProviderApiKey(id, payload.apiKey);
+    payload.apiKey = "";
+  }
   patch("providers", id, { name: "name", kind: "kind", baseUrl: "base_url", apiKey: "api_key", models: "models", enabled: "enabled" }, payload as Record<string, unknown>, ["models"]);
   const next = getProvider(id);
   if (!next) throw new Error(`provider not found: ${id}`);
@@ -1173,6 +1183,7 @@ export function updateProvider(id: ID, data: Partial<ProviderConfig>): ProviderC
 
 export function deleteProvider(id: ID): void {
   run("DELETE FROM providers WHERE id = ?", [id]);
+  forgetProviderApiKey(id);
 }
 
 /* ============================== 提示词预设 ============================== */

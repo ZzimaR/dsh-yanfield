@@ -1725,6 +1725,7 @@ export interface SystemInfo {
   version: string;
   schemaVersion: number;
   workspaceRevision: string;
+  secretStorageMode: "os_keychain" | "local_encrypted_vault" | "env_master_key" | "host_env";
   dbPath: string;
   dataDir: string;
   customDbPath: boolean;

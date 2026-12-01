@@ -3,6 +3,7 @@ import { version } from "@/package.json";
 import type { SystemInfo } from "@/lib/types";
 import { ApiError, handle, ok } from "@/lib/api-utils";
 import { getDbPath, getWorkspaceRevision, hasCustomDbPath, SCHEMA_VERSION } from "@/lib/db";
+import { getSecretStorageMode } from "@/lib/secrets/store";
 import { openFolder } from "@/app/api/_lib/open-folder";
 
 export const runtime = "nodejs";
@@ -14,6 +15,7 @@ function systemInfo(): SystemInfo {
     version,
     schemaVersion: SCHEMA_VERSION,
     workspaceRevision: getWorkspaceRevision(),
+    secretStorageMode: getSecretStorageMode(),
     dbPath,
     dataDir: path.dirname(dbPath),
     customDbPath: hasCustomDbPath(),

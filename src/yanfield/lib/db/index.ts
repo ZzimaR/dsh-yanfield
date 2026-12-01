@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveDbPath } from "./data-path.mjs";
+import { migrateLegacyProviderKeys } from "@/lib/secrets/provider-credentials";
 
 /**
  * SQLite 访问层（使用 Node 内置 node:sqlite，零原生依赖）
@@ -868,9 +869,13 @@ function migrate(db: DB, dbPath: string): void {
     throw new Error(NEWER_DATABASE_ERROR);
   }
   db.exec("PRAGMA foreign_keys = ON");
+  const fresh = !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").get();
+  if (!fresh) {
+    // Move legacy plaintext keys into the vault before any snapshot can copy them.
+    migrateLegacyProviderKeys(db);
+  }
   if (current === SCHEMA_VERSION) return;
 
-  const fresh = !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").get();
   if (!fresh) backupBeforeMigrate(db, dbPath, current);
 
   db.exec("PRAGMA journal_mode = WAL");

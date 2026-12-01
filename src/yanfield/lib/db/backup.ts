@@ -11,7 +11,8 @@ import { applySchemaMigrations, bumpWorkspaceRevision, getDb, getDbPath, openBac
 import { invalidBackup } from "./backup-file"
 import { remapId, restoreActions, restoreAgentRun, restoreRelations, restoreReviewFindings, restoreUniverseDetails } from "./backup-references"
 import { sanitizeBackupPreferences, remapBackupPreferences } from "@/lib/backup-preferences"
-import { decodeSecret, encodeSecret } from "@/lib/secrets"
+import { decodeSecret } from "@/lib/secrets"
+import { getProviderSecret, setProviderSecret } from "@/lib/secrets/store"
 import { assetRelativePath, validAssetMetadata } from "@/lib/universe/asset-policy"
 import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetBytes } from "@/lib/universe/assets"
 import { listAllAssets } from "@/lib/universe/repo"
@@ -76,7 +77,7 @@ function columns(db: DB, table: Table): Column[] {
   return db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Column[]
 }
 
-function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows {
+function collect(db: DB, novelIds: string[] | null, includesKeys: boolean, readVault = true): Rows {
   const ids = novelIds === null ? [] : [JSON.stringify(novelIds)]
   const selected = "SELECT value FROM json_each(?)"
   const rows = Object.fromEntries(tables.map(table => {
@@ -97,7 +98,10 @@ function collect(db: DB, novelIds: string[] | null, includesKeys: boolean): Rows
   })) as Rows
   // Backups carry portable plaintext keys, never machine-bound ciphertext.
   if (includesKeys) {
-    rows.providers = rows.providers.map(row => ({ ...row, api_key: decodeSecret(String(row.api_key ?? "")) }))
+    rows.providers = rows.providers.map(row => ({
+      ...row,
+      api_key: (readVault ? getProviderSecret(String(row.id)) : undefined) ?? decodeSecret(String(row.api_key ?? "")),
+    }))
   }
   rows.app_settings = rows.app_settings.map((row) => {
     if (row.key !== "mcpServers") return row
@@ -149,12 +153,8 @@ export async function createSnapshot(novelIds: string[] | null, includesKeys: bo
 }
 
 function insertRows(db: DB, table: Table, rows: Row[], allowDefaults = false): void {
-  // Imported keys are re-encoded at rest; encoding is idempotent for values
-  // that are already ciphertext (restore keeps the current machine's keys).
   if (table === "providers") {
-    rows = rows.map(row => object(row) && typeof row.api_key === "string" && row.api_key
-      ? { ...row, api_key: encodeSecret(row.api_key) }
-      : row)
+    rows = rows.map(row => object(row) ? { ...row, api_key: "" } : row)
   }
   const definitions = columns(db, table)
   const names = new Set(definitions.map(column => column.name))
@@ -426,6 +426,14 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
   const preflight = preflightBackup(value, { targetSchema: SCHEMA_VERSION })
   if (preflight.blockingErrors.length) throw backupValidationError(preflight.blockingErrors)
   const source = preflight.rows as Rows
+  const backupKeys = new Map<string, string>()
+  if (value.includesKeys) {
+    for (const row of source.providers ?? []) {
+      if (!object(row) || typeof row.id !== "string") continue
+      const key = decodeSecret(String(row.api_key ?? ""))
+      if (key) backupKeys.set(row.id, key)
+    }
+  }
   const older = value.schema < SCHEMA_VERSION
   if (Object.keys(source).some(name => !tables.includes(name as Table))) throw invalidBackup()
   const assets = readAssetPayloads(value, source)
@@ -444,7 +452,10 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
     if (older) applySchemaMigrations(scratch, value.schema)
     verifyLinks(scratch)
     scratch.exec("COMMIT")
-    const rows = collect(scratch, null, value.includesKeys)
+    const rows = collect(scratch, null, value.includesKeys, false)
+    if (value.includesKeys) {
+      rows.providers = rows.providers.map(row => ({ ...row, api_key: backupKeys.get(String(row.id)) ?? "" }))
+    }
     verifyJson(rows)
     if (value.scope === "books" && !rows.novels.length) throw invalidBackup()
     return {
@@ -661,24 +672,35 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
   db.exec("BEGIN IMMEDIATE")
   try {
     db.exec("PRAGMA defer_foreign_keys = ON")
-    const destinationKeys = new Map<string, Row>()
+    const destinationVaultKeys = new Map<string, string>()
+    const destinationEndpointKeys = new Map<string, string>()
     if (!selected && !snapshot.includesKeys) {
       for (const row of db.prepare("SELECT id,kind,base_url,api_key FROM providers").all() as Row[]) {
-        destinationKeys.set(String(row.id), row)
+        const key = getProviderSecret(String(row.id)) ?? decodeSecret(String(row.api_key ?? ""))
+        if (key) {
+          destinationVaultKeys.set(String(row.id), key)
+          destinationEndpointKeys.set(`${String(row.kind)}:${String(row.base_url)}`, key)
+        }
       }
     }
     if (!selected) for (const table of [...tables].reverse()) db.exec(`DELETE FROM ${table}`)
+    const providerKeys: Array<{ id: string; key: string }> = []
     for (const table of tables) {
       const prepared = rows[table].map(source => {
         const row = prepareRow(table, source, ids)
-        if (table === "providers" && !snapshot.includesKeys) {
-          const existing = destinationKeys.get(String(row.id))
-          if (existing?.kind === row.kind && existing?.base_url === row.base_url) row.api_key = existing.api_key
+        if (table === "providers") {
+          const id = String(row.id)
+          const key = snapshot.includesKeys
+            ? decodeSecret(String(source.api_key ?? ""))
+            : destinationVaultKeys.get(id) ?? destinationEndpointKeys.get(`${String(row.kind)}:${String(row.base_url)}`) ?? ""
+          if (key) providerKeys.push({ id, key })
+          row.api_key = ""
         }
         return row
       })
       insertRows(db, table, prepared)
     }
+    for (const { id, key } of providerKeys) setProviderSecret(id, key)
     if (!selected) workspaceRevision = bumpWorkspaceRevision()
     db.exec("COMMIT")
   } catch (error) {

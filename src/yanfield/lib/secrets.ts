@@ -26,10 +26,20 @@ export function setSecretCodec(next: SecretCodec | null): void {
   codec = next ?? identity;
 }
 
+export function hasSecretCodec(): boolean {
+  return codec !== identity;
+}
+
 export function encodeSecret(value: string): string {
   return value ? codec.encode(value) : value;
 }
 
 export function decodeSecret(value: string): string {
-  return value ? codec.decode(value) : value;
+  if (!value) return value;
+  if (!hasSecretCodec() && value.startsWith("yf-enc:v1:")) {
+    const error = new Error("凭据由系统凭据加密，当前环境无法解密") as Error & { code: string };
+    error.code = "SECRET_DECRYPT_FAILED";
+    throw error;
+  }
+  return codec.decode(value);
 }
