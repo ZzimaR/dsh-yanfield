@@ -27,6 +27,7 @@ import { mcp } from "./en/mcp"
 import { sandbox } from "./en/sandbox"
 import { exportUi } from "./en/export"
 import { statsUi } from "./en/stats"
+import { memes } from "./en/memes"
 
 export const en: Record<string, TranslateValue> = {
   ...common,
@@ -46,4 +47,5 @@ export const en: Record<string, TranslateValue> = {
   ...sandbox,
   ...exportUi,
   ...statsUi,
+  ...memes,
 }

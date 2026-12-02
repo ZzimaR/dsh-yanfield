@@ -72,10 +72,10 @@ try {
   assert.deepEqual(result.externalRequests, []);
   assert.deepEqual(result.failedRequests, []);
   assert.deepEqual(result.pageErrors, []);
-  for (const key of ["N06", "N07", "N08", "N09", "N10", "N11"]) {
+  for (const key of ["N06", "N07", "N08", "N09", "N10", "N11", "N12", "N13", "N14", "N15"]) {
     assert.equal(result.layoutChecks?.[key], true, `layout ${key} failed: ${JSON.stringify(result.layoutSamples)}`);
   }
-  console.log("P1 offline runtime: ok (0 external requests, 0 failed requests, 0 page errors, layout N06–N11)");
+  console.log("P1 offline runtime: ok (0 external requests, 0 failed requests, 0 page errors, layout N06–N15)");
   failed = false;
 } catch (error) {
   console.error(error.stack ?? error.message);

@@ -82,6 +82,7 @@ export function mergeSettings(current: AppSettings, patch: Partial<AppSettings>)
     aiPricing: patch.aiPricing ? { ...current.aiPricing, ...patch.aiPricing } : current.aiPricing,
     rag: patch.rag ? { ...current.rag, ...patch.rag } : current.rag,
     styleDna: patch.styleDna ? { ...current.styleDna, ...patch.styleDna } : current.styleDna,
+    memes: patch.memes ? { ...current.memes, ...patch.memes } : current.memes,
     goldenSnippets: patch.goldenSnippets ?? current.goldenSnippets,
   };
 }
@@ -112,6 +113,9 @@ export function mergePatches(
   }
   if (pending.styleDna || patch.styleDna) {
     next.styleDna = { ...(pending.styleDna ?? {}), ...(patch.styleDna ?? {}) } as AppSettings["styleDna"];
+  }
+  if (pending.memes || patch.memes) {
+    next.memes = { ...(pending.memes ?? {}), ...(patch.memes ?? {}) } as AppSettings["memes"];
   }
   if (patch.goldenSnippets) next.goldenSnippets = patch.goldenSnippets;
   return next;

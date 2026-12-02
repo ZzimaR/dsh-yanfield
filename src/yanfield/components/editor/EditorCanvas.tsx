@@ -18,6 +18,8 @@ import { SaveIndicator } from "./SaveIndicator";
 import { SaveButton } from "./SaveButton";
 import { StatusMenu } from "./StatusMenu";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { MemePicker } from "./MemePicker";
+import { shouldOpenMemePicker, type MemeTriggerMatch } from "@/lib/memes/trigger";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { FindHighlight, revealProsePosition } from "@/lib/editor/find-highlight";
 import { InactiveSelection } from "@/lib/editor/inactive-selection";
@@ -33,6 +35,7 @@ export interface ChapterEditorPosition {
 }
 
 interface EditorCanvasProps {
+  novelId: string;
   chapterId: string | null;
   chapterPositions?: Map<string, ChapterEditorPosition>;
   /** 初始正文 HTML（切章时同步进编辑器） */
@@ -74,6 +77,8 @@ interface EditorCanvasProps {
   onCloseReview?:()=>void;
   /** 窄屏抽屉/弹层打开时隐藏选区工具条 */
   selectionToolbarHidden?: boolean;
+  /** 热梗模块开启时才响应 `/梗`。 */
+  memeEnabled?: boolean;
 }
 
 const EMPTY_SELECTION: SelectionInfo = { text: "", from: 0, to: 0, empty: true };
@@ -135,6 +140,7 @@ function findFocusBlockDom(editor: Editor): HTMLElement | null {
  */
 export function EditorCanvas(props: EditorCanvasProps) {
   const {
+    novelId,
     chapterId,
     chapterPositions,
     initialContent,
@@ -168,6 +174,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     review,
     onCloseReview,
     selectionToolbarHidden,
+    memeEnabled,
   } = props;
 
   const tr = useT();
@@ -183,6 +190,12 @@ export function EditorCanvas(props: EditorCanvasProps) {
   const [selection, setSelection] = React.useState<SelectionInfo>(EMPTY_SELECTION);
   const selectionSetterRef = React.useRef(setSelection);
   selectionSetterRef.current = setSelection;
+  const [memeTrigger, setMemeTriggerState] = React.useState<(MemeTriggerMatch & { anchor: { left: number; top: number; right: number; bottom: number } }) | null>(null);
+  const memeTriggerRef = React.useRef<typeof memeTrigger>(null);
+  const setMemeTrigger = React.useCallback((next: typeof memeTrigger) => {
+    memeTriggerRef.current = next;
+    setMemeTriggerState(next);
+  }, []);
 
   /** 正文滚动容器：打字机滚动需要它来算可视区 */
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -222,6 +235,29 @@ export function EditorCanvas(props: EditorCanvasProps) {
     onUpdate: ({ editor: instance }) => {
       const html = instance.getHTML();
       handlersRef.current.onContentChange(html, countWords(html));
+      if (!handlersRef.current.memeEnabled) {
+        setMemeTrigger(null);
+        return;
+      }
+      const from = instance.state.selection.from;
+      const textBefore = instance.state.doc.textBetween(Math.max(0, from - 40), from, "\n", " ");
+      const match = shouldOpenMemePicker(textBefore, instance.view.composing);
+      if (!match) {
+        setMemeTrigger(null);
+        return;
+      }
+      const start = from - (textBefore.length - match.start);
+      try {
+        const coords = instance.view.coordsAtPos(start);
+        setMemeTrigger({
+          ...match,
+          from: start,
+          to: from,
+          anchor: { left: coords.left, top: coords.top, right: coords.right, bottom: coords.bottom },
+        });
+      } catch {
+        setMemeTrigger(null);
+      }
     },
     onTransaction: ({ editor: instance, transaction }) => {
       if (!isHistoryTransaction(transaction)) return;
@@ -238,6 +274,16 @@ export function EditorCanvas(props: EditorCanvasProps) {
       selectionSetterRef.current(info);
       handlersRef.current.onSelectionChange(info);
       emitSelection({ ...info, chapterId: handlersRef.current.chapterId });
+      const trigger = memeTriggerRef.current;
+      if (trigger && instance.state.selection.from !== trigger.to) {
+        memeTriggerRef.current = null;
+        setMemeTriggerState(null);
+        try {
+          instance.chain().focus().deleteRange({ from: trigger.from, to: trigger.to }).run();
+        } catch {
+          /* 文档已变化 */
+        }
+      }
     },
   });
 
@@ -380,6 +426,18 @@ export function EditorCanvas(props: EditorCanvasProps) {
     paddingTop: pagePaddingY,
   };
 
+  const closeMemePicker = React.useCallback(() => {
+    const trigger = memeTriggerRef.current;
+    memeTriggerRef.current = null;
+    setMemeTriggerState(null);
+    if (!trigger || !editor || editor.isDestroyed) return;
+    try {
+      editor.chain().focus().deleteRange({ from: trigger.from, to: trigger.to }).run();
+    } catch {
+      /* 文档已变化 */
+    }
+  }, [editor]);
+
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-paper" style={styleVars}>
       {/* 专注段落样式内联注入：globals.css 不在本次改动范围 */}
@@ -500,7 +558,23 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
+      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} novelId={novelId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
+      {memeTrigger && memeEnabled && editor ? (
+        <MemePicker
+          novelId={novelId}
+          chapterId={chapterId}
+          query={memeTrigger.query}
+          from={memeTrigger.from}
+          to={memeTrigger.to}
+          anchor={memeTrigger.anchor}
+          onPick={(meme) => {
+            if (!editor || editor.isDestroyed) return;
+            setMemeTrigger(null);
+            editor.chain().focus().insertContentAt({ from: memeTrigger.from, to: memeTrigger.to }, meme.phrase).run();
+          }}
+          onClose={closeMemePicker}
+        />
+      ) : null}
     </div>
   );
 }

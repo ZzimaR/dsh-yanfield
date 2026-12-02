@@ -148,9 +148,13 @@ app.whenReady().then(async () => {
     await clickText("跳过，稍后配置");
     await clickText("Skip for now");
     await sleep(500);
+    await evaluate(`fetch('/yanfield/api/settings',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({memes:{enabled:true}})}).then((response)=>response.status)`);
+    await sleep(300);
 
     const novel = await evaluate(`fetch('/yanfield/api/novels').then((response) => response.json()).then((data) => data.items[0])`);
     if (!novel?.id) throw new Error("no seeded novel");
+    await evaluate(`fetch('/yanfield/api/memes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({novelId:${JSON.stringify(novel.id)},phrase:'这波不亏',category:'反讽',source:'离线烟测'})}).then((response)=>response.status)`);
+    await sleep(200);
     await clickText(novel.title, "A");
     await sleep(600);
     await clickText("打开编辑器", "A");
@@ -218,6 +222,64 @@ app.whenReady().then(async () => {
     layoutSamples.push(containerCompare);
     layoutChecks.N11 = layoutChecks.N11 && targetOk(containerCompare, "compare");
     await closeSheet("compare");
+
+    // N12/N13: 390px container — six-tab strip fits; meme panel and insert work.
+    await clickLabel("切换目录栏");
+    await sleep(350);
+    await clickText("热梗");
+    await sleep(350);
+    const tabStripOk = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      const strip = all(document).find((el) => el.getAttribute && el.getAttribute('role') === 'tablist' && el.getAttribute('aria-label') === '左栏页签');
+      return Boolean(strip && strip.scrollWidth <= strip.clientWidth + 1);
+    })()`);
+    const containerMemes = await measureLayout("390x844-memes");
+    layoutSamples.push(containerMemes);
+    layoutChecks.N12 = tabStripOk && targetOk(containerMemes, "memes");
+    await clickLabel("插入光标处");
+    await sleep(700);
+    const drawerAfterInsert = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      const left = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-drawer-side') === 'left');
+      const rect = left?.getBoundingClientRect();
+      return Boolean(rect && rect.width > 0 && rect.height > 0);
+    })()`);
+    const manualUsage = await evaluate(`fetch('/yanfield/api/memes?novelId=${encodeURIComponent(novel.id)}').then((response) => response.json()).then((data) => data.items[0]?.usageCount ?? 0)`);
+    layoutChecks.N13 = !drawerAfterInsert && manualUsage === 1;
+
+    // N14: settings — the meme card renders inside the 390px settings scroller without overflow.
+    const memeSettings = await openSettings("context");
+    await sleep(250);
+    layoutSamples.push(memeSettings);
+    const memeSettingPresent = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      const switchNode = all(document).find((el) => el.getAttribute && el.getAttribute('role') === 'switch' && el.getAttribute('aria-label') === '启用热梗模块');
+      const title = all(document).find((el) => el.textContent?.trim() === '热梗库');
+      return Boolean(switchNode && title);
+    })()`);
+    layoutChecks.N14 = targetOk(memeSettings, "settings") && memeSettingPresent;
+    await closeSettings();
+    await sleep(250);
+
+    // N15: `/梗` opens the local picker inside the 390px panel.
+    const triggerReady = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      const pm = all(document).find((el) => el.classList && el.classList.contains('ProseMirror'));
+      if (!pm) return false;
+      pm.focus();
+      document.execCommand('insertText', false, ' /梗');
+      return true;
+    })()`);
+    await sleep(600);
+    const picker = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      const node = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-layout') === 'meme-picker');
+      const rect = node?.getBoundingClientRect();
+      return Boolean(rect && rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= 390);
+    })()`);
+    layoutChecks.N15 = Boolean(triggerReady) && picker;
+    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+    await sleep(200);
 
     // N09: hand-off from the left drawer atomically switches to the AI drawer.
     await clickLabel("切换目录栏");

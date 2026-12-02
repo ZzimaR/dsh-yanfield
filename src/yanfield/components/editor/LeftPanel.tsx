@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Archive, BookOpen, ListTree, Network, ScrollText } from "lucide-react";
+import { Archive, BookOpen, ListTree, Network, ScrollText, Sparkles } from "lucide-react";
 import { type TabItem } from "@/components/ui/kit";
 import type { EditorTab, NovelTree, TreeActions } from "@/lib/editor/types";
 import { cn } from "@/lib/ui/cn";
@@ -10,13 +10,15 @@ import { ChapterTree } from "./ChapterTree";
 import { CodexPanel } from "./CodexPanel";
 import { OutlineInlinePanel } from "./OutlineInlinePanel";
 import { NarrativeWorkbenchPanel } from "@/components/narrative/NarrativeWorkbenchPanel";
+import { MemePanel } from "./MemePanel";
 import { useT } from "@/lib/i18n";
+import type { AppSettings } from "@/lib/types";
 
-/** 左栏五个标签页：目录 / 章纲 / 设定 / 档案 / 叙事 */
-export type EditorLeftTab = EditorTab | "codex" | "relations";
+/** 左栏页签：目录 / 章纲 / 设定 / 档案 / 叙事；热梗模块开启时追加「热梗」。 */
+export type EditorLeftTab = EditorTab | "codex" | "relations" | "memes";
 
 function isEditorLeftTab(value: unknown): value is EditorLeftTab {
-  return value === "toc" || value === "outline" || value === "codex" || value === "archives" || value === "relations";
+  return value === "toc" || value === "outline" || value === "codex" || value === "archives" || value === "relations" || value === "memes";
 }
 
 interface LeftPanelProps {
@@ -29,6 +31,9 @@ interface LeftPanelProps {
   onTabChange: (tab: EditorLeftTab) => void;
   actions: TreeActions;
   onSelectChapter: (chapterId: string) => Promise<boolean>;
+  memeEnabled: boolean;
+  memeConfig: AppSettings["memes"];
+  onMemeInserted?: () => void;
 }
 
 /** 编辑器左栏：目录 / 章纲 / 设定 / 档案 / 叙事 五个标签页 */
@@ -42,6 +47,9 @@ export const LeftPanel = React.memo(function LeftPanel({
   onTabChange,
   actions,
   onSelectChapter,
+  memeEnabled,
+  memeConfig,
+  onMemeInserted,
 }: LeftPanelProps) {
   const tr = useT();
 
@@ -58,6 +66,7 @@ export const LeftPanel = React.memo(function LeftPanel({
     { value: "codex", label: tr("设定"), icon: <BookOpen className="size-3.5" /> },
     { value: "archives", label: tr("档案"), icon: <Archive className="size-3.5" /> },
     { value: "relations", label: tr("叙事"), icon: <Network className="size-3.5" /> },
+    ...(memeEnabled ? [{ value: "memes", label: tr("热梗"), icon: <Sparkles className="size-3.5" /> }] : []),
   ];
 
   return (
@@ -124,6 +133,11 @@ export const LeftPanel = React.memo(function LeftPanel({
         {visited.has("relations") ? (
           <div className={tab === "relations" ? "h-full min-h-0 overflow-y-auto scroll-thin" : "hidden"}>
             <NarrativeWorkbenchPanel novelId={novelId} currentChapterId={currentChapterId} onSelectChapter={onSelectChapter} />
+          </div>
+        ) : null}
+        {memeEnabled && visited.has("memes") ? (
+          <div className={tab === "memes" ? "h-full min-h-0" : "hidden"}>
+            <MemePanel novelId={novelId} chapterId={currentChapterId} config={memeConfig} onInserted={onMemeInserted} />
           </div>
         ) : null}
       </div>

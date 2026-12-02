@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bold, BookmarkPlus, Copy, Highlighter, Italic, LockKeyhole, Sparkles } from "lucide-react";
+import { Bold, BookmarkPlus, Copy, Highlighter, Italic, LockKeyhole, MoreHorizontal, Sparkles } from "lucide-react";
 import { apiGet, apiPatch, apiPost } from "@/lib/client/api";
 import { useToast } from "@/components/ui/kit";
 import type { AppSettings } from "@/lib/types";
@@ -23,6 +23,7 @@ interface SelectionToolbarProps {
   editor: Editor | null;
   selection: SelectionInfo;
   chapterId: string;
+  novelId: string;
   onAskAi: () => void;
   /** 窄屏抽屉或弹层打开时隐藏，避免浮在被覆盖的正文上 */
   hidden?: boolean;
@@ -36,13 +37,16 @@ const TOUCH_ACTION_CLASS = "min-h-10 min-w-10";
  * Floating selection toolbar. Geometry comes from ProseMirror's coordsAtPos
  * (Shadow DOM safe) and is clamped to the plugin panel ∩ visual viewport.
  */
-export function SelectionToolbar({ editor, selection, chapterId, onAskAi, hidden = false }: SelectionToolbarProps) {
+export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskAi, hidden = false }: SelectionToolbarProps) {
   const tr = useT();
   const { toast } = useToast();
   const panel = useYanfieldPanelBounds();
   const coarsePointer = useMediaQuery("(pointer: coarse)");
   const touchTarget = coarsePointer || (panel?.width ?? 0) < 480;
   const toolbarRef = React.useRef<HTMLDivElement>(null);
+  const moreRef = React.useRef<HTMLSpanElement>(null);
+  const moreMenuRef = React.useRef<HTMLDivElement>(null);
+  const [moreOpen, setMoreOpen] = React.useState(false);
   const [size, setSize] = React.useState<ToolbarSize>({ width: 0, height: 0 });
   const [placement, setPlacement] = React.useState<ToolbarPlacement | null>(null);
   const [geometryTick, setGeometryTick] = React.useState(0);
@@ -137,6 +141,28 @@ export function SelectionToolbar({ editor, selection, chapterId, onAskAi, hidden
     };
   }, [editor, selection.empty]);
 
+  React.useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const path = event.composedPath();
+      if (path.includes(moreRef.current as EventTarget) || path.includes(moreMenuRef.current as EventTarget)) return;
+      setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [moreOpen]);
+
+  React.useEffect(() => {
+    setMoreOpen(false);
+  }, [selection.from, selection.to, hidden]);
+
   if (!editor || selection.empty || hidden || typeof document === "undefined") return null;
 
   const bind = (action: () => void) => ({
@@ -152,6 +178,40 @@ export function SelectionToolbar({ editor, selection, chapterId, onAskAi, hidden
       }
     },
   });
+
+  const collectAsMeme = () => {
+    const text = currentText().trim();
+    if (!text || !chapterId || !novelId) return;
+    void apiPost("/api/memes", {
+      novelId,
+      chapterId,
+      phrase: text,
+      category: "正文划词",
+      source: "正文划词",
+    }).then((meme) => {
+      toast({ title: tr("已收为热梗"), description: (meme as { phrase?: string }).phrase, tone: "success" });
+    }).catch((error: unknown) => {
+      toast({ title: tr("收为热梗失败"), description: error instanceof Error ? error.message : tr("请稍后重试"), tone: "error" });
+    });
+    setMoreOpen(false);
+  };
+
+  const copySelection = () => {
+    const text = currentText();
+    if (!text) return;
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    setMoreOpen(false);
+  };
+
+  const bookmarkSelection = () => {
+    const text = currentText().trim();
+    if (!text) return;
+    void apiGet<AppSettings>("/api/settings").then((settings) => {
+      const snippet = { id: `gs-sel-${Date.now()}`, tag: "选区", text, createdAt: new Date().toISOString() };
+      return apiPatch("/api/settings", { goldenSnippets: [snippet, ...(settings.goldenSnippets ?? [])].slice(0, 200) });
+    }).then(() => toast({ title: tr("已存入金句库"), tone: "success" })).catch(() => toast({ title: tr("保存失败"), tone: "error" }));
+    setMoreOpen(false);
+  };
 
   const style: React.CSSProperties = placement
     ? {
@@ -225,35 +285,69 @@ export function SelectionToolbar({ editor, selection, chapterId, onAskAi, hidden
         <LockKeyhole className="size-3.5" aria-hidden />
       </button>
       <span className="mx-0.5 h-4 w-px bg-line" aria-hidden />
-      <button
-        type="button"
-        className={cn(ACTION_CLASS, touchTarget && TOUCH_ACTION_CLASS, "touch-manipulation")}
-        title={tr("复制选中文本")}
-        aria-label={tr("复制选中文本")}
-        {...bind(() => {
-          const text = currentText();
-          if (!text) return;
-          void navigator.clipboard?.writeText(text).catch(() => undefined);
-        })}
-      >
-        <Copy className="size-3.5" aria-hidden />
-      </button>
-      <button
-        type="button"
-        className={cn(ACTION_CLASS, touchTarget && TOUCH_ACTION_CLASS, "touch-manipulation text-accent")}
-        title={tr("收藏为金句")}
-        aria-label={tr("收藏为金句")}
-        {...bind(() => {
-          const text = currentText().trim();
-          if (!text) return;
-          void apiGet<AppSettings>("/api/settings").then((settings) => {
-            const snippet = { id: `gs-sel-${Date.now()}`, tag: "选区", text, createdAt: new Date().toISOString() };
-            return apiPatch("/api/settings", { goldenSnippets: [snippet, ...(settings.goldenSnippets ?? [])].slice(0, 200) });
-          }).then(() => toast({ title: tr("已存入金句库"), tone: "success" })).catch(() => toast({ title: tr("保存失败"), tone: "error" }));
-        })}
-      >
-        <BookmarkPlus className="size-3.5" aria-hidden />
-      </button>
+      {!touchTarget ? (
+        <>
+          <button
+            type="button"
+            className={cn(ACTION_CLASS, "touch-manipulation")}
+            title={tr("复制选中文本")}
+            aria-label={tr("复制选中文本")}
+            {...bind(copySelection)}
+          >
+            <Copy className="size-3.5" aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={cn(ACTION_CLASS, "touch-manipulation text-accent")}
+            title={tr("收藏为金句")}
+            aria-label={tr("收藏为金句")}
+            {...bind(bookmarkSelection)}
+          >
+            <BookmarkPlus className="size-3.5" aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={cn(ACTION_CLASS, "touch-manipulation text-accent")}
+            title={tr("收为热梗")}
+            aria-label={tr("收为热梗")}
+            {...bind(collectAsMeme)}
+          >
+            <Sparkles className="size-3.5" aria-hidden />
+          </button>
+        </>
+      ) : (
+        <span ref={moreRef} className="relative inline-flex">
+          <button
+            type="button"
+            className={cn(ACTION_CLASS, TOUCH_ACTION_CLASS, "touch-manipulation")}
+            title={tr("更多")}
+            aria-label={tr("更多")}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setMoreOpen((value) => !value)}
+          >
+            <MoreHorizontal className="size-4" aria-hidden />
+          </button>
+          {moreOpen ? (
+            <div
+              ref={moreMenuRef}
+              role="menu"
+              className="absolute right-0 top-full z-10 mt-1 w-44 rounded-md border border-line bg-surface p-1 shadow-float"
+            >
+              <button type="button" role="menuitem" className="flex min-h-10 w-full items-center gap-2 rounded-sm px-2.5 text-left text-[12px] text-ink-2 hover:bg-surface-2" onClick={copySelection}>
+                <Copy className="size-3.5" aria-hidden />{tr("复制选中文本")}
+              </button>
+              <button type="button" role="menuitem" className="flex min-h-10 w-full items-center gap-2 rounded-sm px-2.5 text-left text-[12px] text-ink-2 hover:bg-surface-2" onClick={bookmarkSelection}>
+                <BookmarkPlus className="size-3.5" aria-hidden />{tr("收藏为金句")}
+              </button>
+              <button type="button" role="menuitem" className="flex min-h-10 w-full items-center gap-2 rounded-sm px-2.5 text-left text-[12px] text-accent hover:bg-surface-2" onClick={collectAsMeme}>
+                <Sparkles className="size-3.5" aria-hidden />{tr("收为热梗")}
+              </button>
+            </div>
+          ) : null}
+        </span>
+      )}
       <button
         type="button"
         className={cn(ACTION_CLASS, touchTarget && TOUCH_ACTION_CLASS, "touch-manipulation text-accent")}

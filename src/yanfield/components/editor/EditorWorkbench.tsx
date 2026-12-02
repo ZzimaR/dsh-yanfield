@@ -32,7 +32,7 @@ import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
 import { openSparkInbox } from "@/components/spark/open";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
-import type { AppSettings, Chapter } from "@/lib/types";
+import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
 import { WritingToolsPanel } from "./WritingToolsPanel";
 import { ReferenceWindowsHost } from "./ReferenceWindows";
@@ -148,6 +148,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   const settingsApi = useApi<unknown>("/api/settings");
   const settings = toOne<AppSettings>(settingsApi.data);
+  const memeConfig = settings?.memes ?? DEFAULT_MEME_CONFIG;
+  const memeEnabled = memeConfig.enabled;
+  React.useEffect(() => {
+    if (settings && !settings.memes.enabled && tab === "memes") setTab("toc");
+  }, [settings, tab, setTab]);
   const fontSize = settings?.editorFontSize ?? 18;
   const lineHeight = settings?.editorLineHeight ?? 1.95;
   const firstLineIndent = settings?.firstLineIndent ?? true;
@@ -229,7 +234,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (!panelWidth || appliedTabLink.current === linkedTab) return;
     appliedTabLink.current = linkedTab;
     const tab = linkedTab === "bible" ? "codex" : linkedTab;
-    if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations") {
+    if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations" || (tab === "memes" && memeEnabled)) {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
       else if (!linkedUniverse && !linkedReview && !linkedSandbox) dispatchNarrowDrawer({ type: "open", side: "left" });
@@ -239,7 +244,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     params.delete("tab");
     route.searchString = params.toString();
     route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedTab, linkedUniverse, linkedReview, linkedSandbox, panelWidth, isDesktop, setTab, setLeftOpen]);
+  }, [linkedTab, linkedUniverse, linkedReview, linkedSandbox, panelWidth, isDesktop, setTab, setLeftOpen, memeEnabled]);
 
   React.useEffect(() => {
     appliedUniverseLink.current = false;
@@ -779,6 +784,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     [isDesktop, setTab, setLeftOpen],
   );
 
+  const closeNarrowDrawerAfterInsert = React.useCallback(() => {
+    if (!isDesktop) dispatchNarrowDrawer({ type: "close" });
+  }, [isDesktop]);
+
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isSaveShortcut(event)) return;
@@ -831,6 +840,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         event.preventDefault();
         openLeftTab("relations");
       },
+      "mod+shift+6": (event) => {
+        if (!memeEnabled) return;
+        event.preventDefault();
+        openLeftTab("memes");
+      },
       // 命令面板
       "mod+k": (event) => {
         event.preventDefault();
@@ -846,7 +860,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         else if (immersive) exitImmersive();
       },
     },
-    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, narrowDrawer, openLeftTab],
+    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, narrowDrawer, openLeftTab, memeEnabled],
   );
 
   /* ---------------- 离开页面提示 ---------------- */
@@ -865,14 +879,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   React.useEffect(() => {
     const openPanel = (event: Event) => {
       const next = (event as CustomEvent<{ tab?: EditorLeftTab }>).detail?.tab;
-      if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives" && next !== "relations") return;
+      if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives" && next !== "relations" && next !== "memes") return;
+      if (next === "memes" && !memeEnabled) return;
       openLeftTab(next);
     };
     window.addEventListener("yanfield:editor-panel", openPanel);
     return () => {
       window.removeEventListener("yanfield:editor-panel", openPanel);
     };
-  }, [openLeftTab]);
+  }, [openLeftTab, memeEnabled]);
 
   /* ---------------- 渲染 ---------------- */
 
@@ -964,6 +979,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                   onTabChange={setTab}
                   actions={directoryActions}
                   onSelectChapter={selectChapter}
+                  memeEnabled={memeEnabled}
+                  memeConfig={memeConfig}
+                  onMemeInserted={closeNarrowDrawerAfterInsert}
                 />
               </aside>
               {leftInlineVisible ? (
@@ -1022,6 +1040,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             ) : chapter && activeDraft ? (
               <EditorCanvas
                 key={chapter.id}
+                novelId={novelId}
                 chapterId={chapter.id}
                 chapterPositions={chapterPositions.current}
                 initialContent={activeDraft.content}
@@ -1050,6 +1069,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 onSelectionChange={setSelection}
                 onAskAi={requestAiFocus}
                 selectionToolbarHidden={narrowDrawer !== "none"}
+                memeEnabled={memeEnabled}
                 onExitImmersive={exitImmersive}
                 onSave={saveChapter}
                 review={review}
@@ -1130,6 +1150,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
               onTabChange={setTab}
               actions={directoryActions}
               onSelectChapter={selectChapter}
+              memeEnabled={memeEnabled}
+              memeConfig={memeConfig}
+              onMemeInserted={closeNarrowDrawerAfterInsert}
             />
           </div>
         </Sheet>
