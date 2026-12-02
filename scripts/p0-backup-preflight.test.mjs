@@ -16,7 +16,7 @@ const imageHash = createHash("sha256").update(image).digest("hex")
 function base() {
   return {
     version: 1,
-    schema: 17,
+    schema: 18,
     scope: "all",
     createdAt: "2026-11-29T12:00:00.000Z",
     includesKeys: false,
@@ -25,6 +25,9 @@ function base() {
       volumes: [{ id: "v1", novel_id: "n1" }],
       chapters: [{ id: "c1", novel_id: "n1", volume_id: "v1", num: 1, content: "<p>text</p>" }],
       characters: [{ id: "ch1", relations: "[]" }],
+      memes: [{ id: "m1", novel_id: "n1", phrase: "梗", normalized_phrase: "梗", category: "通用", tags: "[]" }],
+      meme_subscriptions: [{ novel_id: "n1", category: "通用", enabled: 1, updated_at: "2026-11-29T12:00:00.000Z" }],
+      meme_usages: [{ id: "mu1", novel_id: "n1", chapter_id: "c1", chapter_num: 1, meme_id: "m1", source: "manual", mode: "direct", phrase_used: "梗", created_at: "2026-11-29T12:00:00.000Z" }],
       app_settings: [{ key: "editor", value: JSON.stringify({ activeChapterId: "c1" }) }],
       asset_files: [{ id: "a1", relative_path: "img/a.png", sha256: imageHash, size: image.length }],
     },
@@ -43,7 +46,7 @@ try {
     logLevel: "silent",
   })
   const { preflightBackup } = await import(pathToFileURL(outfile).href)
-  const run = (value, options = {}) => preflightBackup(value, { targetSchema: 17, ...options })
+  const run = (value, options = {}) => preflightBackup(value, { targetSchema: 18, ...options })
   const codes = (result) => result.blockingErrors.map((item) => item.code)
 
   const good = run(base())
@@ -59,9 +62,17 @@ try {
 
   const migrated = base(); migrated.schema = 5
   const migratedResult = run(migrated)
-  assert.equal(migratedResult.migrationSteps, 12)
+  assert.equal(migratedResult.migrationSteps, 13)
   assert.equal(migratedResult.migratable, true)
   assert.ok(migratedResult.repairs.some((item) => item.code === "BACKUP_SCHEMA_MIGRATION"))
+
+  const v17 = base(); v17.schema = 17
+  delete v17.rows.memes
+  delete v17.rows.meme_subscriptions
+  delete v17.rows.meme_usages
+  const v17Result = run(v17)
+  assert.equal(v17Result.migrationSteps, 1)
+  assert.equal(v17Result.migratable, true)
 
   const badType = base(); badType.rows.chapters[0].num = "one"
   assert.ok(codes(run(badType)).includes("BACKUP_INVALID_TYPE"))
@@ -84,7 +95,7 @@ try {
   const tooMany = base(); tooMany.rows.chapters.push({ ...tooMany.rows.chapters[0], id: "c2" })
   assert.ok(codes(run(tooMany, { maxRowsPerTable: 1 })).includes("BACKUP_ARRAY_LIMIT_EXCEEDED"))
 
-  const future = base(); future.schema = 18
+  const future = base(); future.schema = 19
   assert.ok(codes(run(future)).includes("BACKUP_FUTURE_SCHEMA"))
 
   const badAsset = base(); badAsset.rows.asset_files[0].sha256 = "b".repeat(64)

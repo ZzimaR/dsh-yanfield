@@ -324,6 +324,56 @@ CREATE TABLE IF NOT EXISTS chapter_locks (
 CREATE INDEX IF NOT EXISTS idx_chapter_locks_chapter ON chapter_locks(novel_id, chapter_id, status);
 `;
 
+const MEME_SCHEMA = `
+CREATE TABLE IF NOT EXISTS memes (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT REFERENCES novels(id) ON DELETE CASCADE,
+  phrase TEXT NOT NULL,
+  normalized_phrase TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '通用',
+  tags TEXT NOT NULL DEFAULT '[]',
+  tone TEXT NOT NULL DEFAULT '',
+  intensity TEXT NOT NULL DEFAULT 'medium' CHECK (intensity IN ('light','medium','heavy')),
+  adaptation TEXT NOT NULL DEFAULT 'auto' CHECK (adaptation IN ('auto','direct','adapted')),
+  cooldown_days INTEGER NOT NULL DEFAULT 14 CHECK (cooldown_days >= 0 AND cooldown_days <= 365),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memes_scope_phrase
+  ON memes(COALESCE(novel_id, ''), normalized_phrase) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_memes_scope_category ON memes(COALESCE(novel_id, ''), category, updated_at DESC);
+CREATE TABLE IF NOT EXISTS meme_subscriptions (
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (novel_id, category)
+);
+CREATE INDEX IF NOT EXISTS idx_meme_subscriptions_novel ON meme_subscriptions(novel_id, enabled);
+CREATE TABLE IF NOT EXISTS meme_usages (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL REFERENCES novels(id) ON DELETE CASCADE,
+  chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+  chapter_num INTEGER NOT NULL DEFAULT 0,
+  meme_id TEXT NOT NULL REFERENCES memes(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK (source IN ('manual','ai')),
+  mode TEXT NOT NULL CHECK (mode IN ('direct','adapted')),
+  phrase_used TEXT NOT NULL DEFAULT '',
+  run_id TEXT REFERENCES agent_runs(id) ON DELETE SET NULL,
+  change_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meme_usages_novel ON meme_usages(novel_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_meme_usages_meme ON meme_usages(meme_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_meme_usages_chapter ON meme_usages(chapter_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_meme_usages_once
+  ON meme_usages(run_id, change_id, meme_id) WHERE run_id IS NOT NULL AND change_id IS NOT NULL;
+`;
+
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,
@@ -598,6 +648,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_novel ON agent_runs(novel_id, created_at DESC);
+${MEME_SCHEMA}
 `;
 
 export type DB = DatabaseSync;
@@ -808,6 +859,10 @@ const MIGRATIONS: ((db: DB) => void)[] = [
     if (!columnsOf(db, "chapter_versions").has("locks")) {
       db.exec("ALTER TABLE chapter_versions ADD COLUMN locks TEXT");
     }
+  },
+  // v18：热梗库、单书分类订阅与使用记录。全部 IF NOT EXISTS，兼容备份 scratch 库重跑。
+  (db) => {
+    db.exec(MEME_SCHEMA);
   },
 ];
 

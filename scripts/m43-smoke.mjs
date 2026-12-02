@@ -93,7 +93,7 @@ const importBackup = async (bytes, mode, novelIds = [], password = "") => {
 let failed = false
 try {
   const system = await get("/system")
-  assert.equal(system.schemaVersion, 17)
+  assert.equal(system.schemaVersion, 18)
   const novelA = await post("/novels", { title: "M4.3 Book A" })
   const novelB = await post("/novels", { title: "M4.3 Book B" })
   const volumeA = await post("/volumes", { novelId: novelA.id, title: "Volume A" })
@@ -161,7 +161,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 17)
+  assert.equal(full.schema, 18)
   assert.ok(full.rows.universes.some(row => row.id === universe.id))
   assert.ok(full.rows.asset_files.some(row => row.id === asset.id))
   assert.equal(full.assets.length, 1)
@@ -250,7 +250,7 @@ try {
   const missingAssetExport = await call("/backup/export", { method: "POST", body: { scope: "books", novelIds: [novelA.id] }, raw: true })
   assert.equal(missingAssetExport.status, 500)
 
-  console.log("[yanfield] M4.3 smoke ok (schema v17, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v13 import)")
+  console.log("[yanfield] M4.3 smoke ok (schema v18, scoped CRUD, map cycles, asset safety, backup assets/copy/remap, v13 import)")
 } catch (error) {
   failed = true
   console.error("[yanfield] M4.3 smoke FAILED:", error.message)

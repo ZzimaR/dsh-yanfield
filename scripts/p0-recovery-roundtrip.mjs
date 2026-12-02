@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
+import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -82,12 +83,37 @@ async function backupForm(handle, bytes, mode, fingerprint) {
 }
 
 let failed = true
+
+function insertMeme(dbPath, novelId) {
+  const db = new DatabaseSync(dbPath)
+  try {
+    db.exec("PRAGMA busy_timeout = 5000")
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO memes
+      (id,novel_id,phrase,normalized_phrase,category,tags,tone,intensity,adaptation,cooldown_days,enabled,source,deleted_at,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      "meme_roundtrip", novelId, "回环热梗", "回环热梗", "测试", "[]", "", "medium", "auto", 14, 1, "", null, now, now,
+    )
+  } finally {
+    db.close()
+  }
+}
+
+function readMeme(dbPath, phrase) {
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    return db.prepare("SELECT phrase FROM memes WHERE phrase = ? AND deleted_at IS NULL").get(phrase)
+  } finally {
+    db.close()
+  }
+}
 try {
   // Build backup B in an isolated database.
   const source = await startServer("source-b")
   const novelB = await json(source, "/novels", "POST", { title: "Roundtrip B" })
   assert.equal(novelB.status, 201, novelB.text)
   const assetB = await createAsset(source, novelB.value.id, "b.png", pngB)
+  insertMeme(source.dbPath, novelB.value.id)
   const exported = await fetch(`${source.base}/backup/export`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: "all" }),
   })
@@ -119,6 +145,7 @@ try {
   assert.notEqual(revisionB, revisionA)
   const systemB = await json(server, "/system")
   assert.equal(systemB.value.workspaceRevision, revisionB)
+  assert.ok(readMeme(server.dbPath, "回环热梗"))
   const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}?v=${encodeURIComponent(revisionB)}`)
   assert.equal(assetBAfter.status, 200)
   assert.match(assetBAfter.headers.get("cache-control") ?? "", /no-store/)
@@ -149,6 +176,7 @@ try {
   const novels = await json(server, "/novels")
   assert.ok(novels.value.items.some((novel) => novel.id === novelA.value.id))
   assert.ok(!novels.value.items.some((novel) => novel.id === novelB.value.id))
+  assert.equal(readMeme(server.dbPath, "回环热梗"), undefined)
 
   await stopServer(server)
   server = await startServer("target-a")

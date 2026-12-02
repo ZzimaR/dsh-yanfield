@@ -29,11 +29,11 @@ type Column = { name: string; type: "TEXT" | "INTEGER" | "REAL"; pk: number; not
 
 // Parent tables precede dependents. Book scope follows the owning novel even for chat messages.
 const tables = [
-  "novels", "universes", "volumes", "chapters", "chapter_locks", "writing_daily", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
+  "novels", "universes", "volumes", "chapters", "memes", "meme_subscriptions", "chapter_locks", "writing_daily", "story_sandboxes", "sandbox_branches", "reader_comments", "rag_chunks", "rag_vectors", "chapter_versions", "provenance_manifests", "novel_outlines", "volume_outlines", "chapter_blueprints",
   "characters", "world_settings", "locations", "foreshadows", "story_archives", "audit_reports",
   "universe_members", "universe_entities", "map_locations", "migration_events", "story_items", "item_ledger_entries",
   "moodboards", "asset_files", "moodboard_cards", "chat_sessions",
-  "chat_messages", "spark_notes", "prompt_presets", "ai_logs", "agent_runs", "codex_order",
+  "chat_messages", "spark_notes", "prompt_presets", "ai_logs", "agent_runs", "meme_usages", "codex_order",
   "providers", "app_settings", "word_snapshots",
 ] as const
 type Table = typeof tables[number]
@@ -87,13 +87,14 @@ function collect(db: DB, novelIds: string[] | null, includesKeys: boolean, readV
       table === "universes" ? `WHERE id IN (${selectedUniverses})` :
         table === "universe_entities" ? `WHERE universe_id IN (${selectedUniverses})` :
           table === "map_locations" ? `WHERE novel_id IN (${selected}) OR universe_id IN (${selectedUniverses})` :
-            table === "chat_messages" ? `WHERE session_id IN (SELECT id FROM chat_sessions WHERE novel_id IN (${selected}))` :
-              `WHERE novel_id IN (${selected})`
+            table === "memes" ? `WHERE novel_id IN (${selected}) OR (novel_id IS NULL AND id IN (SELECT meme_id FROM meme_usages WHERE novel_id IN (${selected})))` :
+              table === "chat_messages" ? `WHERE session_id IN (SELECT id FROM chat_sessions WHERE novel_id IN (${selected}))` :
+                `WHERE novel_id IN (${selected})`
     // rowid retains the insertion order of rows with equal timestamps (chat history, for example).
     const fields = table === "providers" && !includesKeys
       ? columns(db, table).map(({ name }) => name === "api_key" ? "'' AS api_key" : name).join(",")
       : "*"
-    const params = novelIds && table === "map_locations" ? [...ids, ...ids] : ids
+    const params = novelIds && (table === "map_locations" || table === "memes") ? [...ids, ...ids] : ids
     return [table, db.prepare(`SELECT ${fields} FROM ${table} ${filter} ORDER BY rowid`).all(...params)]
   })) as Rows
   // Backups carry portable plaintext keys, never machine-bound ciphertext.
@@ -207,6 +208,7 @@ const scopedLinks = [
   ["provenance_manifests", "version_id", "chapter_versions"],
   ["reader_comments", "chapter_id", "chapters"],
   ["story_sandboxes", "chapter_id", "chapters"],
+  ["meme_usages", "chapter_id", "chapters"],
 ] as const
 
 function verifyLinks(db: DB): void {
@@ -216,6 +218,8 @@ function verifyLinks(db: DB): void {
       ON source.${field} = target.id WHERE source.novel_id <> target.novel_id LIMIT 1`).get()
     if (invalid) throw invalidBackup()
   }
+  if (db.prepare(`SELECT 1 FROM meme_usages AS usage JOIN memes AS meme ON meme.id = usage.meme_id
+    WHERE meme.novel_id IS NOT NULL AND meme.novel_id <> usage.novel_id LIMIT 1`).get()) throw invalidBackup()
   if (db.prepare("SELECT 1 FROM spark_notes WHERE chapter_id IS NOT NULL AND novel_id IS NULL LIMIT 1").get()) throw invalidBackup()
   const invalidEntitySource = db.prepare(`SELECT 1 FROM universe_entities AS e WHERE
     (e.source_novel_id IS NULL) <> (e.source_entity_id IS NULL)
@@ -275,6 +279,7 @@ const jsonArrays: Partial<Record<Table, string[]>> = {
   sandbox_branches: ["consequences"],
   story_items: ["tags"],
   moodboard_cards: ["tags"],
+  memes: ["tags"],
   novel_outlines: ["subplots", "character_arcs", "world_rules", "hooks"],
   volume_outlines: ["key_events", "foreshadow_plan"],
   chapter_blueprints: ["scenes", "plot_points", "hooks"],
@@ -544,6 +549,9 @@ function selectRows(rows: Rows, selected: Set<string>): Rows {
     table, globalTables.has(table) ? [] : rows[table].filter(row => {
       if (table === "chat_messages") return sessions.has(row.session_id)
       if (table === "novels") return selected.has(String(row.id))
+      if (table === "memes") return row.novel_id == null
+        ? rows.meme_usages.some((usage) => selected.has(String(usage.novel_id)) && String(usage.meme_id) === String(row.id))
+        : selected.has(String(row.novel_id))
       if (table === "universes") return universes.has(String(row.id))
       if (table === "universe_members") return selected.has(String(row.novel_id))
       if (table === "universe_entities") return universes.has(String(row.universe_id))
@@ -557,6 +565,7 @@ const rowLinks = [
   "id", "novel_id", "volume_id", "chapter_id", "chunk_id", "parent_id", "session_id", "planted_chapter_id", "payoff_chapter_id",
   "universe_id", "source_novel_id", "source_entity_id", "source_location_id", "source_world_id", "character_id", "item_id", "version_id",
   "actor_character_id", "holder_character_id", "from_location_id", "to_location_id", "moodboard_id", "asset_id", "sandbox_id",
+  "meme_id", "run_id", "change_id",
 ]
 
 function copyIds(rows: Rows): Map<string, string> {
@@ -645,7 +654,25 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
   if (!selected && snapshot.scope !== "all") throw new ApiError("仅整库备份支持整库恢复")
   const rows = selected ? selectRows(snapshot.rows, new Set(selected)) : snapshot.rows
   if (selected && rows.novels.length !== selected.length) throw new ApiError("部分作品已不存在，请刷新后重试", 404)
+  // Global memes are shared across books: when importing a book backup, map
+  // incoming global memes to the destination library by normalized phrase.
+  const memeIdAliases = new Map<string, string>()
+  if (selected) {
+    const existingMemes = getDb().prepare(
+      "SELECT id, novel_id, normalized_phrase FROM memes WHERE deleted_at IS NULL",
+    ).all() as Row[]
+    const byScopePhrase = new Map(existingMemes.map((row) =>
+      [`${row.novel_id ?? ""}\u0000${String(row.normalized_phrase ?? "")}`, String(row.id)],
+    ))
+    rows.memes = rows.memes.filter((row) => {
+      const existingId = byScopePhrase.get(`${row.novel_id ?? ""}\u0000${String(row.normalized_phrase ?? "")}`)
+      if (!existingId) return true
+      memeIdAliases.set(String(row.id), existingId)
+      return false
+    })
+  }
   const ids = selected ? copyIds(rows) : new Map<string, string>()
+  for (const [oldId, existingId] of memeIdAliases) ids.set(oldId, existingId)
   const selectedAssetIds = new Set(rows.asset_files.map(row => String(row.id)))
   const restoredAssets: AssetFile[] = []
   let journal: RestoreJournal | undefined

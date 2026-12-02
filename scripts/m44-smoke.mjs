@@ -97,7 +97,7 @@ const importBackup = async (bytes, mode, novelIds = []) => {
 
 let failed = false
 try {
-  assert.equal((await get("/system")).schemaVersion, 17)
+  assert.equal((await get("/system")).schemaVersion, 18)
   const novel = await post("/novels", { title: "M4.4 审计作品", author: "作者甲" })
   const other = await post("/novels", { title: "另一部作品" })
   const volume = await post("/volumes", { novelId: novel.id, title: "第一卷" })
@@ -204,7 +204,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 17)
+  assert.equal(full.schema, 18)
   assert.ok(full.rows.audit_reports.length && full.rows.provenance_manifests.length && full.rows.reader_comments.length)
   const selectedBytes = await exportBackup("books", [novel.id])
   const copied = await importBackup(selectedBytes, "copy", [novel.id])

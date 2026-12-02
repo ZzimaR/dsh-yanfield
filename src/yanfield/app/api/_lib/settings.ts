@@ -5,7 +5,7 @@
 import { ApiError } from "@/lib/api-utils";
 import { MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "@/lib/types";
 import { unifyModelSettings } from "@/lib/model-settings";
-import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig, GoldenSnippet, RagConfig, StyleDnaConfig } from "@/lib/types";
+import type { AgentId, AgentPersonaOverride, AiPricing, AppSettings, ContextConfig, GoldenSnippet, MemeConfig, RagConfig, StyleDnaConfig } from "@/lib/types";
 import { AGENT_IDS, isObject, pickEnum, pickFields, type FieldSpec, type Json } from "./http";
 
 type Models = AppSettings["models"];
@@ -215,6 +215,42 @@ function mergeStyleDna(current: StyleDnaConfig, raw: unknown): StyleDnaConfig {
   return next;
 }
 
+function mergeMemes(current: MemeConfig, raw: unknown): MemeConfig {
+  if (!isObject(raw)) throw new ApiError("memes 必须是对象", 400);
+  const next: MemeConfig = { ...current };
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== "boolean") throw new ApiError("memes.enabled 必须是布尔值", 400);
+    next.enabled = raw.enabled;
+  }
+  if (raw.defaultIntensity !== undefined) {
+    if (raw.defaultIntensity !== "light" && raw.defaultIntensity !== "medium" && raw.defaultIntensity !== "heavy") {
+      throw new ApiError("memes.defaultIntensity 无效", 400);
+    }
+    next.defaultIntensity = raw.defaultIntensity;
+  }
+  if (raw.defaultAdaptation !== undefined) {
+    if (raw.defaultAdaptation !== "auto" && raw.defaultAdaptation !== "direct" && raw.defaultAdaptation !== "adapted") {
+      throw new ApiError("memes.defaultAdaptation 无效", 400);
+    }
+    next.defaultAdaptation = raw.defaultAdaptation;
+  }
+  if (raw.autoSelect !== undefined) {
+    if (typeof raw.autoSelect !== "boolean") throw new ApiError("memes.autoSelect 必须是布尔值", 400);
+    next.autoSelect = raw.autoSelect;
+  }
+  if (raw.cooldownDays !== undefined) {
+    const value = Number(raw.cooldownDays);
+    if (!Number.isInteger(value) || value < 0 || value > 365) throw new ApiError("memes.cooldownDays 必须是 0–365 的整数", 400);
+    next.cooldownDays = value;
+  }
+  if (raw.promptBudget !== undefined) {
+    const value = Number(raw.promptBudget);
+    if (!Number.isInteger(value) || value < 400 || value > 8000) throw new ApiError("memes.promptBudget 必须是 400–8000 的整数", 400);
+    next.promptBudget = value;
+  }
+  return next;
+}
+
 function mergeGoldenSnippets(current: GoldenSnippet[], raw: unknown): GoldenSnippet[] {
   if (!Array.isArray(raw) || raw.length > 200 || raw.some((item) => !isObject(item) || typeof item.id !== "string" || typeof item.tag !== "string" || typeof item.text !== "string")) {
     throw new ApiError("goldenSnippets 格式不正确", 400);
@@ -277,6 +313,7 @@ export function buildSettingsPatch(current: AppSettings, body: Json): Partial<Ap
   if (body.aiPricing !== undefined) patch.aiPricing = mergePricing(current.aiPricing, body.aiPricing);
   if (body.rag !== undefined) patch.rag = mergeRag(current.rag, body.rag);
   if (body.styleDna !== undefined) patch.styleDna = mergeStyleDna(current.styleDna, body.styleDna);
+  if (body.memes !== undefined) patch.memes = mergeMemes(current.memes, body.memes);
   if (body.goldenSnippets !== undefined) patch.goldenSnippets = mergeGoldenSnippets(current.goldenSnippets, body.goldenSnippets);
   return patch;
 }

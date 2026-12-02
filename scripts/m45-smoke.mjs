@@ -158,7 +158,7 @@ const importBackup = async (bytes, mode, novelIds = []) => {
 
 let failed = false
 try {
-  assert.equal((await get("/system")).schemaVersion, 17)
+  assert.equal((await get("/system")).schemaVersion, 18)
   const novel = await post("/novels", { title: "M4.5 沙盘作品" })
   const other = await post("/novels", { title: "另一部作品" })
   const chapter = await post("/chapters", { novelId: novel.id, title: "第一章", content: "<p>潮水退去，账本出现。</p>" })
@@ -361,7 +361,7 @@ try {
 
   const fullBytes = await exportBackup("all")
   const full = decodeManifest(fullBytes)
-  assert.equal(full.schema, 17)
+  assert.equal(full.schema, 18)
   assert.ok(full.rows.story_sandboxes.some((row) => row.id === sandbox.id))
   assert.ok(full.rows.sandbox_branches.length >= 3)
   const mcpBackup = JSON.parse(full.rows.app_settings.find((row) => row.key === "mcpServers").value)

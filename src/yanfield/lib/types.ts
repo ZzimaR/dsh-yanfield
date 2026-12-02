@@ -734,6 +734,77 @@ export interface GoldenSnippet {
   createdAt: string;
 }
 
+/* ============================== 热梗库 ============================== */
+
+export type MemeIntensity = "light" | "medium" | "heavy";
+export type MemeAdaptation = "auto" | "direct" | "adapted";
+
+export interface MemeConfig {
+  /** 热梗模块总开关；默认关闭，按需点亮。 */
+  enabled: boolean;
+  defaultIntensity: MemeIntensity;
+  defaultAdaptation: MemeAdaptation;
+  /** 未手动选梗时，是否允许按冷却窗口本地自动择梗。 */
+  autoSelect: boolean;
+  /** 默认冷却天数；单条梗可覆盖。 */
+  cooldownDays: number;
+  /** 注入提示词的最大字符预算。 */
+  promptBudget: number;
+}
+
+export interface Meme {
+  id: ID;
+  /** NULL = 全局热梗库；非空 = 单书专属梗。 */
+  novelId: ID | null;
+  phrase: string;
+  normalizedPhrase: string;
+  category: string;
+  tags: string[];
+  tone: string;
+  intensity: MemeIntensity;
+  adaptation: MemeAdaptation;
+  cooldownDays: number;
+  enabled: boolean;
+  /** 纯文本来源说明，严禁 URL。 */
+  source: string;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** 由 meme_usages 聚合，非表字段。 */
+  lastUsedAt?: string | null;
+  usageCount?: number;
+}
+
+export interface MemeSubscription {
+  novelId: ID;
+  category: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface MemeUsage {
+  id: ID;
+  novelId: ID;
+  chapterId: ID | null;
+  chapterNum: number;
+  memeId: ID;
+  source: "manual" | "ai";
+  mode: "direct" | "adapted";
+  phraseUsed: string;
+  runId: string | null;
+  changeId: string | null;
+  createdAt: string;
+}
+
+/** 交给 AI 的结构化用梗指令。 */
+export interface MemeInjection {
+  ids: string[];
+  intensity?: MemeIntensity;
+  adaptation?: MemeAdaptation;
+  characterId?: ID | null;
+}
+
+
 export interface StyleDnaConfig {
   summary: string;
   forbiddenWords: string[];
@@ -801,6 +872,8 @@ export interface AppSettings {
   /** 全局文风 DNA 与私有金句库。 */
   styleDna: StyleDnaConfig;
   goldenSnippets: GoldenSnippet[];
+  /** 热梗模块（默认关闭）。 */
+  memes: MemeConfig;
 }
 
 export interface AiPricing {
@@ -1665,6 +1738,15 @@ export function applyAgentOverride(agent: AgentDef, override?: AgentPersonaOverr
 export const MAX_CONTEXT_BUDGET = 2_000_000;
 export const MAX_OUTPUT_TOKENS = 64_000;
 
+export const DEFAULT_MEME_CONFIG: MemeConfig = {
+  enabled: false,
+  defaultIntensity: "medium",
+  defaultAdaptation: "auto",
+  autoSelect: true,
+  cooldownDays: 14,
+  promptBudget: 2400,
+};
+
 export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
   includeNovelOutline: true,
   includeVolumeOutline: true,
@@ -1727,6 +1809,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   rag: { enabled: false, providerId: null, model: "", topK: 6 },
   styleDna: { summary: "", forbiddenWords: [] },
   goldenSnippets: [],
+  memes: DEFAULT_MEME_CONFIG,
 };
 
 /** 预置封面渐变（不依赖外部图片） */

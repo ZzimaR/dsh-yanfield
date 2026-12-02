@@ -1294,6 +1294,7 @@ export function getSettings(): AppSettings {
     aiPricing: { ...DEFAULT_APP_SETTINGS.aiPricing, ...(stored.aiPricing ?? {}) },
     rag: { ...DEFAULT_APP_SETTINGS.rag, ...(stored.rag ?? {}) },
     styleDna: { ...DEFAULT_APP_SETTINGS.styleDna, ...(stored.styleDna ?? {}) },
+    memes: { ...DEFAULT_APP_SETTINGS.memes, ...(stored.memes ?? {}) },
     goldenSnippets: Array.isArray(stored.goldenSnippets) ? stored.goldenSnippets : [],
   };
   merged.defaultContext.contextBudget = Math.min(merged.defaultContext.contextBudget, MAX_CONTEXT_BUDGET);
