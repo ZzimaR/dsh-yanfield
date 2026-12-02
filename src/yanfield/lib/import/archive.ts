@@ -106,10 +106,7 @@ export function readZipArchive(
     });
   } catch (error) {
     if (error instanceof ImportError) throw error;
-    throw new ImportError(
-      error instanceof Error ? `压缩包无法解析：${error.message}` : "压缩包无法解析",
-      "IMPORT_ARCHIVE_UNSAFE",
-    );
+    throw new ImportError("压缩包无法解析或已损坏", "IMPORT_ARCHIVE_UNSAFE");
   }
 
   const entries = Object.entries(extracted).map(([name, content]) => ({ name: safeArchivePath(name), bytes: content }));

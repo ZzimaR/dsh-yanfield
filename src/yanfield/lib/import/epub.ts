@@ -97,7 +97,7 @@ export function parseEpub(bytes: Uint8Array): { chapters: ImportPreviewChapter[]
     const title = titleOfXhtml(html) || `第 ${chapters.length + 1} 章`;
     chapters.push({ title, content, sourcePath: entryPath });
     if (chapters.length > MAX_IMPORT_CHAPTERS) {
-      throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+      throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
     }
   }
   if (!chapters.length) throw new ImportError("EPUB 没有可导入的正文", "IMPORT_EMPTY");

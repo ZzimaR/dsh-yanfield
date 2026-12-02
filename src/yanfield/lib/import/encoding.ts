@@ -20,7 +20,7 @@ function decode(bytes: Uint8Array, encoding: ImportEncoding): string {
   try {
     return new TextDecoder(label, { fatal: true }).decode(bytes);
   } catch {
-    throw new ImportError(`无法按 ${encoding} 解码文件，请确认编码后重试`, "IMPORT_ENCODING_FAILED");
+    throw new ImportError("无法识别文件编码（支持 UTF-8 / UTF-16 / GB18030）", "IMPORT_ENCODING_FAILED");
   }
 }
 

@@ -26,7 +26,7 @@ function detectFormat(fileName: string, bytes: Uint8Array): ImportFormat {
     return "gz";
   }
   if (ext === "epub" || ext === "docx" || ext === "zip") {
-    if (!isZip(bytes)) throw new ImportError(`不是有效的 ${ext.toUpperCase()} 文件`, "IMPORT_UNSUPPORTED_FORMAT");
+    if (!isZip(bytes)) throw new ImportError("文件格式与扩展名不匹配，或文件已损坏", "IMPORT_UNSUPPORTED_FORMAT");
     return ext;
   }
   if (ext === "md") return "md";
@@ -132,7 +132,7 @@ export function buildImportPreview(input: { fileName: string; bytes: Uint8Array;
 
   if (!chapters.length) throw new ImportError("没有解析出章节内容", "IMPORT_EMPTY");
   if (chapters.length > MAX_IMPORT_CHAPTERS) {
-    throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+    throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
   }
   const textBytes = chapters.reduce((sum, chapter) => sum + Buffer.byteLength(chapter.content, "utf8"), 0);
   if (textBytes > MAX_IMPORT_TEXT) throw new ImportError("文稿内容超过安全上限", "IMPORT_ARCHIVE_TOO_LARGE", 413);

@@ -100,7 +100,7 @@ export function parseDocx(bytes: Uint8Array, fileName: string): { chapters: Impo
   flush();
   if (!chapters.length) throw new ImportError("DOCX 没有可导入的章节正文", "IMPORT_EMPTY");
   if (chapters.length > MAX_IMPORT_CHAPTERS) {
-    throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+    throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
   }
   return { chapters, warnings };
 }

@@ -42,7 +42,7 @@ export function splitChapters(text: string, customRegex?: string, fallbackTitle 
     while (end < source.length && source[end] !== "\n") end += 1;
     headings.push({ index: match.index, end, title: cleanTitle(source.slice(match.index, end)) });
     if (headings.length > MAX_IMPORT_CHAPTERS) {
-      throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+      throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
     }
   }
 
@@ -62,7 +62,7 @@ export function splitChapters(text: string, customRegex?: string, fallbackTitle 
 
   if (drafts.length === 0) return [{ title: latinSource ? "Body" : fallbackTitle, content: source }];
   if (drafts.length > MAX_IMPORT_CHAPTERS) {
-    throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}，含前言），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+    throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
   }
   return drafts;
 }
@@ -104,7 +104,7 @@ function markdownHeadings(text: string): Array<{ index: number; end: number; lev
       title: trimTitle(match[2]),
     });
     if (headings.length > MAX_IMPORT_CHAPTERS) {
-      throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+      throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
     }
   }
   return headings;
@@ -156,7 +156,7 @@ export function parseManuscriptText(text: string, options: ManuscriptParseOption
   }));
   if (!drafts.length) throw new ImportError("没有解析出章节内容", "IMPORT_EMPTY");
   if (drafts.length > MAX_IMPORT_CHAPTERS) {
-    throw new ImportError(`章节数超过上限（${MAX_IMPORT_CHAPTERS}），请拆分文件后导入`, "IMPORT_TOO_MANY_CHAPTERS");
+    throw new ImportError("章节数超过上限，请拆分文件后导入", "IMPORT_TOO_MANY_CHAPTERS");
   }
   return drafts;
 }
