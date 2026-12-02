@@ -55,7 +55,7 @@ try {
   browser.stdout.on("data", (chunk) => { stdout += String(chunk); });
   browser.stderr.on("data", (chunk) => { stderr += String(chunk); });
   const code = await new Promise((resolve) => {
-    const timer = setTimeout(() => { browser.kill(); resolve(-1); }, 90000);
+    const timer = setTimeout(() => { browser.kill(); resolve(-1); }, 120000);
     browser.on("exit", (value) => { clearTimeout(timer); resolve(value ?? -1); });
   });
   let result = null;
@@ -72,10 +72,10 @@ try {
   assert.deepEqual(result.externalRequests, []);
   assert.deepEqual(result.failedRequests, []);
   assert.deepEqual(result.pageErrors, []);
-  for (const key of ["N06", "N07", "N08", "N09", "N10", "N11", "N12", "N13", "N14", "N15"]) {
+  for (const key of ["N06", "N07", "N08", "N09", "N10", "N11", "N12", "N13", "N14", "N15", "N16", "N17", "N18"]) {
     assert.equal(result.layoutChecks?.[key], true, `layout ${key} failed: ${JSON.stringify(result.layoutSamples)}`);
   }
-  console.log("P1 offline runtime: ok (0 external requests, 0 failed requests, 0 page errors, layout N06–N15)");
+  console.log("P1 offline runtime: ok (0 external requests, 0 failed requests, 0 page errors, layout N06–N18)");
   failed = false;
 } catch (error) {
   console.error(error.stack ?? error.message);

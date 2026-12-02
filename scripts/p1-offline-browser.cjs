@@ -6,6 +6,16 @@ const profile = process.env.YANFIELD_OFFLINE_PROFILE;
 if (profile) app.setPath("userData", profile);
 app.disableHardwareAcceleration();
 
+const importTxtBase64 = Buffer.from([
+  "第一章 空信",
+  "退潮比账本上记的早了两刻。",
+  "",
+  "第二章 回潮",
+  "周晚把油布账本摊在石阶上。",
+  "",
+  "第三章 归舟",
+  "天亮前最后一条船进了港。",
+].join("\n"), "utf8").toString("base64");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 app.whenReady().then(async () => {
@@ -14,6 +24,7 @@ app.whenReady().then(async () => {
   const pageErrors = [];
   const layoutChecks = {};
   const layoutSamples = [];
+  const importDebug = {};
   const window = new BrowserWindow({
     show: false,
     width: 1440,
@@ -85,6 +96,56 @@ app.whenReady().then(async () => {
     return { label: ${JSON.stringify(label)}, document: measure(document.documentElement), root: measure(root), app: measure(app), targets };
   })()`);
   const rootOk = (sample) => Boolean(sample) && ["document", "root", "app"].every((key) => !sample[key] || !sample[key].overflow);
+  const importMetrics = () => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const dialog = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-layout') === 'import-dialog');
+    const panel = dialog?.closest('[role="dialog"]');
+    const rect = panel?.getBoundingClientRect();
+    const scroller = panel?.querySelector('.scroll-thin');
+    return {
+      dialog: dialog ? { scrollWidth: dialog.scrollWidth, clientWidth: dialog.clientWidth } : null,
+      panel: rect ? { left: rect.left, right: rect.right, width: rect.width, top: rect.top, bottom: rect.bottom } : null,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      scrollable: scroller ? scroller.scrollHeight > scroller.clientHeight : false,
+      preview: all(document).some((el) => (el.textContent || '').includes('第二章')),
+    };
+  })()`);
+  const clickImportEntry = (where) => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const node = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-import-entry') === ${JSON.stringify(where)});
+    if (!node) return false; node.click(); return true;
+  })()`);
+  const importEntryVisible = (where) => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const node = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-import-entry') === ${JSON.stringify(where)});
+    const rect = node?.getBoundingClientRect();
+    return Boolean(rect && rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1);
+  })()`);
+  const importEntryPresent = (where) => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const node = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-import-entry') === ${JSON.stringify(where)});
+    const rect = node?.getBoundingClientRect();
+    return Boolean(rect && rect.width > 0 && rect.height > 0);
+  })()`);
+  const closeImportDialog = () => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const dialog = all(document).find((el) => el.getAttribute && el.getAttribute('data-yf-layout') === 'import-dialog');
+    const panel = dialog?.closest('[role="dialog"]');
+    const button = panel && [...panel.querySelectorAll('button')].find((el) => ['关闭', 'Close'].includes(el.getAttribute('aria-label')));
+    if (!button) return false; button.click(); return true;
+  })()`);
+  const injectImportFile = () => evaluate(`(() => {
+    function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+    const input = all(document).find((el) => el.tagName === 'INPUT' && el.type === 'file');
+    if (!input) return false;
+    const bytes = Uint8Array.from(atob(${JSON.stringify(importTxtBase64)}), (c) => c.charCodeAt(0));
+    const file = new File([bytes], '离线导入.txt', { type: 'text/plain' });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
   const targetOk = (sample, name) => Boolean(sample && sample.targets && sample.targets[name]) && !sample.targets[name].overflow;
   const waitForLayout = async (name, timeout = 2500) => {
     const start = Date.now();
@@ -340,6 +401,64 @@ app.whenReady().then(async () => {
     await clickLabel("Close AI panel");
     await sleep(300);
 
+    // N16–N18: import entry, preview, and dialog fit in a 390px container.
+    window.setContentSize(390, 844);
+    await resetContainer();
+    await sleep(400);
+    await evaluate(`sessionStorage.setItem('yanfield:dsh-path', '/library'); location.reload(); true`);
+    await sleep(1800);
+    const libraryEntryVisible = await importEntryVisible("library");
+    await clickImportEntry("library");
+    await sleep(700);
+    const libraryDialog = await importMetrics();
+    importDebug.libraryEntryVisible = libraryEntryVisible;
+    importDebug.libraryDialog = libraryDialog;
+    layoutChecks.N16 = libraryEntryVisible && Boolean(libraryDialog.panel)
+      && libraryDialog.panel.left >= 0 && libraryDialog.panel.right <= libraryDialog.viewport.width + 1
+      && libraryDialog.dialog && libraryDialog.dialog.scrollWidth <= libraryDialog.dialog.clientWidth + 1;
+
+    await injectImportFile();
+    await sleep(1400);
+    const libraryPreview = await importMetrics();
+    importDebug.libraryPreview = libraryPreview;
+    layoutChecks.N18 = libraryPreview.preview
+      && libraryPreview.dialog && libraryPreview.dialog.scrollWidth <= libraryPreview.dialog.clientWidth + 1;
+    await closeImportDialog();
+    await sleep(300);
+
+    // N17: writing desk narrow drawer exposes the same import entry.
+    await evaluate(`localStorage.setItem(${JSON.stringify(`yanfield:editor:tab:${novel.id}`)}, JSON.stringify("toc")); sessionStorage.setItem('yanfield:dsh-path', ${JSON.stringify(`/editor/${novel.id}`)}); location.reload(); true`);
+    let editorReady = false;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      editorReady = await evaluate(`(() => {
+        function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+        return all(document).some((el) => el.tagName === 'BUTTON' && ['切换目录栏', 'Toggle contents panel'].includes(el.getAttribute('aria-label')));
+      })()`);
+      if (editorReady) break;
+      await sleep(200);
+    }
+    importDebug.editorReady = editorReady;
+    importDebug.editorPath = await evaluate(`sessionStorage.getItem('yanfield:dsh-path')`);
+    await sleep(600);
+    await clickLabel("切换目录栏");
+    await clickLabel("Toggle contents panel");
+    await sleep(900);
+    importDebug.hasTocText = await evaluate(`(() => {
+      function all(root, out = []) { for (const el of root.querySelectorAll('*')) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); } return out; }
+      return all(document).some((el) => (el.textContent || '').trim() === '新建卷');
+    })()`);
+    const treeEntryVisible = await importEntryPresent("chapter-tree");
+    await clickImportEntry("chapter-tree");
+    await sleep(700);
+    const treeDialog = await importMetrics();
+    importDebug.treeEntryVisible = treeEntryVisible;
+    importDebug.treeDialog = treeDialog;
+    layoutChecks.N17 = treeEntryVisible && Boolean(treeDialog.panel)
+      && treeDialog.panel.left >= 0 && treeDialog.panel.right <= treeDialog.viewport.width + 1
+      && treeDialog.dialog && treeDialog.dialog.scrollWidth <= treeDialog.dialog.clientWidth + 1;
+    await closeImportDialog();
+    await sleep(300);
+
     window.setContentSize(1440, 900);
     await resetContainer();
     await sleep(500);
@@ -354,6 +473,7 @@ app.whenReady().then(async () => {
       pageErrors,
       layoutChecks,
       layoutSamples,
+      importDebug,
     }));
     window.destroy();
     app.exit(ok ? 0 : 1);
