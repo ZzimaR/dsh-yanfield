@@ -8,6 +8,8 @@ export interface HandOffReference {
   label: string;
 }
 
+import type { MemeInjection } from "@/lib/types";
+
 export interface HandOffDetail {
   reference: HandOffReference | null;
   taskId: string;
@@ -18,6 +20,8 @@ export interface HandOffDetail {
   prompt: string;
   /** Structured reference material kept separate from the author's instruction. */
   scenePackText?: string;
+  /** Structured meme selection; server ignores it while the module is off. */
+  memes?: MemeInjection;
   snapshot?:{kind:"world"|"character"|"location"|"foreshadow";id:string|null;fields:Record<string,unknown>};
 }
 

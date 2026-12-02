@@ -1,4 +1,4 @@
-import type { AiUsage, ContextConfig, RagStatus, RagWarning } from "@/lib/types";
+import type { AiUsage, ContextConfig, MemeInjection, RagStatus, RagWarning } from "@/lib/types";
 
 export type EntityKind = "chapter" | "blueprint" | "character" | "world" | "location" | "foreshadow" | "outline" | "volume-outline";
 export type Fields = Record<string, unknown>;
@@ -79,7 +79,7 @@ export interface AgentDiagnostic {
 export interface AgentRun {
   id: string; novelId: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "scenePackText" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
+  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "scenePackText" | "memes" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
   status: "running" | "ready" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[]; reconciledAt?:string;
   ragStatus?:RagStatus; ragWarning?:RagWarning;
@@ -109,6 +109,8 @@ export interface AgentRequest {
   selection?: string;
   selectionReference?: import("@/lib/editor/selection-reference").SelectionReference;
   scenePackText?: string;
+  /** 结构化热梗指令；模块关闭时 runAgent 会丢弃。 */
+  memes?: MemeInjection;
 }
 export const ENTITY_LABEL: Record<EntityKind, string> = {
   chapter: "正文", blueprint: "章纲", character: "角色", world: "设定", location: "地点", foreshadow: "伏笔", outline: "总纲", "volume-outline": "卷纲",

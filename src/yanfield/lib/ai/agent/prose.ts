@@ -15,6 +15,8 @@ import type { Workspace } from "./workspace"
 import { listChapterLocks } from "@/lib/locks/repo"
 import { selectionTouchesLock } from "@/lib/locks/guard"
 import { hasResidualLockToken, maskLockedText, restoreLockedText } from "@/lib/locks/mask"
+import { getMemeCandidatesForInjection } from "@/lib/memes/repo"
+import { buildMemePromptSection } from "@/lib/memes/prompt"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
   workspace: Workspace, complete: Complete, budget: number, previous?: AgentRun, signal?: AbortSignal) {
@@ -104,7 +106,25 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         tail: mode === "append" ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
-      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),locks:chapterLocks.map(lock=>lock.quote),preset: preset ? {
+      const settings = repo.getSettings()
+      const memeInjection = request.memes
+      const memeCandidates = memeInjection?.ids.length
+        ? getMemeCandidatesForInjection({ ids: memeInjection.ids, novelId: novel.id })
+        : []
+      const memeCharacter = memeInjection?.characterId ? repo.getCharacter(memeInjection.characterId) : undefined
+      const memePrompt = memeCandidates.length ? buildMemePromptSection({
+        candidates: memeCandidates,
+        intensity: memeInjection?.intensity ?? settings.memes.defaultIntensity,
+        adaptation: memeInjection?.adaptation ?? settings.memes.defaultAdaptation,
+        character: memeCharacter ? {
+          name: memeCharacter.name,
+          identity: memeCharacter.identity,
+          speechStyle: memeCharacter.speechStyle,
+        } : null,
+        lockQuotes: chapterLocks.map((lock) => lock.quote),
+        budgetChars: settings.memes.promptBudget,
+      }) : { text: "" }
+      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),locks:chapterLocks.map(lock=>lock.quote),memeText:memePrompt.text,preset: preset ? {
         system: renderTemplate(preset.systemPrompt, presetVars),
         user: renderTemplate(preset.userTemplate, presetVars),
       } : undefined})

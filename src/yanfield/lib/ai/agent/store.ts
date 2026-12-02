@@ -13,6 +13,7 @@ import { applyChapterBatch, undoChapterBatch } from "./chapter-batch";
 import { isChapterOperation } from "./types";
 import { findLockViolations, type LockViolation } from "@/lib/locks/guard";
 import { hasChapterLocks, listChapterLocks, reanchorChapterLocks } from "@/lib/locks/repo";
+import { deleteRunMemeUsages, recordRunMemeUsages } from "@/lib/memes/repo";
 
 function assertNoChapterLocks(ids: Array<string | null | undefined>): void {
   if (ids.some((id) => id && hasChapterLocks(id))) {
@@ -393,6 +394,10 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       }
       const saved=write(change.kind,target||null,value.novelId,patch);
       if (target && change.kind === "chapter" && typeof patch.content === "string") reanchorChapterLocks(target);
+      if (change.kind === "chapter" && typeof patch.content === "string") {
+        const chapterNum = repo.listChapters(value.novelId).findIndex((chapter) => chapter.id === String(saved.id)) + 1;
+        recordRunMemeUsages(value, change.id, String(saved.id), chapterNum);
+      }
       change.saved=saved; change.appliedId=String(saved.id); change.state="applied";
       // For singleton documents, targetId is the parent identity, not the row identity.
       if (["blueprint","outline","volume-outline"].includes(change.kind)) change.appliedId=target!;
@@ -409,6 +414,7 @@ export function undoChanges(id: string): AgentRun {
     const deleted:AgentChange[]=[];
     for (const c of [...value.changes].reverse()) {
       if (c.state!=="applied" || !c.appliedId) continue;
+      if (c.kind === "chapter") deleteRunMemeUsages(value.id, c.id);
       if (c.chapterSplit) {
         assertNoChapterLocks([c.targetId, c.chapterSplit.existing?.id]);
         undoChapterSplit(value, c);

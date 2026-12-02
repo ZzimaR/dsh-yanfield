@@ -24,6 +24,8 @@ import { mcpReferencePrompt } from "@/lib/mcp/manager"
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
   const novel=repo.getNovel(request.novelId)
   if (!novel) throw new ApiError("作品不存在",404)
+  // 热梗模块默认关闭：关闭时 Agent 路由直接丢弃结构化 memes，不进入提示词。
+  if (request.memes && !repo.getSettings().memes.enabled) request = { ...request, memes: undefined }
   const retry = request.retryRunId ? getRun(request.retryRunId) : undefined
   if (retry) {
     if (!request.sessionId || retry.novelId!==novel.id || retry.sessionId!==request.sessionId || retry.request!==request.message) throw new ApiError("重试任务与会话不匹配",400)
@@ -66,7 +68,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   run.requestContext = {
     chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
-    snapshot: request.snapshot, scenePackText: request.scenePackText, previousRunId, writingPreset: request.writingPreset, locale: request.locale,
+    snapshot: request.snapshot, scenePackText: request.scenePackText, memes: request.memes, previousRunId, writingPreset: request.writingPreset, locale: request.locale,
   }
   const action = { id: run.id, type: "agent-run" as const, label: "任务与改动", payload: { runId: run.id, requestContext: run.requestContext }, applied: false }
   if(request.sessionId) {

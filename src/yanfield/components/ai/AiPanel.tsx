@@ -33,6 +33,7 @@ import type {
   ChatSession,
   ContextConfig,
   DashboardStats,
+  MemeInjection,
   ProviderConfig,
 } from "@/lib/types";
 import { usePanelBreakpoints } from "@/lib/ui/hooks";
@@ -138,7 +139,22 @@ function readAgentRequestContext(message: UIMessage): AgentRequestContext | unde
     mentions,
     selection: typeof value.selection === "string" ? value.selection : undefined,
     scenePackText: typeof value.scenePackText === "string" ? value.scenePackText : undefined,
+    memes: readMemeInjection(value.memes),
     snapshot,
+  };
+}
+
+function readMemeInjection(value: unknown): MemeInjection | undefined {
+  if (!isRecord(value) || !Array.isArray(value.ids)) return undefined;
+  const ids = value.ids.filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, 20);
+  if (!ids.length) return undefined;
+  const intensity = value.intensity === "light" || value.intensity === "medium" || value.intensity === "heavy" ? value.intensity : undefined;
+  const adaptation = value.adaptation === "auto" || value.adaptation === "direct" || value.adaptation === "adapted" ? value.adaptation : undefined;
+  return {
+    ids,
+    intensity,
+    adaptation,
+    characterId: typeof value.characterId === "string" ? value.characterId : value.characterId === null ? null : undefined,
   };
 }
 
@@ -303,7 +319,7 @@ export function AiPanel({
   const [referenceSnapshots,setReferenceSnapshots]=React.useState<Record<string,HandOffDetail["snapshot"]>>({});
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
-  const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;scenePackText?:string;targetChapterId?:string } | null>(null);
+  const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;scenePackText?:string;memes?:MemeInjection;targetChapterId?:string } | null>(null);
   const pendingAutoSendRef=React.useRef<string|null>(null);
   const sendingRef=React.useRef(false);
   const [preparing,setPreparing]=React.useState(false);
@@ -382,7 +398,7 @@ export function AiPanel({
         setDrafts(prev=>({...prev,[activeKey]:detail.prompt}));
         setMentionMap(prev=>({...prev,[activeKey]:detail.reference?[detail.reference]:[]}));
         setReferenceSnapshots(prev=>({...prev,[activeKey]:undefined}));
-        setTask({id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot,selection:detail.selection,scenePackText:detail.scenePackText,targetChapterId:detail.reference?.type==="chapter"?detail.reference.id:undefined});
+        setTask({id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot,selection:detail.selection,scenePackText:detail.scenePackText,memes:detail.memes,targetChapterId:detail.reference?.type==="chapter"?detail.reference.id:undefined});
       }
       if(detail.autoSend)pendingAutoSendRef.current=detail.prompt;
       setFocusSignal((value) => value + 1);
@@ -489,6 +505,7 @@ export function AiPanel({
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
       scenePackText: retryMessage ? savedRequest?.scenePackText : task?.scenePackText,
+      memes: retryMessage ? savedRequest?.memes : task?.memes,
     };
     const selection=requestContext.selection;
     const writingPreset = retryMessage ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
@@ -540,7 +557,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,scenePackText:requestContext.scenePackText,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
+      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,scenePackText:requestContext.scenePackText,memes:requestContext.memes,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;

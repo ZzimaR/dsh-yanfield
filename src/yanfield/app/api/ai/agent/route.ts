@@ -21,6 +21,12 @@ export const POST=handle(async request=>{
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     scenePackText:z.string().max(12000).optional(),
+    memes:z.object({
+      ids:z.array(z.string().min(1)).min(1).max(20),
+      intensity:z.enum(["light","medium","heavy"]).optional(),
+      adaptation:z.enum(["auto","direct","adapted"]).optional(),
+      characterId:z.string().nullable().optional(),
+    }).optional(),
     selectionReference:z.object({chapterTitle:z.string().max(1000),from:z.number().int().nonnegative(),to:z.number().int().positive(),startLine:z.number().int().positive(),endLine:z.number().int().positive()}).optional(),
     context:z.object({
       contextBudget:z.number().int().min(0).max(MAX_CONTEXT_BUDGET),maxTokens:z.number().int().min(0).max(MAX_OUTPUT_TOKENS),

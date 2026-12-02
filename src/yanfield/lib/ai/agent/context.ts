@@ -12,6 +12,8 @@ export interface WriterContext {
   request:string;instruction:string;words:number;minimumWords?:number;appendDraft?:string;mode:"append"|"rewrite"|"selection";selection?:{id:number;text:string}[];changes:unknown[];
   /** 本章锁定金句；只进入 system prompt，不改变正文。 */
   locks?: string[];
+  /** 独立的热梗参考段（服务端已按预算裁剪）。 */
+  memeText?: string;
   preset?: { system: string; user: string };
 }
 export function writerMessages(input:WriterContext):AiMessage[] {
@@ -28,6 +30,7 @@ export function writerMessages(input:WriterContext):AiMessage[] {
     ...(input.preset?.user ? [{ role: "user" as const, content: stableJson({ presetGuidance: input.preset.user }) }] : []),
     {role:"user",content:stableJson({referenceMaterials:materials})},
     {role:"user",content:stableJson({current:input.current})},
+    ...(input.memeText ? [{ role: "user" as const, content: input.memeText }] : []),
     {role:"user",content:stableJson({proseTask:input.instruction,authorContext:input.mode==="selection"?input.request:undefined,targetWords:input.words,minimumWords:input.minimumWords,mode:input.mode,appendDraft:input.appendDraft,outputRule:input.mode==="append"?(input.appendDraft!==undefined?"修订本轮追加草稿，只输出完整替换后的新增部分；原文由系统保留，不接在旧草稿后面再续一段。":"只输出接在本章末尾的新段落。"):input.mode==="selection"?'只返回 JSON {"replacements":[{"id":1,"text":"修订文字"}]}。id 必须来自 selection，只列有改动的片段。每条 text 是该片段完整的纯文本，不能含换行、HTML 或其他片段的文字。段落和换行由编辑器保留。':"输出完整本章正文。",selection:input.selection,candidateChanges:input.changes,customInstruction:input.customInstruction})},
   ];
 }
