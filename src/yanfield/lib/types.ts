@@ -959,13 +959,6 @@ export interface ImportChapterDraft {
   volumeTitle?: string;
 }
 
-export interface ImportOptions {
-  mode: "split" | "single";
-  volumeTitle: string;
-  stripMarkdown: boolean;
-  generateSummary: boolean;
-}
-
 export interface GraphNode {
   id: string;
   kind: "character" | "world" | "location" | "foreshadow" | "chapter";
