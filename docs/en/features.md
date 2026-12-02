@@ -55,7 +55,7 @@ Writing features:
 
 ## 5. Import and export
 
-- **Import TXT**: detects headings such as "Chapter 12", "Chapter Twelve", "Chapter IV", "Volume Two: The Sea", "Prologue" and "Epilogue" (Chinese 第X章 / 卷 and `1、` numbering also work), previews the chapters, then writes them; about 2000 chapters per import.
+- **Import manuscript**: supports TXT, Markdown, ZIP, GZ, EPUB, and DOCX; detects UTF-8 / UTF-16 / GB18030, splits volumes and chapters from headings, EPUB spine order, or DOCX Heading styles, and lets you preview and select chapters before creating a book or appending to an existing volume; up to 2000 chapters per import. EPUB / DOCX import is plain-text first and does not guarantee tables, footnotes, comments, images, or complex styling.
 - **Export**: whole novel or a single chapter as Markdown / TXT. The novel overview also exports the whole book or a chosen chapter as EPUB 3, with an explicit BCP 47 content language, volume/chapter navigation, and an NCX table of contents for older readers.
 - **EPUB safety**: the server sanitizes manuscript HTML into XHTML, removing scripts, event attributes, remote images, and dangerous links. Blueprints, notes, comments, chats, AI logs, API keys, and local paths are excluded. Identical data and parameters produce deterministic bytes.
 - **Export backup**: in Settings → Data, export one, several, or all books. Book backups include outlines, story notes and their order, archives, conversations, and pending changes. A full backup also includes global settings, presets, model service configuration, and writing statistics. Set a password to transfer API keys stored in Yanfield.
@@ -117,7 +117,7 @@ When prose is selected, a revision replaces only the selected text in the curren
 - **AI & context**: context section toggles, context budget, max output, usage and cost (three unit prices, one-click official prices, daily and total stats), custom instructions.
 - **Editor**: font, size, line height, letter spacing, paragraph spacing, margins, max line width, live preview.
 - **Appearance**: theme (rice paper / night sail / follow system), autosave, typewriter mode, focus mode, autosave delay, daily word target.
-- **Data**: database path, open folder, copy path, export everything, import TXT, danger zone (regenerate sample novel).
+- **Data**: database path, open folder, copy path, export everything, import manuscript, danger zone (regenerate sample novel).
 - **About**: version, repository, docs, issues, build time, license, stack, credits.
 
 ## 8. Shortcuts

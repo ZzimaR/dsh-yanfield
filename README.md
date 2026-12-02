@@ -97,7 +97,7 @@ dsh plugin --profile desktop add dsh-yanfield
 - 总纲 / 卷纲 / 章纲三级大纲（目标、冲突、场景节拍、钩子）
 - 角色卡、世界观、伏笔、故事档案（本章摘要、人物状态、设定变动、时间线、待确认冲突）
 - 设定在揭示章节前默认对 AI 隐藏；关掉「AI 可见性」后即使 `@` 引用也读不到
-- TXT 导入（识别「第 N 章」等标题自动拆章，预览后写入）、Markdown / TXT 导出、整书或指定章节的 EPUB 3 导出
+- 文稿导入（TXT / Markdown / ZIP / GZ / EPUB / DOCX，自动识别编码、拆卷拆章，预览勾选后新建或追加）、Markdown / TXT 导出、整书或指定章节的 EPUB 3 导出
 
 **AI 助手**
 

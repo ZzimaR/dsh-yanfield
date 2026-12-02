@@ -1,0 +1,33 @@
+import type { TranslateValue } from "../core"
+
+/** 文稿导入对话框与入口文案。 */
+export const importUi: Record<string, TranslateValue> = {
+  "导入书稿": "Import manuscript",
+  "导入章节": "Imported chapters",
+  "支持 TXT、Markdown、ZIP、GZ、EPUB、DOCX；先预览并勾选章节，再新建作品或追加到已有卷。": "Supports TXT, Markdown, ZIP, GZ, EPUB, and DOCX. Preview and select chapters first, then create a book or append to an existing volume.",
+  "备份、导出、导入书稿": "Backup, export, and manuscript import",
+  "拖放文件到这里，或点击选择": "Drop a file here, or click to choose",
+  "支持 .txt / .md / .zip / .gz / .epub / .docx，单文件最大 31MB": "Supports .txt / .md / .zip / .gz / .epub / .docx, up to 31 MB per file",
+  "选择文件": "Choose file",
+  "重新选择": "Choose another",
+  "解析中…": "Parsing…",
+  "共 {count} 章 · {volumes} 卷": "{count} chapters · {volumes} volumes",
+  "共 {count} 章 · 1 卷": { one: "{count} chapter · 1 volume", other: "{count} chapters · 1 volume" },
+  "导入提示": "Import notes",
+  "还有 {count} 条提示": "{count} more notes",
+  "反选": "Invert",
+  "已选 {selected}/{total} 章": "{selected}/{total} selected",
+  "正文 {size} / 24MB": "Text {size} / 24 MB",
+  "按卷勾选": "Select volume",
+  "{selected}/{total} 章": "{selected}/{total} chapters",
+  "选择章节 {title}": "Select chapter {title}",
+  "追加到当前作品": "Append to this book",
+  "目标卷": "Target volume",
+  "按文稿分卷新建": "Create volumes from manuscript",
+  "追加到「{title}」": "Append to “{title}”",
+  "还没有卷": "No volumes yet",
+  "默认卷名（可选）": "Default volume title (optional)",
+  "仅用于没有分卷的章节": "Used only for chapters without a volume",
+  "导入 {count} 章": { one: "Import {count} chapter", other: "Import {count} chapters" },
+  "{count} 章已写入《{title}》": { one: "Imported {count} chapter into “{title}”", other: "Imported {count} chapters into “{title}”" },
+}

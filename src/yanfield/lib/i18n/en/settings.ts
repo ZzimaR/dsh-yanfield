@@ -315,6 +315,7 @@ export const settings: Record<string, TranslateValue> = {
 
   // 数据
   "书稿是本地文件：可以整库备份、导出 Markdown，也可以把已有的 TXT 小说导入进来。": "Your manuscript is a local file: back up the whole database, export Markdown, or import an existing TXT novel.",
+  "书稿是本地文件：可以整库备份、导出 Markdown，也可以把已有的书稿导入进来。": "Your manuscript is a local file: back up the whole database, export Markdown, or import an existing manuscript.",
   "本地备份": "Local backup",
   "全部书稿和设置保存在下面这个数据库文件里{location}；API Key 不进入这个数据库。": "Manuscripts and settings live in this database file{location}; API keys never enter this database.",
   "（自定义位置）": " (custom location)",

@@ -59,8 +59,8 @@ Use **Undo this round** on the task card, or open **Change history** for earlier
 **Can I delete the sample novel?**
 Yes, from the card menu. `Settings → Data` can regenerate sample content (overwrites sample novels with the same titles).
 
-**TXT import split chapters wrongly.**
-Import splits on lines like "Chapter 12", "Chapter Twelve", "Chapter IV", "Volume Two: The Sea", "Prologue" / "Epilogue" (and Chinese 第X章 / 卷 headings) and shows a preview first. Normalize the headings, or fix the chapter tree after import.
+**Chapters look wrong after import.**
+Import supports TXT, Markdown, ZIP, GZ, EPUB, and DOCX. TXT and Markdown split on "Chapter 12" / "Volume Two" headings or `#` / `##`; EPUB follows spine order, and DOCX follows Heading styles. A preview lets you select chapters before writing. Normalize the headings, or fix the chapter tree after import.
 
 ## Data
 
