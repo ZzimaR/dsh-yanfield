@@ -1,7 +1,6 @@
 /**
  * 单书记忆引擎统一仓储门面（协调 DDL/连接、章节/实体/伏笔 CRUD、两段式重排同步、FTS5/LIKE 安全检索与重放）
  */
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   CharacterEpistemicView,
@@ -18,11 +17,16 @@ import type {
   MemoryHookPriority,
   MemoryHookRecord,
   MemoryHookState,
+  MemorySummaryLevel,
+  MemorySummaryRecord,
+  MemorySummaryStatus,
   RelevantHookItem,
   WorldLedgerSnapshot,
 } from "@/lib/types";
-import { uid } from "@/lib/ui/cn";
-import { getBookMemoryDb, hasBookMemoryDb, memoryNowIso, memoryTx } from "./db";
+import { estimateTokens, uid } from "@/lib/ui/cn";
+import { getBookMemoryDb, getMemoryTxDepth, hasBookMemoryDb, hasBookWorkspace, memoryNowIso, memoryTx } from "./db";
+import { flushBookLedgerFromDb, removeBibleEntityMarkdown, removeChapterMarkdown } from "./disk-writer";
+import { hashMemoryText, stripHtmlToPlainText } from "./markdown";
 import { queryCharacterEpistemic, queryRelevantHooks, replayWorldState } from "./replay";
 import {
   beginExtraction,
@@ -38,22 +42,12 @@ import {
   type VerifyDiffResult,
 } from "./state-machine";
 
-export function hashMemoryText(text: string): string {
-  return createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
-}
+export { hashMemoryText, stripHtmlToPlainText };
 
-export function stripHtmlToPlainText(htmlOrText: string): string {
-  return htmlOrText
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|h[1-6]|blockquote|li|div)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+function flushIfTopLevel(novelId: string, db: DatabaseSync): void {
+  if (getMemoryTxDepth(db) === 0 && hasBookWorkspace(novelId)) {
+    flushBookLedgerFromDb(novelId, db);
+  }
 }
 
 function mapChapterRow(row: Record<string, unknown>): MemoryChapterRecord {
@@ -212,9 +206,22 @@ export interface UpsertMemoryEntityInput {
   isArchived?: boolean;
 }
 
+export function getMemoryEntityBaseState(novelId: string, entityId: string): Record<string, unknown> | undefined {
+  if (!hasBookMemoryDb(novelId)) return undefined;
+  const db = getBookMemoryDb(novelId);
+  const row = db.prepare("SELECT base_state_json FROM entities WHERE id = ?").get(entityId) as { base_state_json: string } | undefined;
+  if (!row) return undefined;
+  try {
+    const parsed = JSON.parse(row.base_state_json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function upsertMemoryEntity(novelId: string, input: UpsertMemoryEntityInput): MemoryEntityRecord {
   const db = getBookMemoryDb(novelId);
-  return memoryTx(db, () => {
+  const record = memoryTx(db, () => {
     const now = memoryNowIso();
     const aliasesJson = JSON.stringify(input.aliases ?? []);
     const baseStateJson = JSON.stringify(input.baseState ?? {});
@@ -234,6 +241,23 @@ export function upsertMemoryEntity(novelId: string, input: UpsertMemoryEntityInp
     }
     return mapEntityRow(db.prepare("SELECT * FROM entities WHERE id = ?").get(input.id) as Record<string, unknown>);
   });
+  flushIfTopLevel(novelId, db);
+  return record;
+}
+
+export function archiveMemoryEntityIfIndexed(novelId: string, entityId: string): void {
+  if (hasBookWorkspace(novelId)) {
+    removeBibleEntityMarkdown(novelId, entityId);
+  }
+  if (!hasBookMemoryDb(novelId)) return;
+  const db = getBookMemoryDb(novelId);
+  const changed = memoryTx(db, () => {
+    const res = db
+      .prepare("UPDATE entities SET is_archived = 1, l1_doc_path = NULL, updated_at = ? WHERE id = ?")
+      .run(memoryNowIso(), entityId);
+    return Number(res.changes) > 0;
+  });
+  if (changed) flushIfTopLevel(novelId, db);
 }
 
 export interface UpsertMemoryFactInput {
@@ -248,7 +272,7 @@ export interface UpsertMemoryFactInput {
 
 export function upsertMemoryFact(novelId: string, input: UpsertMemoryFactInput): MemoryFactRecord {
   const db = getBookMemoryDb(novelId);
-  return memoryTx(db, () => {
+  const record = memoryTx(db, () => {
     const id = input.id ?? uid("fact");
     const now = memoryNowIso();
     const existing = db.prepare("SELECT id FROM facts WHERE id = ?").get(id) as { id: string } | undefined;
@@ -293,6 +317,8 @@ export function upsertMemoryFact(novelId: string, input: UpsertMemoryFactInput):
       createdAt: String(row.created_at),
     };
   });
+  flushIfTopLevel(novelId, db);
+  return record;
 }
 
 export interface UpsertMemoryHookInput {
@@ -312,7 +338,7 @@ export interface UpsertMemoryHookInput {
 
 export function upsertMemoryHook(novelId: string, input: UpsertMemoryHookInput): MemoryHookRecord {
   const db = getBookMemoryDb(novelId);
-  return memoryTx(db, () => {
+  const record = memoryTx(db, () => {
     const id = input.id ?? uid("hook");
     const now = memoryNowIso();
     const plantedSeq = input.plantedSeqOrder
@@ -384,6 +410,62 @@ export function upsertMemoryHook(novelId: string, input: UpsertMemoryHookInput):
       updatedAt: String(row.updated_at),
     };
   });
+  flushIfTopLevel(novelId, db);
+  return record;
+}
+
+export interface UpsertMemorySummaryInput {
+  id?: string;
+  level: MemorySummaryLevel;
+  startSeq: number;
+  endSeq: number;
+  chapterId?: string | null;
+  content: string;
+  status?: MemorySummaryStatus;
+}
+
+export function upsertMemorySummary(novelId: string, input: UpsertMemorySummaryInput): MemorySummaryRecord {
+  const db = getBookMemoryDb(novelId);
+  const record = memoryTx(db, () => {
+    const now = memoryNowIso();
+    const tokenEstimate = estimateTokens(input.content);
+    const status = input.status ?? "verified";
+    let existingId = input.id;
+    if (!existingId && input.level === "chapter" && input.chapterId) {
+      const existing = db
+        .prepare("SELECT id FROM summaries WHERE chapter_id = ? AND level = 'chapter'")
+        .get(input.chapterId) as { id: string } | undefined;
+      existingId = existing?.id;
+    }
+    const id = existingId ?? uid("sum");
+    const exists = db.prepare("SELECT id FROM summaries WHERE id = ?").get(id) as { id: string } | undefined;
+    if (exists) {
+      db.prepare(`
+        UPDATE summaries
+        SET level = ?, start_seq = ?, end_seq = ?, chapter_id = ?, content = ?, token_estimate = ?, status = ?, updated_at = ?
+        WHERE id = ?
+      `).run(input.level, input.startSeq, input.endSeq, input.chapterId ?? null, input.content, tokenEstimate, status, now, id);
+    } else {
+      db.prepare(`
+        INSERT INTO summaries (id, level, start_seq, end_seq, chapter_id, content, token_estimate, status, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, input.level, input.startSeq, input.endSeq, input.chapterId ?? null, input.content, tokenEstimate, status, now);
+    }
+    const row = db.prepare("SELECT * FROM summaries WHERE id = ?").get(id) as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      level: row.level as MemorySummaryLevel,
+      startSeq: Number(row.start_seq),
+      endSeq: Number(row.end_seq),
+      chapterId: row.chapter_id === null ? null : String(row.chapter_id),
+      content: String(row.content),
+      tokenEstimate: Number(row.token_estimate),
+      status: row.status as MemorySummaryStatus,
+      updatedAt: String(row.updated_at),
+    };
+  });
+  flushIfTopLevel(novelId, db);
+  return record;
 }
 
 function reorderMemoryChaptersInTx(db: DatabaseSync, orderedChapterIds: readonly string[]): number[] {
@@ -483,7 +565,21 @@ export function reorderMemoryChapters(novelId: string, orderedChapterIds: readon
   memoryTx(db, () => {
     reorderMemoryChaptersInTx(db, orderedChapterIds);
   });
+  flushIfTopLevel(novelId, db);
   return listMemoryChapters(novelId);
+}
+
+export function deleteMemoryChapterIfIndexed(novelId: string, chapterId: string): void {
+  if (hasBookWorkspace(novelId)) {
+    removeChapterMarkdown(novelId, chapterId);
+  }
+  if (!hasBookMemoryDb(novelId)) return;
+  const db = getBookMemoryDb(novelId);
+  const changed = memoryTx(db, () => {
+    const res = db.prepare("DELETE FROM chapters WHERE id = ?").run(chapterId);
+    return Number(res.changes) > 0;
+  });
+  if (changed) flushIfTopLevel(novelId, db);
 }
 
 /**
@@ -606,11 +702,16 @@ export function verifyBookChapterDiff(novelId: string, input: VerifyDiffInput): 
 }
 
 export function markBookChapterDirty(novelId: string, chapterId: string, reason: MemoryDirtyReason): void {
-  markChapterDirty(getBookMemoryDb(novelId), chapterId, reason);
+  const db = getBookMemoryDb(novelId);
+  markChapterDirty(db, chapterId, reason);
+  flushIfTopLevel(novelId, db);
 }
 
 export function cascadeBookDirtyByEntities(novelId: string, editedSeq: number, changedEntityIds: readonly string[]): string[] {
-  return cascadeDirtyByEntities(getBookMemoryDb(novelId), editedSeq, changedEntityIds);
+  const db = getBookMemoryDb(novelId);
+  const affected = cascadeDirtyByEntities(db, editedSeq, changedEntityIds);
+  if (affected.length > 0) flushIfTopLevel(novelId, db);
+  return affected;
 }
 
 /**
@@ -625,23 +726,28 @@ export function notifyMemoryChapterContentEditedIfIndexed(
 ): void {
   if (!hasBookMemoryDb(novelId)) return;
   const db = getBookMemoryDb(novelId);
-  memoryTx(db, () => {
+  const updated = memoryTx(db, () => {
     const row = db
-      .prepare("SELECT id, seq_order, state, content_hash, locked_by_job_id FROM chapters WHERE id = ?")
-      .get(chapterId) as { id: string; seq_order: number; state: MemoryChapterState; content_hash: string; locked_by_job_id: string | null } | undefined;
-    if (!row) return;
+      .prepare("SELECT id, seq_order, title, state, content_hash, locked_by_job_id FROM chapters WHERE id = ?")
+      .get(chapterId) as { id: string; seq_order: number; title: string; state: MemoryChapterState; content_hash: string; locked_by_job_id: string | null } | undefined;
+    if (!row) return false;
 
     const cleanBody = stripHtmlToPlainText(htmlOrText);
     const nextHash = hashMemoryText(cleanBody);
     const now = memoryNowIso();
     const contentChanged = nextHash !== row.content_hash;
+    const titleChanged = title !== row.title;
 
     if (contentChanged && (row.state === "verified" || row.state === "pending_review" || row.state === "dirty")) {
       markChapterDirty(db, chapterId, "self_edited", nextHash);
-    } else if (contentChanged) {
+      if (titleChanged) {
+        db.prepare("UPDATE chapters SET title = ?, word_count = ?, updated_at = ? WHERE id = ?")
+          .run(title, cleanBody.replace(/\s+/g, "").length, now, chapterId);
+      }
+    } else if (contentChanged || titleChanged) {
       db.prepare("UPDATE chapters SET content_hash = ?, title = ?, word_count = ?, updated_at = ? WHERE id = ?")
         .run(nextHash, title, cleanBody.replace(/\s+/g, "").length, now, chapterId);
-      if (row.state === "extracting") {
+      if (contentChanged && row.state === "extracting") {
         // 中途编辑：completeExtractionToPendingReview 的 source_content_hash 护栏将捕获并丢弃旧结果
         markOverlappingSummariesStale(db, chapterId, Number(row.seq_order), now);
       }
@@ -655,7 +761,9 @@ export function notifyMemoryChapterContentEditedIfIndexed(
       db.prepare("INSERT INTO chapter_contents (chapter_id, seq_order, title, body_text, content_hash, synced_at) VALUES (?, ?, ?, ?, ?, ?)")
         .run(chapterId, Number(row.seq_order), title, cleanBody, nextHash, now);
     }
+    return contentChanged || titleChanged;
   });
+  if (updated) flushIfTopLevel(novelId, db);
 }
 
 export { MemoryStateError } from "./state-machine";

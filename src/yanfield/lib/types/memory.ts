@@ -210,3 +210,92 @@ export interface RelevantHookItem {
   expectedPayoffSeq: number | null;
   priority: MemoryHookPriority;
 }
+
+export interface MemoryLedgerManifest {
+  version: 1;
+  novelId: string;
+  exportedAt: string;
+  chapterOrder: string[];
+}
+
+export interface MemoryLedgerHookEntry extends MemoryHookRecord {
+  entityIds: string[];
+}
+
+export interface MemoryChapterLedgerDiffEntry {
+  id: string;
+  diffVersion: number;
+  sourceContentHash: string;
+  status: MemoryDiffStatus;
+  timeCursorDelta: string | null;
+  entityOps: MemoryEntityOp[];
+  rawLlmOutput: unknown | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface MemoryChapterLedgerEdgeEntry {
+  id: string;
+  characterId: string;
+  factId: string;
+  sourceType: MemoryKnowledgeSourceType;
+  confidence: MemoryKnowledgeConfidence;
+  sourceEntityId: string | null;
+  evidenceExcerpt: string | null;
+  status: MemoryKnowledgeStatus;
+  createdAt: string;
+}
+
+export interface MemoryChapterLedgerRefEntry {
+  entityId: string;
+  accessType: MemoryEntityAccessType;
+}
+
+export interface MemoryChapterLedgerFile {
+  chapterId: string;
+  seqOrder: number;
+  contentHash: string;
+  state: MemoryChapterState;
+  dirtyReason: MemoryDirtyReason | string | null;
+  verifiedAt: string | null;
+  inStoryTimeStart: string | null;
+  inStoryTimeEnd: string | null;
+  updatedAt: string;
+  diffs: MemoryChapterLedgerDiffEntry[];
+  entityRefs: MemoryChapterLedgerRefEntry[];
+  knowledgeEdges: MemoryChapterLedgerEdgeEntry[];
+}
+
+export interface MemoryRebuildReport {
+  novelId: string;
+  rebuiltChapters: number;
+  rebuiltEntities: number;
+  rebuiltFacts: number;
+  rebuiltHooks: number;
+  rebuiltSummaries: number;
+  rebuiltDiffs: number;
+  rebuiltEdges: number;
+  ftsRowCount: number;
+  externalEditedCount: number;
+  externalEditedChapterIds: string[];
+  unchangedMainChapterIds: string[];
+  syncedMainChapterIds: string[];
+  createdMainChapterIds: string[];
+  reanchoredLocks: Array<{
+    chapterId: string;
+    active: number;
+    stale: number;
+    newlyStaleCount: number;
+  }>;
+}
+
+export interface BackupMemoryFileEntry {
+  relativePath: string;
+  content: string;
+  sha256: string;
+}
+
+export interface BackupMemoryBookPayload {
+  novelId: string;
+  files: BackupMemoryFileEntry[];
+}

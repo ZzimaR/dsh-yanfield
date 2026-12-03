@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { bumpWorkspaceRevision, closeDatabase, getDb, getDbPath } from "@/lib/db";
+import { booksRootDir, closeAllBookMemoryDbs } from "@/lib/memory/db";
+import { rebuildBookMemoryFromDisk } from "@/lib/memory/ledger";
 import { liveAssetsRoot, getRecoveryManifest, validateRecoveryArtifacts } from "./recovery-service";
 import { recoveryApiError } from "./recovery-api";
 import { captureDatabaseSnapshot, copyDirectory, moveDirectory } from "./recovery-transaction";
@@ -54,9 +57,31 @@ async function replaceDatabaseWithFallback(snapshotPath: string, fallbackPath: s
 }
 
 async function restorePostRestoreState(postRestore: string): Promise<void> {
+  closeAllBookMemoryDbs()
   await replaceDatabase(path.join(postRestore, "db.sqlite"))
   await moveDirectory(liveAssetsRoot(), path.join(postRestore, "rollback-failed-assets"))
   await moveDirectory(path.join(postRestore, "assets"), liveAssetsRoot())
+  const postRestoreBooks = path.join(postRestore, "books")
+  if (existsSync(postRestoreBooks)) {
+    await moveDirectory(postRestoreBooks, booksRootDir())
+    rebuildExistingBookMemoriesFromDisk()
+  }
+}
+
+function rebuildExistingBookMemoriesFromDisk(): void {
+  const root = booksRootDir()
+  if (!existsSync(root)) return
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue
+    const bookDir = path.join(root, entry.name)
+    if (existsSync(path.join(bookDir, "chapters")) || existsSync(path.join(bookDir, "ledger"))) {
+      try {
+        rebuildBookMemoryFromDisk(entry.name, { syncToMainDb: false })
+      } catch {
+        /* best effort rebuild for non-critical derived index */
+      }
+    }
+  }
 }
 
 /**
@@ -85,17 +110,26 @@ export async function rollbackRecovery(id: string): Promise<{
 
   let phaseManifest = transitionRecoveryManifest(manifest, "ROLLING_BACK", "CAPTURE_CURRENT")
   await writeRecoveryManifestAtomic(dir, phaseManifest)
+  closeAllBookMemoryDbs()
   await captureDatabaseSnapshot(path.join(postRestore, "db.sqlite"))
   await moveDirectory(liveAssetsRoot(), path.join(postRestore, "assets"))
+  if (existsSync(booksRootDir())) {
+    await moveDirectory(booksRootDir(), path.join(postRestore, "books"))
+  }
 
   phaseManifest = { ...phaseManifest, phase: "APPLYING_RESTORE" }
   await writeRecoveryManifestAtomic(dir, phaseManifest)
   await copyDirectory(path.join(dir, "assets"), liveAssetsRoot())
+  const journalBooks = path.join(dir, "books")
+  if (existsSync(journalBooks)) {
+    await copyDirectory(journalBooks, booksRootDir())
+  }
 
   let result: { schemaVersion: number; books: number }
   try {
     result = await replaceDatabaseWithFallback(validated.dbPath, path.join(postRestore, "db.sqlite"))
     await verifyLiveAssets(manifest)
+    if (existsSync(journalBooks)) rebuildExistingBookMemoriesFromDisk()
   } catch (error) {
     // Restore both halves of the post-restore state so READY remains retryable.
     // If compensation itself fails, keep ROLLING_BACK for cold-start resume.
@@ -144,9 +178,15 @@ export async function resumeRecoveryRollback(id: string): Promise<{
   }
   const phaseManifest: RecoveryManifest = { ...manifest, phase: "APPLYING_RESTORE" }
   await writeRecoveryManifestAtomic(dir, phaseManifest)
+  closeAllBookMemoryDbs()
   await copyDirectory(path.join(dir, "assets"), liveAssetsRoot())
+  const journalBooks = path.join(dir, "books")
+  if (existsSync(journalBooks)) {
+    await copyDirectory(journalBooks, booksRootDir())
+  }
   const result = await replaceDatabaseWithFallback(validated.dbPath, path.join(postRestore, "db.sqlite"))
   await verifyLiveAssets(manifest)
+  if (existsSync(journalBooks)) rebuildExistingBookMemoriesFromDisk()
   const workspaceRevision = bumpWorkspaceRevision()
   const rolled = transitionRecoveryManifest(phaseManifest, "ROLLED_BACK", "DONE")
   await writeRecoveryManifestAtomic(dir, rolled)

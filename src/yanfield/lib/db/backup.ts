@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { chmodSync, closeSync, openSync, unlinkSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, openSync, rmSync, unlinkSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import { ApiError } from "@/lib/api-utils"
@@ -16,11 +16,13 @@ import { getProviderSecret, setProviderSecret } from "@/lib/secrets/store"
 import { assetRelativePath, validAssetMetadata } from "@/lib/universe/asset-policy"
 import { assetBytesForBackup, removeAssetFiles, restoreAssetBytes, validAssetBytes } from "@/lib/universe/assets"
 import { listAllAssets } from "@/lib/universe/repo"
-import type { AssetFile, ProvenanceManifestData } from "@/lib/types"
+import type { AssetFile, BackupMemoryBookPayload, ProvenanceManifestData } from "@/lib/types"
 import { hashManifest } from "@/lib/provenance/hash"
 import { preflightBackup, type BackupDiagnostics, type BackupIssue } from "@/lib/backup/preflight"
 import { sanitizeMcpServersForBackup } from "@/lib/mcp/config"
-import { activateRestoreAssets, compensateRestoreJournal, completeRestoreJournal, createRestoreJournal, type RestoreAssetRow, type RestoreJournal } from "@/lib/backup/recovery-transaction"
+import { activateRestoreAssets, compensateRestoreJournal, completeRestoreJournal, createRestoreJournal, moveDirectory, type RestoreAssetRow, type RestoreJournal } from "@/lib/backup/recovery-transaction"
+import { booksRootDir, closeAllBookMemoryDbs } from "@/lib/memory/db"
+import { collectMemoryBookBackups, remapMemoryBookBackup, validateMemoryBookBackups, writeMemoryBookFilesAndRebuild } from "@/lib/memory/ledger"
 
 type Cell = string | number | null
 type Row = Record<string, Cell>
@@ -56,6 +58,7 @@ interface Snapshot {
   diagnostics: BackupDiagnostics
   rows: Rows
   assets: BackupAssetPayload[]
+  memoryBooks?: BackupMemoryBookPayload[]
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -139,6 +142,7 @@ export async function createSnapshot(novelIds: string[] | null, includesKeys: bo
     if (!dataBase64) throw new ApiError("资产文件缺失或损坏，无法生成备份", 500)
     assets.push({ id: String(row.id), dataBase64 })
   }
+  const memoryBooks = collectMemoryBookBackups(rows.novels.map(row => String(row.id)))
   return {
     version: 1,
     schema: SCHEMA_VERSION,
@@ -150,6 +154,7 @@ export async function createSnapshot(novelIds: string[] | null, includesKeys: bo
     diagnostics: { migrationSteps: 0, migratable: true, repairs: [], warnings: [] },
     rows,
     assets,
+    memoryBooks,
   }
 }
 
@@ -463,9 +468,10 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
     }
     verifyJson(rows)
     if (value.scope === "books" && !rows.novels.length) throw invalidBackup()
+    const memoryBooks = validateMemoryBookBackups(value.memoryBooks, new Set(rows.novels.map(row => String(row.id))))
     return {
       version: 1, schema: SCHEMA_VERSION, sourceSchema: value.schema, scope: value.scope, createdAt: value.createdAt,
-      includesKeys: value.includesKeys, rows, assets,
+      includesKeys: value.includesKeys, rows, assets, memoryBooks,
       diagnostics: {
         migrationSteps: preflight.migrationSteps,
         migratable: preflight.migratable,
@@ -688,6 +694,7 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
       restoredAssets.push(asset)
     }
   } else {
+    closeAllBookMemoryDbs()
     journal = await createRestoreJournal({
       sourceBackupName,
       assets: snapshot.assets,
@@ -738,9 +745,34 @@ export async function importSnapshot(snapshot: Snapshot, selected: string[] | nu
     throw new ApiError("无法写入备份，原有数据已保留", 500)
   }
 
+  let rebuiltMemoryBooks = 0
+  if (!selected) {
+    closeAllBookMemoryDbs()
+    const liveBooks = booksRootDir()
+    if (existsSync(liveBooks)) {
+      if (journal) {
+        await moveDirectory(liveBooks, path.join(journal.dir, "books"))
+      } else {
+        rmSync(liveBooks, { recursive: true, force: true })
+      }
+    }
+    for (const book of snapshot.memoryBooks ?? []) {
+      writeMemoryBookFilesAndRebuild(book)
+      rebuiltMemoryBooks += 1
+    }
+  } else {
+    const selectedNovelSet = new Set(selected)
+    for (const book of snapshot.memoryBooks ?? []) {
+      if (!selectedNovelSet.has(book.novelId)) continue
+      writeMemoryBookFilesAndRebuild(remapMemoryBookBackup(book, ids))
+      rebuiltMemoryBooks += 1
+    }
+  }
+
   if (journal) await completeRestoreJournal(journal)
   return {
     books: rows.novels.length,
+    ...(rebuiltMemoryBooks > 0 ? { rebuiltMemoryBooks } : {}),
     recoveryFile: journal ? `recovery/${journal.recoveryId}/db.sqlite` : undefined,
     recoveryId: journal?.recoveryId,
     assetSafe: journal ? true : undefined,

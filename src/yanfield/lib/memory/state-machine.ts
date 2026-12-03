@@ -9,7 +9,8 @@ import type {
   MemoryEntityOp,
 } from "@/lib/types";
 import { estimateTokens, uid } from "@/lib/ui/cn";
-import { memoryNowIso, memoryTx } from "./db";
+import { getMemoryTxDepth, getNovelIdForBookMemoryDb, hasBookWorkspace, memoryNowIso, memoryTx } from "./db";
+import { flushBookLedgerFromDb } from "./disk-writer";
 import {
   entityOpSchema,
   hookStateForOp,
@@ -670,5 +671,11 @@ export function verifyAndMergeDiff(db: DatabaseSync, input: VerifyDiffInput): Ve
     };
   });
   if (staleError) throw staleError;
+  if (getMemoryTxDepth(db) === 0) {
+    const novelId = getNovelIdForBookMemoryDb(db);
+    if (novelId && hasBookWorkspace(novelId)) {
+      flushBookLedgerFromDb(novelId, db);
+    }
+  }
   return result;
 }

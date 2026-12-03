@@ -88,6 +88,9 @@ const FORBIDDEN_BROWSER_MODULES = new Set([
 const FORBIDDEN_BROWSER_FILES = new Set([
   path.join(yanfieldRoot, "lib", "db", "index.ts"),
   path.join(yanfieldRoot, "lib", "memory", "db.ts"),
+  path.join(yanfieldRoot, "lib", "memory", "disk-writer.ts"),
+  path.join(yanfieldRoot, "lib", "memory", "fs-safe.ts"),
+  path.join(yanfieldRoot, "lib", "memory", "ledger.ts"),
   path.join(yanfieldRoot, "lib", "secrets", "store.ts"),
   path.join(yanfieldRoot, "lib", "mcp", "manager.ts"),
 ]);

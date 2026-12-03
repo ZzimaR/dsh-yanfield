@@ -7,8 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getDbPath } from "@/lib/db/path";
 import { MEMORY_DB_PRAGMAS, MEMORY_SCHEMA_SQL } from "./ddl";
-
-const NOVEL_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+import { assertSafeId, resolveWithinRoot } from "./fs-safe";
 
 interface CachedConnection {
   db: DatabaseSync;
@@ -16,6 +15,7 @@ interface CachedConnection {
 }
 
 const connections = new Map<string, CachedConnection>();
+const dbToNovelId = new WeakMap<DatabaseSync, string>();
 const txDepths = new WeakMap<DatabaseSync, number>();
 let savepointSeq = 0;
 let exitHookRegistered = false;
@@ -28,27 +28,13 @@ function ensureExitHook(): void {
   });
 }
 
-function assertSafeNovelId(novelId: string): string {
-  const trimmed = novelId.trim();
-  if (!NOVEL_ID_RE.test(trimmed)) {
-    throw new Error(`Invalid novelId for memory workspace: ${novelId}`);
-  }
-  return trimmed;
-}
-
 export function booksRootDir(): string {
   return path.resolve(path.dirname(getDbPath()), "books");
 }
 
 export function bookMemoryDir(novelId: string): string {
-  const safeId = assertSafeNovelId(novelId);
-  const root = booksRootDir();
-  const dir = path.resolve(root, safeId);
-  const rel = path.relative(root, dir);
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`Resolved book directory escapes books root: ${novelId}`);
-  }
-  return dir;
+  const safeId = assertSafeId(novelId, "novelId");
+  return resolveWithinRoot(booksRootDir(), safeId);
 }
 
 export function bookMemoryDbPath(novelId: string): string {
@@ -63,9 +49,31 @@ export function hasBookMemoryDb(novelId: string): boolean {
   }
 }
 
+export function hasBookWorkspace(novelId: string): boolean {
+  try {
+    const dir = bookMemoryDir(novelId);
+    return (
+      fs.existsSync(bookMemoryDbPath(novelId))
+      || fs.existsSync(path.join(dir, "chapters"))
+      || fs.existsSync(path.join(dir, "ledger"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getNovelIdForBookMemoryDb(db: DatabaseSync): string | undefined {
+  return dbToNovelId.get(db);
+}
+
+export function getMemoryTxDepth(db: DatabaseSync): number {
+  return txDepths.get(db) ?? 0;
+}
+
 export function getBookMemoryDb(novelId: string): DatabaseSync {
   ensureExitHook();
-  const dbPath = bookMemoryDbPath(novelId);
+  const safeId = assertSafeId(novelId, "novelId");
+  const dbPath = bookMemoryDbPath(safeId);
   const cached = connections.get(dbPath);
   if (cached) return cached.db;
 
@@ -84,7 +92,8 @@ export function getBookMemoryDb(novelId: string): DatabaseSync {
     throw error;
   }
 
-  connections.set(dbPath, { db, novelId: assertSafeNovelId(novelId) });
+  connections.set(dbPath, { db, novelId: safeId });
+  dbToNovelId.set(db, safeId);
   return db;
 }
 
@@ -122,6 +131,12 @@ export function removeBookMemoryDbFiles(novelId: string): void {
   for (const suffix of ["", "-wal", "-shm"]) {
     fs.rmSync(`${dbPath}${suffix}`, { force: true });
   }
+}
+
+export function removeBookWorkspaceDir(novelId: string): void {
+  const dir = bookMemoryDir(novelId);
+  closeBookMemoryDb(novelId);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /** 可重入事务（嵌套调用自动升级为 SAVEPOINT） */

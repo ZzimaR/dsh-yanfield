@@ -2,6 +2,19 @@
  * 角色 / 世界观 / 伏笔 / 地点 / 故事档案 仓储
  */
 import { all, get, nowIso, numOrNull, parseJson, run, toJson, tx, type Row } from "../db";
+import { getBookMemoryDb, hasBookMemoryDb, hasBookWorkspace } from "../memory/db";
+import {
+  formatCharacterProfileMarkdown,
+  formatLocationProfileMarkdown,
+  formatWorldProfileMarkdown,
+  writeBibleEntityMarkdown,
+} from "../memory/disk-writer";
+import {
+  archiveMemoryEntityIfIndexed,
+  getMemoryEntityBaseState,
+  upsertMemoryEntity,
+  upsertMemoryHook,
+} from "../memory/repo";
 import type {
   ArchiveStatus,
   Character,
@@ -12,6 +25,8 @@ import type {
   ID,
   Location,
   LocationKind,
+  MemoryEntityType,
+  MemoryHookState,
   StoryArchive,
   WorldCategory,
   WorldImportance,
@@ -20,6 +35,75 @@ import type {
 import { uid } from "../ui/cn";
 import { getChapter } from "./manuscript";
 import { b, n, patch, s, type KeptIdentity } from "./shared";
+
+function syncEntityIfMemoryActive(
+  novelId: ID,
+  entity: {
+    id: string;
+    type: MemoryEntityType;
+    name: string;
+    aliases: string[];
+    defaultBaseState: Record<string, unknown>;
+    createdAt: string;
+    updatedAt: string;
+  },
+  profileMarkdown: string,
+): void {
+  if (!hasBookWorkspace(novelId)) return;
+  const baseState = getMemoryEntityBaseState(novelId, entity.id) ?? entity.defaultBaseState;
+  const relPath = writeBibleEntityMarkdown(
+    novelId,
+    {
+      id: entity.id,
+      type: entity.type,
+      name: entity.name,
+      aliases: entity.aliases,
+      isArchived: false,
+      baseState,
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+    },
+    profileMarkdown,
+  );
+  if (hasBookMemoryDb(novelId)) {
+    upsertMemoryEntity(novelId, {
+      id: entity.id,
+      type: entity.type,
+      name: entity.name,
+      aliases: entity.aliases,
+      l1DocPath: relPath,
+      baseState,
+    });
+  }
+}
+
+function syncForeshadowIfMemoryActive(f: Foreshadow): void {
+  if (!hasBookMemoryDb(f.novelId) || !f.plantedChapterId) return;
+  const db = getBookMemoryDb(f.novelId);
+  const planted = db.prepare("SELECT seq_order FROM chapters WHERE id = ?").get(f.plantedChapterId) as { seq_order: number } | undefined;
+  if (!planted) return;
+  const stateMap: Record<ForeshadowStatus, MemoryHookState> = {
+    planted: "open",
+    advanced: "triggered",
+    paid: "closed",
+    dropped: "abandoned",
+  };
+  let closedSeqOrder: number | null = null;
+  if (f.payoffChapterId) {
+    const closedRow = db.prepare("SELECT seq_order FROM chapters WHERE id = ?").get(f.payoffChapterId) as { seq_order: number } | undefined;
+    closedSeqOrder = closedRow ? Number(closedRow.seq_order) : null;
+  }
+  upsertMemoryHook(f.novelId, {
+    id: f.id,
+    title: f.title,
+    description: f.description || f.notes || "",
+    plantedChapterId: f.plantedChapterId,
+    plantedSeqOrder: Number(planted.seq_order),
+    state: stateMap[f.status] ?? "open",
+    closedChapterId: f.payoffChapterId,
+    closedSeqOrder,
+  });
+}
 
 /* ============================== 角色 ============================== */
 
@@ -81,18 +165,47 @@ export function createCharacter(novelId: ID, input: Partial<Character> & { name:
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [c.id, c.novelId, c.name, toJson(c.aliases), c.role, c.gender, c.age, c.identity, c.appearance, c.personality, c.goals, c.secrets, c.arc, c.speechStyle, toJson(c.relations), c.currentState, c.aiVisible ? 1 : 0, c.revealAtChapter, toJson(c.tags), c.pinned ? 1 : 0, keep?.createdAt ?? now, keep?.updatedAt ?? now],
   );
-  return keep ? { ...c, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : c;
+  const created = keep ? { ...c, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : c;
+  syncEntityIfMemoryActive(
+    created.novelId,
+    {
+      id: created.id,
+      type: "character",
+      name: created.name,
+      aliases: created.aliases,
+      defaultBaseState: { role: created.role, identity: created.identity, currentState: created.currentState },
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    },
+    formatCharacterProfileMarkdown(created),
+  );
+  return created;
 }
 
 export function updateCharacter(id: ID, data: Partial<Character>): Character {
   patch("characters", id, CHAR_COLS, data as Record<string, unknown>, ["aliases", "relations", "tags"]);
   const next = getCharacter(id);
   if (!next) throw new Error(`character not found: ${id}`);
+  syncEntityIfMemoryActive(
+    next.novelId,
+    {
+      id: next.id,
+      type: "character",
+      name: next.name,
+      aliases: next.aliases,
+      defaultBaseState: { role: next.role, identity: next.identity, currentState: next.currentState },
+      createdAt: next.createdAt,
+      updatedAt: next.updatedAt,
+    },
+    formatCharacterProfileMarkdown(next),
+  );
   return next;
 }
 
 export function deleteCharacter(id: ID): void {
+  const existing = getCharacter(id);
   run("DELETE FROM characters WHERE id = ?", [id]);
+  if (existing) archiveMemoryEntityIfIndexed(existing.novelId, existing.id);
 }
 
 export function reorderCharacters(ids: ID[]): void {
@@ -150,18 +263,47 @@ export function createWorld(novelId: ID, input: Partial<WorldSetting> & { title:
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [w.id, w.novelId, w.parentId, w.title, w.category, w.importance, w.summary, w.content, toJson(w.tags), w.aiVisible ? 1 : 0, w.revealAtChapter, w.orderIndex, w.pinned ? 1 : 0, keep?.createdAt ?? now, keep?.updatedAt ?? now],
   );
-  return keep ? { ...w, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : w;
+  const created = keep ? { ...w, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : w;
+  syncEntityIfMemoryActive(
+    created.novelId,
+    {
+      id: created.id,
+      type: created.category === "item" ? "item" : "concept",
+      name: created.title,
+      aliases: [],
+      defaultBaseState: { category: created.category, importance: created.importance },
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    },
+    formatWorldProfileMarkdown(created),
+  );
+  return created;
 }
 
 export function updateWorld(id: ID, data: Partial<WorldSetting>): WorldSetting {
   patch("world_settings", id, WORLD_COLS, data as Record<string, unknown>, ["tags"]);
   const next = getWorld(id);
   if (!next) throw new Error(`world setting not found: ${id}`);
+  syncEntityIfMemoryActive(
+    next.novelId,
+    {
+      id: next.id,
+      type: next.category === "item" ? "item" : "concept",
+      name: next.title,
+      aliases: [],
+      defaultBaseState: { category: next.category, importance: next.importance },
+      createdAt: next.createdAt,
+      updatedAt: next.updatedAt,
+    },
+    formatWorldProfileMarkdown(next),
+  );
   return next;
 }
 
 export function deleteWorld(id: ID): void {
+  const existing = getWorld(id);
   run("DELETE FROM world_settings WHERE id = ?", [id]);
+  if (existing) archiveMemoryEntityIfIndexed(existing.novelId, existing.id);
 }
 
 /* ============================== 伏笔 ============================== */
@@ -203,18 +345,27 @@ export function createForeshadow(novelId: ID, input: Partial<Foreshadow> & { tit
      VALUES (?,?,?,?,?,?,?,?,?,?)`,
     [f.id, f.novelId, f.title, f.description, f.plantedChapterId, f.payoffChapterId, f.status, f.notes, keep?.createdAt ?? now, keep?.updatedAt ?? now],
   );
-  return keep ? { ...f, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : f;
+  const created = keep ? { ...f, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : f;
+  syncForeshadowIfMemoryActive(created);
+  return created;
 }
 
 export function updateForeshadow(id: ID, data: Partial<Foreshadow>): Foreshadow {
   patch("foreshadows", id, FORE_COLS, data as Record<string, unknown>);
   const row = get<Row>("SELECT * FROM foreshadows WHERE id = ?", [id]);
   if (!row) throw new Error(`foreshadow not found: ${id}`);
-  return foreshadowFromRow(row);
+  const next = foreshadowFromRow(row);
+  syncForeshadowIfMemoryActive(next);
+  return next;
 }
 
 export function deleteForeshadow(id: ID): void {
+  const row = get<Row>("SELECT * FROM foreshadows WHERE id = ?", [id]);
   run("DELETE FROM foreshadows WHERE id = ?", [id]);
+  if (row) {
+    const existing = foreshadowFromRow(row);
+    syncForeshadowIfMemoryActive({ ...existing, status: "dropped" });
+  }
 }
 
 /* ============================== 地点 ============================== */
@@ -292,18 +443,47 @@ export function createLocation(novelId: ID, input: Partial<Location> & { name: s
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [place.id, place.novelId, place.parentId, place.name, toJson(place.aliases), place.kind, place.importance, place.summary, place.sensory, place.layout, place.occupants, place.rules, place.storyRole, place.currentState, toJson(place.tags), place.aiVisible ? 1 : 0, place.revealAtChapter, place.pinned ? 1 : 0, keep?.createdAt ?? now, keep?.updatedAt ?? now],
   );
-  return keep ? { ...place, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : place;
+  const created = keep ? { ...place, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : place;
+  syncEntityIfMemoryActive(
+    created.novelId,
+    {
+      id: created.id,
+      type: "location",
+      name: created.name,
+      aliases: created.aliases,
+      defaultBaseState: { kind: created.kind, currentState: created.currentState },
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    },
+    formatLocationProfileMarkdown(created),
+  );
+  return created;
 }
 
 export function updateLocation(id: ID, data: Partial<Location>): Location {
   patch("locations", id, LOCATION_COLS, data as Record<string, unknown>, ["aliases", "tags"]);
   const next = getLocation(id);
   if (!next) throw new Error(`location not found: ${id}`);
+  syncEntityIfMemoryActive(
+    next.novelId,
+    {
+      id: next.id,
+      type: "location",
+      name: next.name,
+      aliases: next.aliases,
+      defaultBaseState: { kind: next.kind, currentState: next.currentState },
+      createdAt: next.createdAt,
+      updatedAt: next.updatedAt,
+    },
+    formatLocationProfileMarkdown(next),
+  );
   return next;
 }
 
 export function deleteLocation(id: ID): void {
+  const existing = getLocation(id);
   run("DELETE FROM locations WHERE id = ?", [id]);
+  if (existing) archiveMemoryEntityIfIndexed(existing.novelId, existing.id);
 }
 
 /* ============================== 故事档案 ============================== */
