@@ -23,20 +23,20 @@ async function startServer(name) {
   let stderr = ""
   child.stdout.on("data", (chunk) => { stdout += String(chunk) })
   child.stderr.on("data", (chunk) => { stderr += String(chunk) })
-  const url = await new Promise((resolve, reject) => {
+  const ready = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`server ${name} not ready\n${stdout}\n${stderr}`)), 30000)
     const check = () => {
       for (const line of stdout.split(/\r?\n/)) {
         try {
           const parsed = JSON.parse(line)
-          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return }
+          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return }
         } catch {}
       }
     }
     child.stdout.on("data", check)
     check()
   })
-  return { child, dbPath, base: `${url}/yanfield/api` }
+  return { child, dbPath, base: `${ready.url}/yanfield/api`, token: ready.token }
 }
 
 async function stopServer(handle) {
@@ -51,7 +51,7 @@ async function stopServer(handle) {
 async function json(handle, route, method = "GET", body) {
   const response = await fetch(handle.base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { "x-yanfield-token": handle.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await response.text()
@@ -74,7 +74,7 @@ async function backupForm(handle, bytes, mode, fingerprint) {
   form.set("mode", mode)
   if (fingerprint) form.set("fingerprint", fingerprint)
   const response = await fetch(`${handle.base}/backup/import`, {
-    method: "POST", headers: { "X-Yanfield-Backup": "1" }, body: form,
+    method: "POST", headers: { "x-yanfield-token": handle.token, "X-Yanfield-Backup": "1" }, body: form,
   })
   const text = await response.text()
   let value = text
@@ -115,7 +115,7 @@ try {
   const assetB = await createAsset(source, novelB.value.id, "b.png", pngB)
   insertMeme(source.dbPath, novelB.value.id)
   const exported = await fetch(`${source.base}/backup/export`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: "all" }),
+    method: "POST", headers: { "x-yanfield-token": source.token, "content-type": "application/json" }, body: JSON.stringify({ scope: "all" }),
   })
   assert.equal(exported.status, 200)
   const backupBytes = Buffer.from(await exported.arrayBuffer())
@@ -146,12 +146,12 @@ try {
   const systemB = await json(server, "/system")
   assert.equal(systemB.value.workspaceRevision, revisionB)
   assert.ok(readMeme(server.dbPath, "回环热梗"))
-  const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}?v=${encodeURIComponent(revisionB)}`)
+  const assetBAfter = await fetch(`${server.base}/assets/${assetB.id}?v=${encodeURIComponent(revisionB)}`, { headers: { "x-yanfield-token": server.token } })
   assert.equal(assetBAfter.status, 200)
   assert.match(assetBAfter.headers.get("cache-control") ?? "", /no-store/)
   assert.equal(assetBAfter.headers.get("x-yanfield-revision"), revisionB)
   assert.deepEqual(Buffer.from(await assetBAfter.arrayBuffer()), pngB)
-  assert.equal((await fetch(`${server.base}/assets/${assetA.id}`)).status, 404)
+  assert.equal((await fetch(`${server.base}/assets/${assetA.id}`, { headers: { "x-yanfield-token": server.token } })).status, 404)
 
   // Mutate the restored live assets before rollback.
   const liveBPath = path.join(server.dbPath, "..", assetB.relativePath)
@@ -166,12 +166,12 @@ try {
   assert.notEqual(revisionAfterRollback, revisionB)
   const systemAfterRollback = await json(server, "/system")
   assert.equal(systemAfterRollback.value.workspaceRevision, revisionAfterRollback)
-  const assetAAfter = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`)
+  const assetAAfter = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`, { headers: { "x-yanfield-token": server.token } })
   assert.equal(assetAAfter.status, 200)
   assert.match(assetAAfter.headers.get("cache-control") ?? "", /no-store/)
   assert.equal(assetAAfter.headers.get("x-yanfield-revision"), revisionAfterRollback)
   assert.deepEqual(Buffer.from(await assetAAfter.arrayBuffer()), pngA)
-  assert.equal((await fetch(`${server.base}/assets/${assetB.id}`)).status, 404)
+  assert.equal((await fetch(`${server.base}/assets/${assetB.id}`, { headers: { "x-yanfield-token": server.token } })).status, 404)
   await assert.rejects(readFile(path.join(server.dbPath, "..", "assets", "post-restore-extra.bin")))
   const novels = await json(server, "/novels")
   assert.ok(novels.value.items.some((novel) => novel.id === novelA.value.id))
@@ -182,7 +182,7 @@ try {
   server = await startServer("target-a")
   const systemRestarted = await json(server, "/system")
   assert.equal(systemRestarted.value.workspaceRevision, revisionAfterRollback)
-  const assetARestarted = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`)
+  const assetARestarted = await fetch(`${server.base}/assets/${assetA.id}?v=${encodeURIComponent(revisionAfterRollback)}`, { headers: { "x-yanfield-token": server.token } })
   assert.deepEqual(Buffer.from(await assetARestarted.arrayBuffer()), pngA)
 
   console.log("P0 recovery roundtrip: ok")

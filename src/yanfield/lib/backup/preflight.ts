@@ -97,7 +97,7 @@ function parseRelations(value: unknown): unknown[] | undefined {
 export function preflightBackup(value: unknown, options: PreflightOptions): BackupPreflightResult {
   const blockingErrors: BackupIssue[] = [];
   const repairs: BackupRepair[] = [];
-  const warnings: string[] = [];
+  const warnings: BackupWarning[] = [];
   const targetSchema = options.targetSchema;
   const maxRows = options.maxRowsPerTable ?? MAX_ROWS_DEFAULT;
   const maxAssets = options.maxAssets ?? MAX_ASSETS_DEFAULT;

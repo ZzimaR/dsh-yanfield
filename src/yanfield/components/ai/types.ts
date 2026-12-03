@@ -5,7 +5,7 @@
  * 领域类型一律复用 lib/types.ts，保证与后端接口同源。
  */
 import type { CodexItem } from "@/lib/ai/codex";
-import type { AgentDef, AgentId, AiAction, AiUsage, ChatMessage, ContextConfig } from "@/lib/types";
+import type { AgentDef, AgentId, AiAction, AiUsage, ChatMessage, ContextConfig, MemeInjection } from "@/lib/types";
 
 /** 面板输入模式：对话 / 起草 / 技能（技能=一键填入能力提示词模板） */
 export type PanelMode = "chat" | "draft" | "skill";
@@ -24,6 +24,7 @@ export interface AgentRequestContext {
   mentions: MentionRef[];
   selection?: string;
   scenePackText?: string;
+  memes?: MemeInjection;
   snapshot?: {
     kind: "world" | "character" | "location" | "foreshadow";
     id: string | null;

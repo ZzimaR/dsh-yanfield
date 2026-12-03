@@ -1,7 +1,7 @@
 import { ApiError, handle, readJson } from "@/lib/api-utils"
 import { BACKUP_EXTENSION } from "@/lib/backup-format"
 import { createSnapshot, selectBackupBooks } from "@/lib/db/backup"
-import { encodeBackup } from "@/lib/db/backup-file"
+import { encodeBackupAsync } from "@/lib/db/backup-file"
 
 export const POST = handle(async request => {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
@@ -18,7 +18,7 @@ export const POST = handle(async request => {
   if (includeKeys && (input.scope !== "all" || !password)) throw new ApiError("包含 API Key 的备份必须使用整库范围并设置密码")
   try {
     const snapshot = await createSnapshot(novelIds, includeKeys, input.preferences)
-    const file = encodeBackup(snapshot, password)
+    const file = await encodeBackupAsync(snapshot, password)
     const filename = `yanfield-${snapshot.scope}-${snapshot.createdAt.replace(/[:.]/g, "-")}${BACKUP_EXTENSION}`
     return new Response(new Uint8Array(file), {
       headers: {

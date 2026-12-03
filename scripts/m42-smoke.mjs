@@ -43,18 +43,19 @@ const ready = await new Promise((resolve, reject) => {
     for (const line of stdout.split(/\r?\n/)) {
       try {
         const parsed = JSON.parse(line)
-        if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return }
+        if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return }
       } catch { /* log line */ }
     }
   }
   child.stdout.on("data", check)
   check()
 })
-const base = `${ready}/yanfield/api`
+const base = `${ready.url}/yanfield/api`
+const authHeaders = { "x-yanfield-token": ready.token }
 const call = async (route, { method = "GET", body } = {}) => {
   const response = await fetch(base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { ...authHeaders, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await response.text()

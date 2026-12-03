@@ -20,20 +20,20 @@ async function startServer() {
   let stderr = "";
   child.stdout.on("data", (chunk) => { stdout += String(chunk) });
   child.stderr.on("data", (chunk) => { stderr += String(chunk) });
-  const url = await new Promise((resolve, reject) => {
+  const ready = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`server not ready\n${stdout}\n${stderr}`)), 30000);
     const check = () => {
       for (const line of stdout.split(/\r?\n/)) {
         try {
           const parsed = JSON.parse(line);
-          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return }
+          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return }
         } catch {}
       }
     };
     child.stdout.on("data", check);
     check();
   });
-  return { child, base: `${url}/yanfield/api` };
+  return { child, base: `${ready.url}/yanfield/api`, token: ready.token };
 }
 
 async function stopServer(handle) {
@@ -48,7 +48,7 @@ async function stopServer(handle) {
 async function json(route, method = "GET", body) {
   const response = await fetch(server.base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { "x-yanfield-token": server.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

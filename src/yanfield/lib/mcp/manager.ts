@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { realpath, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { version as APP_VERSION } from "@/package.json";
 import { getDbPath } from "@/lib/db";
 import { ApiError } from "@/lib/api-utils";
 import { getMcpServers } from "./config";
@@ -10,7 +11,9 @@ import type { McpCallResult, McpServerConfig, McpServerStatus, McpToolInfo } fro
 const MAX_FRAME_BYTES = 1024 * 1024;
 const MAX_TOOLS = 100;
 const IDLE_MS = 5 * 60 * 1000;
-const WRITE_TOOL = /(?:write|create|delete|update|remove|append|move|rename|save|edit|patch|insert|drop|execute|run|shell)/i;
+const WRITE_TOOL = /(?:write|create|delete|update|remove|append|move|rename|save|edit|patch|insert|drop|execute|run|shell|put|post|modify|upload|send|eval|exec|spawn|unlink|chmod|chown|install|deploy|publish)/i;
+const WINDOWS_UNSAFE_EXT = /\.(cmd|bat|ps1|vbs|vbe|js|jse|wsf|wsh|com)$/i;
+const WINDOWS_SHELL_BIN = /^(?:cmd|powershell|pwsh|wscript|cscript)(?:\.exe)?$/i;
 
 export class McpError extends ApiError {
   code: string;
@@ -29,10 +32,26 @@ interface Pending {
   cancel?: () => void;
 }
 
+function assertSafeExecutable(targetPath: string): void {
+  if (process.platform !== "win32") return;
+  const trimmed = targetPath.trim();
+  const base = path.win32.basename(trimmed);
+  if (WINDOWS_UNSAFE_EXT.test(trimmed) || WINDOWS_SHELL_BIN.test(base)) {
+    throw new McpError("MCP_COMMAND_UNSAFE", "不允许使用 Windows 命令包装器");
+  }
+}
+
+function clipUtf8Bytes(bytes: Buffer, maxBytes: number): string {
+  if (bytes.length <= maxBytes) return bytes.toString("utf8");
+  let end = Math.max(0, maxBytes);
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end -= 1;
+  return bytes.subarray(0, end).toString("utf8");
+}
+
 function safeConfig(config: McpServerConfig): void {
   if (!config.enabled || !config.trusted) throw new McpError("MCP_NOT_TRUSTED", "MCP 服务未启用或未信任");
   if (config.transport !== "stdio" || !path.isAbsolute(config.command)) throw new McpError("MCP_COMMAND_INVALID", "MCP 命令必须是绝对可执行文件路径");
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(config.command)) throw new McpError("MCP_COMMAND_UNSAFE", "不允许使用 Windows 命令包装器");
+  assertSafeExecutable(config.command);
   if (config.args.some((arg) => arg.includes("\0"))) throw new McpError("MCP_ARGS_INVALID", "MCP 参数无效");
 }
 
@@ -173,7 +192,7 @@ class StdioConnection {
     await this.request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: { tools: {} },
-      clientInfo: { name: "yanfield", version: "0.2.0" },
+      clientInfo: { name: "yanfield", version: APP_VERSION },
     }, 10000, signal);
     this.send({ jsonrpc: "2.0", method: "notifications/initialized", params: {} });
     this.tools = await this.listTools(signal);
@@ -224,7 +243,7 @@ class StdioConnection {
     }).join("\n") : "";
     const bytes = Buffer.from(text);
     const truncated = bytes.length > this.config.maxOutputBytes;
-    const clipped = bytes.subarray(0, this.config.maxOutputBytes).toString("utf8");
+    const clipped = clipUtf8Bytes(bytes, this.config.maxOutputBytes);
     return { serverId: this.config.id, toolName, content: clipped, isError: result.isError === true, truncated, durationMs: Date.now() - started };
   }
 
@@ -304,6 +323,7 @@ export class McpManager {
       try {
         if (existing) await existing.stop();
         const executable = await realpath(config.command).catch(() => { throw new McpError("MCP_COMMAND_NOT_FOUND", "MCP 可执行文件不存在") });
+        assertSafeExecutable(executable);
         if (epoch !== this.epoch) throw new McpError("MCP_STOPPED", "MCP 服务已停止");
         await mkdir(path.dirname(getDbPath()), { recursive: true });
         connection = new StdioConnection(config, executable);

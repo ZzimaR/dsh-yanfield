@@ -457,8 +457,8 @@ interface NodeRequest {
 interface NodeResponse {
   statusCode: number
   setHeader: (name: string, value: string | number | readonly string[]) => void
-  write: (chunk: Buffer) => boolean
-  end: (chunk?: Buffer | string) => void
+  write: (chunk: Uint8Array) => boolean
+  end: (chunk?: Uint8Array | string) => void
   on: (event: string, listener: () => void) => void
   headersSent?: boolean
   destroyed?: boolean

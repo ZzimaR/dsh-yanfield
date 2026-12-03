@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveDbPath } from "./data-path.mjs";
-import { migrateLegacyProviderKeys } from "@/lib/secrets/provider-credentials";
+import { getDbPath, hasCustomDbPath, setPluginDbPath } from "./path";
+import { migrateLegacyProviderKeys, registerDefaultDbGetter } from "@/lib/secrets/provider-credentials";
 
 /**
  * SQLite 访问层（使用 Node 内置 node:sqlite，零原生依赖）
@@ -954,20 +954,7 @@ function migrate(db: DB, dbPath: string): void {
   if (!fresh) pruneMigrationBackups(dbPath);
 }
 
-/** 当前进程实际使用的数据库文件绝对路径 */
-let pluginDbPath: { file: string; custom: boolean } | undefined;
-
-export function setPluginDbPath(file: string, custom: boolean): void {
-  pluginDbPath = { file, custom };
-}
-
-export function hasCustomDbPath(): boolean {
-  return pluginDbPath?.custom ?? Boolean(process.env.YANFIELD_DB_PATH?.trim());
-}
-
-export function getDbPath(): string {
-  return pluginDbPath?.file ?? resolveDbPath();
-}
+export { getDbPath, hasCustomDbPath, setPluginDbPath } from "./path";
 
 function restrictDatabasePermissions(dbPath: string): void {
   if (process.platform === "win32") return;
@@ -977,7 +964,10 @@ function restrictDatabasePermissions(dbPath: string): void {
   }
 }
 
+let txDepth = 0;
+
 export function closeDatabase(): void {
+  txDepth = 0;
   if (!dbInstance) return;
   dbInstance.close();
   dbInstance = null;
@@ -1015,8 +1005,11 @@ export function getDb(): DB {
   const dbPath = getDbPath();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 5000");
   try {
     migrate(db, dbPath);
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec("PRAGMA journal_mode = WAL");
   } catch (err) {
     db.close();
     throw err;
@@ -1025,6 +1018,8 @@ export function getDb(): DB {
   dbInstance = db;
   return db;
 }
+
+registerDefaultDbGetter(getDb);
 
 /* ---------------- 查询辅助 ---------------- */
 
@@ -1049,17 +1044,38 @@ export function exec(sql: string) {
   getDb().exec(sql);
 }
 
-/** 简单事务包装 */
+/** 可重入事务包装：顶层使用 BEGIN IMMEDIATE，嵌套层使用 SAVEPOINT */
 export function tx<T>(fn: () => T): T {
   const db = getDb();
-  db.exec("BEGIN");
+  if (txDepth === 0) {
+    db.exec("BEGIN IMMEDIATE");
+    txDepth = 1;
+    try {
+      const result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
+      throw err;
+    } finally {
+      txDepth = 0;
+    }
+  }
+  const sp = `yf_sp_${txDepth}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  txDepth += 1;
   try {
     const result = fn();
-    db.exec("COMMIT");
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+    } catch { /* savepoint cleanup */ }
     throw err;
+  } finally {
+    txDepth -= 1;
   }
 }
 

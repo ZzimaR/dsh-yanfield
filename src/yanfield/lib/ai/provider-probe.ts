@@ -7,7 +7,7 @@
  */
 import type { ModelOption, ModelRuntimeCapabilities, ProviderConfig } from "@/lib/types";
 import { discoverModelCapabilities } from "./model-capabilities";
-import { resolveBaseUrl, testProvider } from "./provider";
+import { assertProviderTransport, openAiEndpointUrl, testProvider } from "./provider";
 
 export interface ProviderProbeResult {
   ok: boolean;
@@ -27,11 +27,11 @@ function headers(provider: ProviderConfig): Record<string, string> {
 }
 
 function chatUrl(provider: ProviderConfig): string {
-  return `${resolveBaseUrl(provider)}/chat/completions`;
+  return openAiEndpointUrl(provider, "chat/completions");
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 15000): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  return fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
 }
 
 function errorMessage(error: unknown): string {
@@ -111,7 +111,7 @@ async function discoverContext(provider: ProviderConfig, model: string): Promise
   const known = provider.models.find((item) => item.id === model)?.contextWindow
   if (known) return known
   try {
-    const response = await fetchWithTimeout(`${resolveBaseUrl(provider)}/models`, { headers: headers(provider) })
+    const response = await fetchWithTimeout(openAiEndpointUrl(provider, "models"), { headers: headers(provider) })
     if (!response.ok) return undefined
     const json = await response.json() as { data?: Array<{ id?: string }> }
     const row = json.data?.find((item) => item.id === model)
@@ -134,6 +134,18 @@ export async function probeProvider(provider: ProviderConfig, model: string): Pr
     return {
       ok: true, latencyMs: 0, streaming: null, tools: null,
       message: "DSH 宿主路由：能力由宿主模型服务决定。",
+    }
+  }
+
+  try {
+    assertProviderTransport(provider)
+  } catch (error) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      streaming: null,
+      tools: null,
+      message: error instanceof Error ? error.message : String(error),
     }
   }
 

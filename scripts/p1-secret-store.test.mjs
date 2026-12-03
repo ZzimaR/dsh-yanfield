@@ -39,9 +39,9 @@ try {
     alias: { "@": path.join(root, "src/yanfield"), "next/server": nextStub },
     logLevel: "silent",
   });
-  const {
+    const {
     configureSecretStore, getSecretStorageMode, getProviderSecret, setProviderSecret, providerApiKey,
-    migrateLegacyProviderKeys, ensureEnvProviders, createSnapshot, getDb, closeDatabase: close, SCHEMA_VERSION,
+    migrateLegacyProviderKeys, getUnrecoverableLegacyProviderIds, ensureEnvProviders, createSnapshot, getDb, closeDatabase: close, SCHEMA_VERSION,
   } = await import(pathToFileURL(outfile).href);
   closeDatabase = close;
   configureSecretStore({ dataDir: dir, desktop: false });
@@ -121,6 +121,22 @@ try {
     try { bytes = await readFile(file); } catch { continue; }
     assert.equal(bytes.includes(Buffer.from("sk-dsh-canary-888")), false, `${path.basename(file)} contains the plugin env key`);
   }
+  closeDatabase();
+
+  // P0-2: undecryptable yf-enc:v1 legacy DB rows must not brick getDb().
+  const brickPath = path.join(dir, "unrecoverable-legacy.db");
+  process.env.YANFIELD_DB_PATH = brickPath;
+  process.env.YANFIELD_IN_DSH = "0";
+  configureSecretStore({ dataDir: dir, desktop: false });
+  getDb();
+  closeDatabase();
+  const rawBrick = new DatabaseSync(brickPath);
+  rawBrick.prepare("INSERT INTO providers (id,name,kind,base_url,api_key,models,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run("prov_foreign_dpapi", "Foreign", "deepseek", "https://api.deepseek.com", "yf-enc:v1:foreign-machine-ciphertext", "[]", 1, new Date().toISOString(), new Date().toISOString());
+  rawBrick.close();
+  const recoveredDb = getDb();
+  assert.equal(recoveredDb.prepare("SELECT api_key FROM providers WHERE id='prov_foreign_dpapi'").get().api_key, "");
+  assert.deepEqual(getUnrecoverableLegacyProviderIds(), ["prov_foreign_dpapi"]);
   closeDatabase();
 
   console.log("P1 secret store: ok");

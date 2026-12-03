@@ -119,8 +119,8 @@ export function validateRecoveryManifest(value: unknown): RecoveryIssue[] {
     add("RECOVERY_MANIFEST_DB", "dbSnapshot", "dbSnapshot must be an object");
   } else {
     if (db.path !== "db.sqlite") add("RECOVERY_MANIFEST_DB", "dbSnapshot.path", "snapshot path must be db.sqlite");
-    if (!Number.isSafeInteger(db.schemaVersion) || db.schemaVersion < 1) add("RECOVERY_MANIFEST_DB", "dbSnapshot.schemaVersion", "invalid schema version");
-    if (!Number.isSafeInteger(db.sizeBytes) || db.sizeBytes < 0) add("RECOVERY_MANIFEST_DB", "dbSnapshot.sizeBytes", "invalid size");
+    if (typeof db.schemaVersion !== "number" || !Number.isSafeInteger(db.schemaVersion) || db.schemaVersion < 1) add("RECOVERY_MANIFEST_DB", "dbSnapshot.schemaVersion", "invalid schema version");
+    if (typeof db.sizeBytes !== "number" || !Number.isSafeInteger(db.sizeBytes) || db.sizeBytes < 0) add("RECOVERY_MANIFEST_DB", "dbSnapshot.sizeBytes", "invalid size");
     if (typeof db.sha256 !== "string" || !SHA256.test(db.sha256)) add("RECOVERY_MANIFEST_DB", "dbSnapshot.sha256", "invalid sha256");
     if (typeof db.walCleared !== "boolean") add("RECOVERY_MANIFEST_DB", "dbSnapshot.walCleared", "walCleared must be boolean");
   }
@@ -134,7 +134,7 @@ export function validateRecoveryManifest(value: unknown): RecoveryIssue[] {
       const at = `assets[${index}]`;
       if (!record(asset)) { add("RECOVERY_ASSET_INVALID", at, "asset must be an object"); return; }
       if (typeof asset.relPath !== "string" || !safeRelativePath(asset.relPath)) add("RECOVERY_ASSET_PATH", `${at}.relPath`, "unsafe relative path");
-      if (!Number.isSafeInteger(asset.sizeBytes) || asset.sizeBytes < 0) add("RECOVERY_ASSET_SIZE", `${at}.sizeBytes`, "invalid size");
+      if (typeof asset.sizeBytes !== "number" || !Number.isSafeInteger(asset.sizeBytes) || asset.sizeBytes < 0) add("RECOVERY_ASSET_SIZE", `${at}.sizeBytes`, "invalid size");
       if (typeof asset.sha256 !== "string" || !SHA256.test(asset.sha256)) add("RECOVERY_ASSET_HASH", `${at}.sha256`, "invalid sha256");
       if (typeof asset.movedFromLive !== "boolean") add("RECOVERY_ASSET_STATE", `${at}.movedFromLive`, "movedFromLive must be boolean");
     });

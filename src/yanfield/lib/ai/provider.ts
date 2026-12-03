@@ -207,7 +207,7 @@ async function httpError(response: Response, provider: ProviderConfig): Promise<
   return new ProviderError(friendlyHttpMessage(response.status, raw, provider.name || provider.kind), response.status);
 }
 
-function assertProviderTransport(provider: ProviderConfig): void {
+export function assertProviderTransport(provider: ProviderConfig): void {
   const issue = providerTransportIssue(provider.baseUrl, provider.apiKey);
   if (issue) throw new ProviderError(issue.message, 400, { code: issue.code, childCode: issue.childCode });
 }
@@ -297,11 +297,57 @@ async function* readSse(response: Response): AsyncGenerator<string> {
 
 /* ------------------------------ OpenAI 兼容 ------------------------------ */
 
-function openAiChatUrl(provider: ProviderConfig): string {
+export function openAiEndpointUrl(provider: ProviderConfig, suffix: string): string {
   const base = resolveBaseUrl(provider);
-  if (/\/chat\/completions$/.test(base)) return base;
-  if (/\/v\d+(?:beta)?$/.test(base)) return joinPath(base, "chat/completions");
-  return joinPath(base, "v1/chat/completions");
+  const cleanSuffix = suffix.replace(/^\/+/, "");
+  if (base.endsWith(`/${cleanSuffix}`)) return base;
+  if (/\/v\d+(?:beta)?$/.test(base)) return joinPath(base, cleanSuffix);
+  return joinPath(base, `v1/${cleanSuffix}`);
+}
+
+function openAiChatUrl(provider: ProviderConfig): string {
+  return openAiEndpointUrl(provider, "chat/completions");
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 429 || status === 503;
+}
+
+function isTransientSocketError(error: unknown): boolean {
+  const stack: unknown[] = [error];
+  for (let i = 0; i < stack.length && i < 6; i += 1) {
+    const item = stack[i];
+    if (!item || typeof item !== "object") continue;
+    const record = item as { code?: unknown; cause?: unknown };
+    if (typeof record.code === "string" && (record.code === "ECONNRESET" || record.code === "ETIMEDOUT")) return true;
+    if (record.cause) stack.push(record.cause);
+  }
+  return false;
+}
+
+function retryDelayMs(attempt: number, response?: Response): number {
+  const raw = response?.headers.get("retry-after")?.trim();
+  if (raw && /^\d+(?:\.\d+)?$/.test(raw)) {
+    return Math.min(5000, Math.max(0, Math.round(Number(raw) * 1000)));
+  }
+  const cap = Math.min(3000, 300 * (2 ** attempt));
+  return Math.floor(Math.random() * (cap + 1));
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException("已取消", "AbortError"));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("已取消", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
@@ -356,7 +402,25 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
     }
   };
   let nonStreaming = false;
-  let response = await send(payload);
+  let response: Response;
+  const maxAttempts = request.purpose === "connection-test" ? 1 : 3;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await send(payload);
+    } catch (error) {
+      if (attempt + 1 < maxAttempts && !signal?.aborted && isTransientSocketError(error)) {
+        await sleepAbortable(retryDelayMs(attempt), signal);
+        continue;
+      }
+      throw error;
+    }
+    if (!response.ok && attempt + 1 < maxAttempts && isTransientHttpStatus(response.status)) {
+      await response.body?.cancel().catch(() => undefined);
+      await sleepAbortable(retryDelayMs(attempt, response), signal);
+      continue;
+    }
+    break;
+  }
   if (!response.ok && payload.stream) {
     const detail = await response.clone().text();
     if (/stream.*(?:not|unsupported|support)|unsupported.*stream/i.test(detail)) {
@@ -889,8 +953,7 @@ export async function listProviderModels(
   if (!key && scope !== "local") {
     throw new ProviderError("未填写 API Key，无法拉取模型列表", 400);
   }
-  const base = resolveBaseUrl(provider);
-  const url = /\/v\d+$/i.test(base) ? joinPath(base, "models") : joinPath(base, "v1/models");
+  const url = openAiEndpointUrl(provider, "models");
   const headers: Record<string, string> = { ...authHeaders(provider) };
   const budget = connectBudget(undefined, 25_000);
   try {

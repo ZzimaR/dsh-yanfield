@@ -1826,4 +1826,5 @@ export interface SystemInfo {
   dbPath: string;
   dataDir: string;
   customDbPath: boolean;
+  unrecoverableLegacyCredentials?: number;
 }

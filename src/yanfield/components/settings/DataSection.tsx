@@ -160,7 +160,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
             {tr("便携模式")}
           </h3>
           <p className="mt-1.5 text-[12px] leading-6 text-ink-2">
-            {tr("把数据库放到程序旁的 data 文件夹，复制整个程序文件夹即可迁移。切换后会重启应用。")}
+            {tr("把数据库和图片资产放到程序旁的 data 文件夹，复制整个程序文件夹即可迁移书稿。API Key 仍绑定本机凭据库，不会随便携目录迁移。切换后会重启应用。")}
           </p>
           <p className="mt-1 text-[11px] text-ink-3">
             {desktopInfo?.portable ? tr("当前使用程序旁的便携数据目录。") : tr("当前使用系统用户数据目录。")}
@@ -332,7 +332,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
         title={desktopInfo?.portable ? tr("退出便携模式") : tr("启用便携模式")}
         description={desktopInfo?.portable
           ? tr("退出后恢复使用系统用户数据目录；便携文件夹里的数据会保留。")
-          : tr("启用后会将当前数据库完整复制到程序旁的 data 文件夹；原有数据会保留。")}
+          : tr("启用后会将当前数据库和图片资产复制到程序旁的 data 文件夹（原有数据保留）；模型 API Key 不会迁移，请在切换后重新填写，或通过上方带密钥的加密备份导入。")}
         confirmText={desktopInfo?.portable ? tr("退出便携模式") : tr("启用便携模式")}
         loading={portableBusy}
         onConfirm={() => void togglePortable()}

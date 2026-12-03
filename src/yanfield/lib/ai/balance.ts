@@ -29,8 +29,18 @@ export function providerShowsBalance(provider: Pick<ProviderConfig, "kind" | "ba
   return supportsBalance(provider) || supportsAccountBalance(provider);
 }
 
-function formatAmount(value: number, fallback: string): string {
-  return Number.isFinite(value) ? value.toFixed(2) : fallback;
+function parseCents(raw: string): number {
+  const trimmed = raw.trim();
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (!match) return Math.round((Number(trimmed) || 0) * 100);
+  const sign = match[1] === "-" ? -1 : 1;
+  const whole = Number(match[2]);
+  const frac = (match[3] ?? "").padEnd(2, "0").slice(0, 2);
+  return sign * (whole * 100 + Number(frac));
+}
+
+function formatCents(cents: number): string {
+  return Number.isFinite(cents) ? (cents / 100).toFixed(2) : "0.00";
 }
 
 /** 把 DSH 钱包快照折算成面板需要的 total/granted/toppedUp 三段。 */
@@ -44,17 +54,17 @@ function mergeWallets(
   }
   // 人民币优先，与面板「余额 ¥xx」的主展示顺序一致。
   currencies.sort((left, right) => (left === "CNY" ? -1 : right === "CNY" ? 1 : 0));
-  const totalOf = (wallet: HarnessWallet[]) =>
-    wallet.reduce((sum, item) => sum + (Number(item.balance) || 0), 0);
+  const totalCentsOf = (wallet: HarnessWallet[]) =>
+    wallet.reduce((sum, item) => sum + parseCents(item.balance), 0);
   return currencies.map((currency) => {
-    const toppedUp = totalOf(normal.filter((item) => item.currency === currency));
-    const granted = totalOf(bonus.filter((item) => item.currency === currency));
-    const total = toppedUp + granted;
+    const toppedUpCents = totalCentsOf(normal.filter((item) => item.currency === currency));
+    const grantedCents = totalCentsOf(bonus.filter((item) => item.currency === currency));
+    const totalCents = toppedUpCents + grantedCents;
     return {
       currency,
-      total: formatAmount(total, String(total)),
-      granted: formatAmount(granted, String(granted)),
-      toppedUp: formatAmount(toppedUp, String(toppedUp)),
+      total: formatCents(totalCents),
+      granted: formatCents(grantedCents),
+      toppedUp: formatCents(toppedUpCents),
     };
   });
 }

@@ -39,8 +39,9 @@ const MAX_ARGS = 20;
 const MAX_ALLOWED_TOOLS = 100;
 const TOOL_NAME_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
 const SERVER_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
-const WINDOWS_WRAPPER_RE = /\.(cmd|bat)$/i;
-const WRITE_TOOL_RE = /(?:write|create|delete|update|remove|append|move|rename|save|edit|patch|insert|drop|execute|run|shell)/i;
+const WINDOWS_WRAPPER_RE = /\.(cmd|bat|ps1|vbs|vbe|js|jse|wsf|wsh|com)$/i;
+const WINDOWS_SHELL_BIN_RE = /(?:^|[\\/])(?:cmd|powershell|pwsh|wscript|cscript)(?:\.exe)?$/i;
+const WRITE_TOOL_RE = /(?:write|create|delete|update|remove|append|move|rename|save|edit|patch|insert|drop|execute|run|shell|put|post|modify|upload|send|eval|exec|spawn|unlink|chmod|chown|install|deploy|publish)/i;
 
 const STATUS_LABELS: Record<McpServerStatus["state"], string> = {
   disabled: "已停用",
@@ -128,7 +129,9 @@ function validateServer(server: McpServerConfig, tr: Translate): string | null {
   if (server.transport !== "stdio") return tr("第一版仅支持 stdio 传输");
   if (!server.command.trim()) return tr("请填写可执行文件路径");
   if (!isAbsoluteCommand(server.command)) return tr("MCP 命令必须是绝对可执行文件路径");
-  if (WINDOWS_WRAPPER_RE.test(server.command.trim())) return tr("不允许使用 Windows 命令包装器");
+  if (WINDOWS_WRAPPER_RE.test(server.command.trim()) || WINDOWS_SHELL_BIN_RE.test(server.command.trim())) {
+    return tr("不允许使用 Windows 命令包装器");
+  }
   if (server.args.length > MAX_ARGS) return tr("命令参数不能超过 {count} 个", { count: MAX_ARGS });
   if (server.args.some((arg) => typeof arg !== "string" || arg.length > 2000 || arg.includes("\0"))) {
     return tr("命令参数必须是字符串，且每项不超过 2000 个字符");

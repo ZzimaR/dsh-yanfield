@@ -28,18 +28,19 @@ const ready = await new Promise((resolve, reject) => {
     for (const line of stdout.split(/\r?\n/)) {
       try {
         const parsed = JSON.parse(line)
-        if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return }
+        if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return }
       } catch { /* log line */ }
     }
   }
   child.stdout.on("data", check)
   check()
 })
-const base = `${ready}/yanfield/api`
+const base = `${ready.url}/yanfield/api`
+const authHeaders = { "x-yanfield-token": ready.token }
 const call = async (route, { method = "GET", body, raw = false } = {}) => {
   const response = await fetch(base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { ...authHeaders, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (raw) return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()), headers: response.headers }
@@ -85,7 +86,7 @@ const importBackup = async (bytes, mode, novelIds = [], password = "") => {
   form.append("mode", mode)
   form.append("fingerprint", createHash("sha256").update(bytes).digest("hex"))
   for (const id of novelIds) form.append("novelId", id)
-  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { "x-yanfield-backup": "1" }, body: form })
+  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { ...authHeaders, "x-yanfield-backup": "1" }, body: form })
   const text = await response.text()
   return { status: response.status, data: text.startsWith("{") ? JSON.parse(text) : text }
 }

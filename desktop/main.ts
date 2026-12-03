@@ -110,6 +110,8 @@ async function migratePortable(enabled: boolean): Promise<void> {
     }
     getDb().prepare("VACUUM INTO ?").run(paths.db)
     copyAssetDirectory(sourceDb, paths.db)
+    // Intentionally exclude secrets.enc.json / secrets.master.key: OS keychain (DPAPI/Keychain)
+    // ciphertexts are machine/user-bound, so portable mode stays free of stale machine secrets.
     fs.writeFileSync(paths.marker, JSON.stringify({ version: 1, enabled: true, createdAt: new Date().toISOString() }))
   } else {
     fs.rmSync(paths.marker, { force: true })
@@ -124,14 +126,17 @@ function trustedIpcSender(event: { senderFrame?: { url: string } | null }): bool
 }
 
 function registerDesktopIpc(): void {
-  ipcMain.handle("yanfield:get-info", () => ({
-    portable: portableEnabled(),
-    version: app.getVersion(),
-    platform: process.platform,
-    autoCheckUpdates: getUpdatePreferences().autoCheckUpdates,
-    autoUpdateSchedulerArmed,
-    updateCheckCalls,
-  }))
+  ipcMain.handle("yanfield:get-info", (event) => {
+    if (!trustedIpcSender(event)) return null
+    return {
+      portable: portableEnabled(),
+      version: app.getVersion(),
+      platform: process.platform,
+      autoCheckUpdates: getUpdatePreferences().autoCheckUpdates,
+      autoUpdateSchedulerArmed,
+      updateCheckCalls,
+    }
+  })
   ipcMain.handle("yanfield:set-auto-check-updates", (event, value: unknown) => {
     if (!trustedIpcSender(event)) return { ok: false, autoCheckUpdates: getUpdatePreferences().autoCheckUpdates, error: "untrusted sender" }
     if (typeof value !== "boolean") return { ok: false, autoCheckUpdates: getUpdatePreferences().autoCheckUpdates, error: "boolean required" }
@@ -149,7 +154,7 @@ function registerDesktopIpc(): void {
       await migratePortable(value)
       const smoke = process.argv.includes("--yanfield-smoke")
       if (!smoke) setTimeout(() => { app.relaunch(); app.exit(0) }, 350)
-      return { ok: true, restarting: !smoke }
+      return { ok: true, restarting: !smoke, ...(value ? { secretsMigrated: false } : {}) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -213,7 +218,7 @@ function handleFileArgs(argv: string[]): void {
 
 /* ------------------------------ window / tray / menu ------------------------------ */
 
-function createWindow(url: string): void {
+async function createWindow(url: string, token: string): Promise<void> {
   win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -247,6 +252,14 @@ function createWindow(url: string): void {
       event.preventDefault()
       if (target.startsWith("http://") || target.startsWith("https://")) void shell.openExternal(target)
     }
+  })
+  await win.webContents.session.cookies.set({
+    url,
+    name: "yf_session",
+    value: token,
+    httpOnly: true,
+    sameSite: "strict",
+    path: "/",
   })
   void win.loadURL(url)
 }
@@ -412,7 +425,8 @@ async function runSmoke(): Promise<void> {
     configureSecretStore({ dataDir: path.dirname(getDbPath()), desktop: true })
     server = await startLocalServer({ port: 0, staticDir, announce: false })
     results.serverUrl = server.url
-    const system = await fetch(`${server.url}/yanfield/api/system`).then((r) => r.json()) as { version?: string; secretStorageMode?: string }
+    const authHeaders = { "x-yanfield-token": server.token }
+    const system = await fetch(`${server.url}/yanfield/api/system`, { headers: authHeaders }).then((r) => r.json()) as { version?: string; secretStorageMode?: string }
     results.version = system.version
     results.secretStorageMode = system.secretStorageMode
     updatePreferences = { autoCheckUpdates: false }
@@ -434,7 +448,7 @@ async function runSmoke(): Promise<void> {
     repo.deleteProvider(created.id)
 
     const id = stageBackup("smoke.yanfield", Buffer.from("yanfield-staged-smoke"))
-    const staged = await fetch(`${server.url}/yanfield/api/backup/staged/${id}`)
+    const staged = await fetch(`${server.url}/yanfield/api/backup/staged/${id}`, { headers: authHeaders })
     results.stagedRoundtrip = staged.ok && (await staged.text()) === "yanfield-staged-smoke"
 
     const second = spawn(process.execPath, [process.argv[1], "--yanfield-smoke-second"], {
@@ -456,9 +470,9 @@ async function runSmoke(): Promise<void> {
     results.secondInstanceBlocked = secondCode === 0 && blocked
 
     if (process.env.YANFIELD_PORTABLE_DIR) {
-      const novel = await fetch(`${server.url}/yanfield/api/novels`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "portable-asset-smoke" }) }).then((r) => r.json()) as { id: string }
+      const novel = await fetch(`${server.url}/yanfield/api/novels`, { method: "POST", headers: { ...authHeaders, "content-type": "application/json" }, body: JSON.stringify({ title: "portable-asset-smoke" }) }).then((r) => r.json()) as { id: string }
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=", "base64")
-      const asset = await fetch(`${server.url}/yanfield/api/assets`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ novelId: novel.id, name: "pixel.png", mime: "image/png", dataBase64: png.toString("base64") }) }).then((r) => r.json()) as { relativePath: string }
+      const asset = await fetch(`${server.url}/yanfield/api/assets`, { method: "POST", headers: { ...authHeaders, "content-type": "application/json" }, body: JSON.stringify({ novelId: novel.id, name: "pixel.png", mime: "image/png", dataBase64: png.toString("base64") }) }).then((r) => r.json()) as { relativePath: string }
       await migratePortable(true)
       const copiedAsset = path.join(portablePaths().dir, asset.relativePath)
       results.portableMigration = portableEnabled() && fs.existsSync(portablePaths().db)
@@ -553,7 +567,7 @@ if (isSecondProbe) {
       app.exit(1)
       return
     }
-    createWindow(server.url)
+    await createWindow(server.url, server.token)
     createTray()
     createMenu()
     handleFileArgs(process.argv.slice(1))

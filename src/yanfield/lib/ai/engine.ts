@@ -431,6 +431,7 @@ function handleChunk(chunk: ProviderChunk, onText: (text: string) => void): AiSt
     case "reasoning":
       return { type: "reasoning", text: chunk.text };
     case "usage":
+    case "tool-calls":
     case "done":
       return null;
     default: {

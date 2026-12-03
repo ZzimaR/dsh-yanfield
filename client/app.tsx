@@ -10,6 +10,7 @@ import { applySurfaceDataset, applyUiFont, getStoredUiFont, syncSurfaceTheme } f
 import type { AppSettings } from "@/lib/types"
 import { resetFloatWindowSize } from "@/components/editor/FloatWindow"
 import { SetupWizard } from "@/components/setup/SetupWizard"
+import { LegacyCredentialNotice } from "@/components/settings/LegacyCredentialNotice"
 import { SparkInboxHost } from "@/components/spark/SparkInboxHost"
 import { isStandaloneApp } from "@/lib/app-mode"
 import { EditorWorkbench } from "@/components/editor/EditorWorkbench"
@@ -99,6 +100,7 @@ export function YanfieldApp() {
         <SetupGate />
         <SparkInboxHost />
         <InterfaceMotion />
+        <LegacyCredentialNotice />
         <div className="yf-content">
           <DeskPages />
         </div>

@@ -67,7 +67,8 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node scripts/check.mjs && node scripts/check-i18n.mjs",
+    "typecheck": "tsc --noEmit",
+    "check": "node scripts/check.mjs && node scripts/check-i18n.mjs && node scripts/check-arch.mjs && npm run typecheck",
     "smoke": "node scripts/smoke.mjs",
     "test": "node scripts/p1-offline-resources.test.mjs && node scripts/p1-update-policy.test.mjs && node scripts/p1-ai-gateway.test.mjs && node scripts/p1-secret-store.test.mjs && node scripts/p1-vault-backup.test.mjs && node scripts/p1-runtime-reconcile.test.mjs && node scripts/p1-mobile-layout.test.mjs && node scripts/l2-meme.test.mjs && node scripts/import-formats.test.mjs && node scripts/build.mjs && node scripts/check.mjs && node scripts/smoke.mjs",
     "build:standalone": "node scripts/build.mjs && node scripts/build-standalone.mjs",

@@ -38,7 +38,7 @@ try {
       for (const line of serverOut.split(/\r?\n/)) {
         try {
           const parsed = JSON.parse(line);
-          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return; }
+          if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.authUrl || parsed.url); return; }
         } catch { /* log line */ }
       }
     };

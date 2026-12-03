@@ -26,7 +26,7 @@ export interface DesktopBridgeInfo {
 
 export interface DesktopBridge {
   getInfo(): Promise<DesktopBridgeInfo>;
-  setPortable(enabled: boolean): Promise<{ ok: boolean; restarting?: boolean; error?: string }>;
+  setPortable(enabled: boolean): Promise<{ ok: boolean; restarting?: boolean; secretsMigrated?: boolean; error?: string }>;
   setAutoCheckUpdates(enabled: boolean): Promise<{ ok: boolean; autoCheckUpdates: boolean; error?: string }>;
   checkForUpdates(): Promise<DesktopUpdateResult>;
 }

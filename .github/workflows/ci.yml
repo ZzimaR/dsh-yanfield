@@ -6,26 +6,50 @@ on:
       - "**"
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: node scripts/check-i18n.mjs
+      - run: npm run check
+      - run: npm run test:p0
+      - name: Run standalone API and recovery smoke suite
+        run: |
+          npm run build:standalone
+          node scripts/smoke-standalone.mjs
+          node scripts/l2-meme-smoke.mjs
+          node scripts/m3-smoke.mjs
+          node scripts/m4-smoke.mjs
+          node scripts/m42-smoke.mjs
+          node scripts/m43-smoke.mjs
+          node scripts/m44-smoke.mjs
+          node scripts/m45-smoke.mjs
+          node scripts/m51-smoke.mjs
+          node scripts/m52-smoke.mjs
+          node scripts/m53-smoke.mjs
+          node scripts/import-smoke.mjs
+          node scripts/p0-recovery-roundtrip.mjs
 
-  site-windows:
+  desktop-and-site-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:desktop
+      - run: node scripts/p1-offline-smoke.mjs
       - name: Check the site with Windows line endings
         shell: pwsh
         run: |

@@ -1228,7 +1228,7 @@ export function AiPanel({
         open={compareOpen}
         onClose={() => setCompareOpen(false)}
         novelId={novelId}
-        chapterId={chapterId}
+        chapterId={chapterId ?? null}
         selection={bridge?.getSelectionText().trim() || undefined}
         mentions={mentions}
         context={contextConfig}

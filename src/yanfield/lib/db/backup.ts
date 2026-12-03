@@ -350,7 +350,7 @@ function verifyJson(rows: Rows): void {
   }
   for (const row of rows.writing_daily) {
     if (typeof row.novel_id !== "string" || !row.novel_id || typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)
-      || !Number.isInteger(row.words) || row.words < 0 || typeof row.created_at !== "string" || typeof row.updated_at !== "string") throw invalidBackup()
+      || typeof row.words !== "number" || !Number.isInteger(row.words) || row.words < 0 || typeof row.created_at !== "string" || typeof row.updated_at !== "string") throw invalidBackup()
   }
   for (const row of rows.story_sandboxes) {
     if (!["draft", "running", "complete", "failed", "aborted"].includes(String(row.status))
@@ -483,7 +483,7 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
 
 export function previewDecodedBackup(value: unknown, _encrypted: boolean, fingerprint: string): BackupPreview {
   const preflight = preflightBackup(value, { targetSchema: SCHEMA_VERSION })
-  const schema = object(value) && Number.isInteger(value.schema) ? value.schema : 0
+  const schema = object(value) && typeof value.schema === "number" && Number.isInteger(value.schema) ? value.schema : 0
   const scope = object(value) && value.scope === "books" ? "books" : "all"
   const createdAt = object(value) && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
     ? value.createdAt
