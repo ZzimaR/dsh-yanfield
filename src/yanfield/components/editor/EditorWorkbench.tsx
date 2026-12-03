@@ -1,69 +1,48 @@
 "use client";
 
 import * as React from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { novelBackTarget } from "@/lib/app-nav";
 import type { Editor } from "@tiptap/react";
 import { Feather, Plus } from "lucide-react";
-import { Button, ConfirmDialog, EmptyState, Sheet, useToast } from "@/components/ui/kit";
+import { Button, EmptyState, useToast } from "@/components/ui/kit";
 import { AiTaskBar } from "@/components/ai/AiTaskBar";
-import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
+import { useApi } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
-import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
+import { navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
 import { toOne } from "@/lib/editor/normalize";
 import { readEditorLayoutSettings } from "@/lib/editor/settings";
-import { findChapter, findVolumeOfChapter, flattenChapters } from "@/lib/editor/types";
+import { findChapter, findVolumeOfChapter, flattenChapters, type SelectionInfo } from "@/lib/editor/types";
 import { collectTextSegments, findMatches } from "@/lib/editor/find";
-import type { ChapterVersionSummary } from "@/lib/chapter-version";
-import type { ChapterPatch, SelectionInfo } from "@/lib/editor/types";
 import { useChapterContent } from "@/lib/editor/useChapterContent";
-import { sameChapterDraft } from "@/lib/editor/draft-recovery";
-import { useChapterDraft, type ChapterDraft } from "@/lib/editor/useChapterDraft";
 import { useEditorBridgeValue } from "@/lib/editor/useEditorBridgeValue";
 import { useNovelTree } from "@/lib/editor/useNovelTree";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
-import { useHotkeys, useLocalStorageState, usePanelBreakpoints, useResizePanel } from "@/lib/ui/hooks";
+import { useLocalStorageState, usePanelBreakpoints, useResizePanel } from "@/lib/ui/hooks";
 import { narrowDrawerReducer, type NarrowDrawer } from "@/lib/ui/panel-layout";
 import { useVisualViewportVars } from "@/lib/ui/use-visual-viewport-vars";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
-import { openSparkInbox } from "@/components/spark/open";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
 import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter } from "@/lib/types";
-import { ChapterHistory } from "./ChapterHistory";
-import { WritingToolsPanel } from "./WritingToolsPanel";
-import { ReferenceWindowsHost } from "./ReferenceWindows";
-import { NarrativeWorkbenchHost } from "@/components/narrative/NarrativeWorkbenchHost";
-import { UniverseWorkbenchHost } from "@/components/universe/UniverseWorkbenchHost";
-import { listenUniverseWorkbench, openUniverseWorkbench } from "@/components/universe/open";
-import { ReviewWorkbenchHost, type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
-import { listenReviewWorkbench, openReviewWorkbench } from "@/components/review/open";
-import { SandboxWorkbenchHost } from "@/components/sandbox/SandboxWorkbenchHost";
-import { listenSandboxWorkbench, openSandboxWorkbench } from "@/components/sandbox/open";
-import { CommandPalette } from "./CommandPalette";
-import { stashPendingCodexCard } from "./CodexPanel";
-import {
-  autoReviewChange,
-  reviewKey,
-  chapterReviewSections,
-  updateAgentReview,
-  type AgentReviewState,
-} from "@/lib/editor/agent-review";
-import { AGENT_REVIEW_READY, AGENT_UPDATED, isAgentCommitting } from "@/lib/ai/agent/client";
-import type { AgentRun } from "@/lib/ai/agent/types";
+import { listenUniverseWorkbench } from "@/components/universe/open";
+import { type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
+import { listenReviewWorkbench } from "@/components/review/open";
+import { listenSandboxWorkbench } from "@/components/sandbox/open";
 import { EditorCanvas, type ChapterEditorPosition } from "./EditorCanvas";
 import { EditorHeader, type EditorTheme } from "./EditorHeader";
 import { EditorRightRail } from "./EditorRightRail";
 import { EditorErrorBoundary } from "./EditorErrorBoundary";
 import { EditorError, EditorLoading, EditorNotFound } from "./EditorStates";
+import { EditorWorkbenchOverlays, useWorkbenchDeepLinks } from "./EditorWorkbenchOverlays";
 import { LeftPanel, type EditorLeftTab } from "./LeftPanel";
+import { useAgentReview } from "./use-agent-review";
+import { useChapterSave } from "./use-chapter-save";
+import { useEditorShortcuts } from "./use-editor-shortcuts";
 
 const EMPTY_SELECTION: SelectionInfo = { text: "", from: 0, to: 0, empty: true };
-// The host can remount the editor when switching DSH sessions.
-const seenReviewKeys = new Set<string>();
 
 interface EditorWorkbenchProps {
   novelId: string;
@@ -76,37 +55,23 @@ interface EditorWorkbenchProps {
  * 沉浸模式 + 主题 + 快捷键 + 各种加载/错误态。
  */
 export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWorkbenchProps) {
-  const router = useRouter();
-  const pathname = usePathname();
-  /** 插件自己的查询串（不是 window.location 那份）：切回界面时就是按它恢复的 */
-  const searchString = useSearchParams().toString();
   const { toast } = useToast();
   const tr = useT();
   const saveGuard = useEditorSaveGuard();
   const [writingToolsOpen, setWritingToolsOpen] = React.useState(false);
   const ambient = useAmbientSprint(() => toast({ title: tr("冲刺完成"), tone: "success" }));
 
-  /* ---------------- 视图偏好（localStorage） ---------------- */
-
   const [tab, setTab] = useLocalStorageState<EditorLeftTab>(`yanfield:editor:tab:${novelId}`, "toc");
   const [leftOpen, setLeftOpen] = useLocalStorageState<boolean>("yanfield:editor:left-open", true);
   const [rightOpen, setRightOpen] = useLocalStorageState<boolean>("yanfield:editor:right-open", true);
   const [immersive, setImmersive] = useLocalStorageState<boolean>("yanfield:editor:immersive", false);
-  /** 记住上次打开的章节（换作品时用新 key，互不干扰） */
-  const [chapterId, setChapterId] = useLocalStorageState<string | null>(
-    `yanfield:editor:chapter:${novelId}`,
-    null,
-  );
+  const [chapterId, setChapterId] = useLocalStorageState<string | null>(`yanfield:editor:chapter:${novelId}`, null);
   const [initialChapterPending, setInitialChapterPending] = React.useState(Boolean(initialChapterId));
 
   const [theme, setTheme] = React.useState<EditorTheme>("light");
   const [selection, setSelection] = React.useState<SelectionInfo>(EMPTY_SELECTION);
   const [mountedEditor, setMountedEditor] = React.useState<{ instance: Editor; chapterId: string } | null>(null);
 
-  /* ---------------- 响应式断点 ----------------
-   * ≥768：左栏内联（可拖宽/折叠）；<768：左栏改为 header 按钮唤起的抽屉
-   * ≥1024：AI 面板内联；<1024：AI 面板改为抽屉，不挤压正文
-   */
   const { width: panelWidth, isDesktop, isWide, size: panelSize } = usePanelBreakpoints();
   useVisualViewportVars();
   const [narrowDrawer, dispatchNarrowDrawer] = React.useReducer(narrowDrawerReducer, "none" as NarrowDrawer);
@@ -118,33 +83,24 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     dispatchNarrowDrawer({ type: "normalize", size: panelSize });
   }, [panelSize]);
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
-  /** ⌘K 命令面板 */
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const [pendingCommentLocation, setPendingCommentLocation] = React.useState<ReviewLocateTarget | null>(null);
+
   React.useEffect(() => {
-    const disposeUniverse = listenUniverseWorkbench(() => {
+    const closeMenus = () => {
       dispatchNarrowDrawer({ type: "close" });
       setPaletteOpen(false);
       setWritingToolsOpen(false);
-    });
-    const disposeReview = listenReviewWorkbench(() => {
-      dispatchNarrowDrawer({ type: "close" });
-      setPaletteOpen(false);
-      setWritingToolsOpen(false);
-    });
-    const disposeSandbox = listenSandboxWorkbench(() => {
-      dispatchNarrowDrawer({ type: "close" });
-      setPaletteOpen(false);
-      setWritingToolsOpen(false);
-    });
+    };
+    const disposeUniverse = listenUniverseWorkbench(closeMenus);
+    const disposeReview = listenReviewWorkbench(closeMenus);
+    const disposeSandbox = listenSandboxWorkbench(closeMenus);
     return () => {
       disposeUniverse();
       disposeReview();
       disposeSandbox();
     };
   }, []);
-
-  /* ---------------- 应用设置（字号/行高/自动保存策略） ---------------- */
 
   const settingsApi = useApi<unknown>("/api/settings");
   const settings = toOne<AppSettings>(settingsApi.data);
@@ -157,38 +113,19 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const lineHeight = settings?.editorLineHeight ?? 1.95;
   const firstLineIndent = settings?.firstLineIndent ?? true;
   const proseFont = settings?.proseFont ?? "serif";
-  const autoSaveDelayMs = settings?.autoSaveDelayMs ?? 1200;
-  const autoSave = settings?.autoSave ?? true;
-
-  /** 排版：字重 / 字距 / 段间距 / 页边距 / 阅读宽度 / 状态条 / 动效 */
   const editorLayout = readEditorLayoutSettings(settings);
 
-  /** 正文字体（设置页可切换）：sans 时由 globals.css 的 html[data-prose-font="sans"] 规则接管 */
   React.useEffect(() => {
     applySurfaceDataset("proseFont", proseFont === "sans" ? "sans" : null);
   }, [proseFont]);
 
-  /* ---------------- 目录树 ---------------- */
-
-  /**
-   * 目录树只认「进入写作台那一刻」的深链章节。
-   * 下面会把当前章写回路由，initialChapterId 因而会随换章变化；
-   * 若直接透传，useNovelTree 的 load 依赖它，每次换章都会整树重载 —— 这里冻结住。
-   */
   const treeInitialChapterId = React.useRef(initialChapterId).current;
-
-  const onTreeError = React.useCallback(
-    (message: string) => {
-      toast({ title: tr("操作失败"), description: message, tone: "error" });
-    },
-    [toast, tr],
-  );
-  const onTreeSuccess = React.useCallback(
-    (message: string) => {
-      toast({ title: message, tone: "success" });
-    },
-    [toast],
-  );
+  const onTreeError = React.useCallback((message: string) => {
+    toast({ title: tr("操作失败"), description: message, tone: "error" });
+  }, [toast, tr]);
+  const onTreeSuccess = React.useCallback((message: string) => {
+    toast({ title: message, tone: "success" });
+  }, [toast]);
 
   const { tree, initialChapter, loading, error, notFound, actions } = useNovelTree({
     novelId,
@@ -201,264 +138,68 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const chapterMeta = React.useMemo(() => findChapter(tree, chapterId), [tree, chapterId]);
   const chapterRequestId = initialChapterPending ? initialChapter?.id ?? null : chapterMeta?.id ?? null;
   const chapterApi = useChapterContent(chapterRequestId, initialChapter);
-  // Never show the previous request's body while switching chapters.
   const chapter = React.useMemo(() => chapterMeta && chapterApi.data?.id === chapterMeta.id
     ? { ...chapterApi.data, volumeId: chapterMeta.volumeId, orderIndex: chapterMeta.orderIndex }
     : null, [chapterMeta, chapterApi.data]);
   const volume = React.useMemo(() => findVolumeOfChapter(tree, chapterId), [tree, chapterId]);
 
-  /** 当前章在全书顺序中的下标（-1 = 不在目录里，例如尚未加载/新建中） */
   const chapterIndex = React.useMemo(() => chapters.findIndex((item) => item.id === chapterId), [chapters, chapterId]);
   const prevChapter = chapterIndex > 0 ? chapters[chapterIndex - 1] : null;
   const nextChapter = chapterIndex >= 0 && chapterIndex < chapters.length - 1 ? chapters[chapterIndex + 1] : null;
 
-  const searchParams = new URLSearchParams(searchString);
-  const linkedChapterId = (searchParams.get("chapterId") ?? searchParams.get("chapter"))?.trim() || null;
-  const linkedTab = searchParams.get("tab");
-  const linkedUniverse = searchParams.get("universe") === "1";
-  const linkedReview = searchParams.get("review") === "1";
-  const linkedSandbox = searchParams.get("sandbox") === "1";
-  const routeRef = React.useRef({ router, pathname, searchString });
-  routeRef.current = { router, pathname, searchString };
-  const appliedTabLink = React.useRef<string | null>(null);
-  const appliedUniverseLink = React.useRef(false);
-  const appliedReviewLink = React.useRef(false);
-  const appliedSandboxLink = React.useRef(false);
-  const seenChapterLink = React.useRef<string | null>(null);
-
-  React.useEffect(() => {
-    if (!linkedTab) {
-      appliedTabLink.current = null;
-      return;
-    }
-    if (!panelWidth || appliedTabLink.current === linkedTab) return;
-    appliedTabLink.current = linkedTab;
-    const tab = linkedTab === "bible" ? "codex" : linkedTab;
-    if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives" || tab === "relations" || (tab === "memes" && memeEnabled)) {
-      setTab(tab);
-      if (isDesktop) setLeftOpen(true);
-      else if (!linkedUniverse && !linkedReview && !linkedSandbox) dispatchNarrowDrawer({ type: "open", side: "left" });
-    }
-    const route = routeRef.current;
-    const params = new URLSearchParams(route.searchString);
-    params.delete("tab");
-    route.searchString = params.toString();
-    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedTab, linkedUniverse, linkedReview, linkedSandbox, panelWidth, isDesktop, setTab, setLeftOpen, memeEnabled]);
-
-  React.useEffect(() => {
-    appliedUniverseLink.current = false;
-    appliedReviewLink.current = false;
-    appliedSandboxLink.current = false;
-  }, [novelId]);
-  React.useEffect(() => {
-    if (!linkedUniverse) {
-      appliedUniverseLink.current = false;
-      return;
-    }
-    if (appliedUniverseLink.current || !panelWidth) return;
-    appliedUniverseLink.current = true;
-    dispatchNarrowDrawer({ type: "close" });
-    setPaletteOpen(false);
-    openUniverseWorkbench({ novelId, view: "universes" });
-    const route = routeRef.current;
-    const params = new URLSearchParams(route.searchString);
-    params.delete("universe");
-    route.searchString = params.toString();
-    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedUniverse, panelWidth, novelId]);
-
-  React.useEffect(() => {
-    if (!linkedReview) {
-      appliedReviewLink.current = false;
-      return;
-    }
-    if (appliedReviewLink.current || !panelWidth) return;
-    appliedReviewLink.current = true;
-    dispatchNarrowDrawer({ type: "close" });
-    setPaletteOpen(false);
-    setWritingToolsOpen(false);
-    openReviewWorkbench({ novelId, tab: "audit" });
-    const route = routeRef.current;
-    const params = new URLSearchParams(route.searchString);
-    params.delete("review");
-    route.searchString = params.toString();
-    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedReview, panelWidth, novelId]);
-
-  React.useEffect(() => {
-    if (!linkedSandbox) {
-      appliedSandboxLink.current = false;
-      return;
-    }
-    if (appliedSandboxLink.current || !panelWidth) return;
-    appliedSandboxLink.current = true;
-    dispatchNarrowDrawer({ type: "close" });
-    setPaletteOpen(false);
-    setWritingToolsOpen(false);
-    openSandboxWorkbench({ novelId, tab: "sandbox" });
-    const route = routeRef.current;
-    const params = new URLSearchParams(route.searchString);
-    params.delete("sandbox");
-    route.searchString = params.toString();
-    route.router.replace(route.searchString ? `${route.pathname}?${route.searchString}` : route.pathname);
-  }, [linkedSandbox, panelWidth, novelId]);
-
-  React.useEffect(() => {
-    if ((tab as string) === "research") setTab("archives");
-  }, [tab, setTab]);
-
-  const syncChapterRoute = React.useCallback((id: string | null) => {
-    seenChapterLink.current = id;
-    const route = routeRef.current;
-    const params = new URLSearchParams(route.searchString);
-    params.delete("chapter");
-    if (id) params.set("chapterId", id);
-    else params.delete("chapterId");
-    const query = params.toString();
-    if (query !== route.searchString) {
-      route.searchString = query;
-      route.router.replace(query ? `${route.pathname}?${query}` : route.pathname);
-    }
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("chapterId") !== id || url.searchParams.has("chapter")) {
-      url.searchParams.delete("chapter");
-      if (id) url.searchParams.set("chapterId", id);
-      else url.searchParams.delete("chapterId");
-      window.history.replaceState(window.history.state, "", url);
-    }
-  }, []);
-
-  /* ---------------- 章节草稿 + 自动保存 ---------------- */
-
-  const onSaveError = React.useCallback(
-    (message: string) => {
-      toast({ title: tr("保存失败"), description: message, tone: "error", duration: 6000 });
-    },
-    [toast, tr],
-  );
-  const onRecoveryError = React.useCallback(
-    (message: string) => {
-      toast({ title: tr("临时草稿提示"), description: message, tone: "error", duration: 8000 });
-    },
-    [toast, tr],
-  );
-
-  /** 真正落库：PATCH 成功后把结果同步回目录树（不整树刷新，避免打断写作） */
-  const persistChapter = React.useCallback(
-    async (id: string, patch: ChapterPatch, expectedUpdatedAt: string | null, baseline: ChapterDraft | null): Promise<Chapter> => {
-      const { title, ...rest } = patch;
-      const trimmedTitle = title?.trim();
-      if (title !== undefined && !trimmedTitle) throw new Error(tr("章节标题不能为空，请填写标题后保存。"));
-      const safePatch: ChapterPatch = trimmedTitle === undefined ? rest : { ...rest, title: trimmedTitle };
-      const url = `/api/chapters/${id}`;
-      const updated = await saveGuard.runExclusive(id, async () => {
-        try {
-          return await apiPatch<Chapter>(url, { ...safePatch, expectedUpdatedAt });
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 409 || !baseline) throw error;
-          const latest = await apiGet<Chapter>(url);
-          // A directory move can change the timestamp without changing the draft.
-          if (!sameChapterDraft(baseline, { ...latest, chapterId: latest.id })) throw error;
-          return apiPatch<Chapter>(url, { ...safePatch, expectedUpdatedAt: latest.updatedAt });
-        }
-      });
-      actions.patchChapterLocal(id, updated);
-      return updated;
-    },
-    [actions, saveGuard, tr],
-  );
-
+  const editor = mountedEditor?.chapterId === chapterId ? mountedEditor?.instance ?? null : null;
   const {
-    draft,
     saveState,
     lastSavedAt,
-    hasUnsaved,
-    hasUnsavedNow,
     getSavedRevision,
-    recoveryDraft,
     hasConflict,
     restoreRecovery,
-    discardRecovery,
     setTitle,
     setContent,
     setStatus,
     flush,
     adoptSaved,
-  } = useChapterDraft({
-    chapter,
-    delayMs: autoSaveDelayMs,
-    autoSave,
-    onPersist: persistChapter,
-    onError: onSaveError,
-    onRecoveryError,
+    saveChapter,
+    activeDraft,
+    activeRecovery,
+    discardRecoveryOpen,
+    setDiscardRecoveryOpen,
+    discardRecoveryLoading,
+    useSavedVersion,
+    directoryActions,
+    currentChapterRef,
+  } = useChapterSave({ chapter, chapterId, settings, actions, saveGuard, editor });
+
+  const {
+    router,
+    pathname,
+    linkedChapterId,
+    routeRef,
+    seenChapterLink,
+    syncChapterRoute,
+  } = useWorkbenchDeepLinks({
+    novelId,
+    panelWidth,
+    isDesktop,
+    memeEnabled,
+    tab,
+    setTab,
+    setLeftOpen,
+    setPaletteOpen,
+    setWritingToolsOpen,
+    dispatchNarrowDrawer,
+    flush,
   });
-
-  React.useEffect(() => saveGuard.register(flush), [saveGuard, flush]);
-
-  const saveChapter = React.useCallback(() => {
-    void flush().catch((error) => {
-      console.error("[yanfield] 手动保存失败:", error);
-    });
-  }, [flush]);
-
-  // 切章瞬间 draft 还停留在上一章，用 chapterId 对齐后再驱动 UI，避免标题/字数闪一下
-  const activeDraft = draft && chapter && draft.chapterId === chapter.id ? draft : null;
-  const activeRecovery = recoveryDraft && chapter && recoveryDraft.chapterId === chapter.id ? recoveryDraft : null;
-  const [discardRecoveryOpen, setDiscardRecoveryOpen] = React.useState(false);
-  const [discardRecoveryLoading, setDiscardRecoveryLoading] = React.useState(false);
-  React.useEffect(() => setDiscardRecoveryOpen(false), [chapterId]);
-  const editor = mountedEditor?.chapterId === chapterId ? mountedEditor?.instance ?? null : null;
-  const currentChapterRef = React.useRef(chapterId);
-  currentChapterRef.current = chapterId;
-  const useSavedVersion = React.useCallback(async () => {
-    if (!chapter || (!activeRecovery && !hasConflict)) return;
-    setDiscardRecoveryLoading(true);
-    try {
-      await saveGuard.runExclusive(chapter.id, async () => {
-        const saved = await apiGet<Chapter>(`/api/chapters/${chapter.id}`);
-        if (currentChapterRef.current !== saved.id) return;
-        adoptSaved(saved);
-        actions.patchChapterLocal(saved.id, saved);
-        discardRecovery(saved.id);
-        if (editor && !editor.isDestroyed) {
-          editor.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
-        }
-        setDiscardRecoveryOpen(false);
-      });
-    } catch (error) {
-      toast({
-        title: tr("读取已保存章节失败"),
-        description: error instanceof Error ? error.message : tr("请稍后重试。"),
-        tone: "error",
-      });
-    } finally {
-      setDiscardRecoveryLoading(false);
-    }
-  }, [chapter, activeRecovery, hasConflict, saveGuard, adoptSaved, actions, discardRecovery, editor, toast, tr]);
-  const directoryActions = React.useMemo(() => ({
-    ...actions,
-    renameChapter: async (id: string, nextTitle: string) => {
-      if (id !== chapterId || !activeDraft || activeRecovery) return actions.renameChapter(id, nextTitle);
-      setTitle(nextTitle);
-      try {
-        await flush();
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  }), [actions, chapterId, activeDraft, activeRecovery, setTitle, flush]);
 
   const chapterSelection = React.useRef(0);
   const chapterPositions = React.useRef(new Map<string, ChapterEditorPosition>());
   const selectChapter = React.useCallback(async (nextId: string): Promise<boolean> => {
-    const selection = ++chapterSelection.current;
+    const selectionId = ++chapterSelection.current;
     setPendingCommentLocation(null);
     try {
       if (nextId !== chapterId) {
         await flush();
-        if (selection !== chapterSelection.current) return false;
+        if (selectionId !== chapterSelection.current) return false;
         setChapterId(nextId);
       }
       syncChapterRoute(nextId);
@@ -529,12 +270,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       if (fallback !== chapterId) setChapterId(fallback);
       syncChapterRoute(fallback);
     }
-  }, [tree, chapters, chapterId, linkedChapterId, selectChapter, setChapterId, syncChapterRoute]);
-
-  /* ---------------- EditorBridge：把编辑器能力注入整页 ---------------- */
+  }, [tree, chapters, chapterId, linkedChapterId, routeRef, seenChapterLink, selectChapter, setChapterId, syncChapterRoute]);
 
   const handleEditorReady = React.useCallback((instance: Editor | null, id: string | null) => {
-    setMountedEditor(current => instance && id ? { instance, chapterId: id } : current?.chapterId === id ? null : current);
+    setMountedEditor((current) => instance && id ? { instance, chapterId: id } : current?.chapterId === id ? null : current);
   }, []);
   const rawBridge = useEditorBridgeValue(editor);
   React.useEffect(() => setHistoryChapterId(null), [chapterId]);
@@ -543,12 +282,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     adoptSaved(saved);
     actions.patchChapterLocal(saved.id, saved);
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
-  }, [adoptSaved, actions, editor]);
+  }, [adoptSaved, actions, currentChapterRef, editor]);
   const bridge = React.useMemo(() => rawBridge ? {
-    ...rawBridge, getChapterId:()=>chapterId, flush,
-    setReadOnly:(locked:boolean)=>editor?.setEditable(!locked,false),
+    ...rawBridge,
+    getChapterId: () => chapterId,
+    flush,
+    setReadOnly: (locked: boolean) => editor?.setEditable(!locked, false),
     syncSaved: syncSavedChapter,
-  } : null,[rawBridge,flush,syncSavedChapter,editor,chapterId]);
+  } : null, [rawBridge, flush, syncSavedChapter, editor, chapterId]);
 
   async function withSavedChapter<T>(id: string, write: (expectedUpdatedAt: string) => Promise<T>): Promise<T> {
     const wasEditable = editor?.isEditable;
@@ -566,127 +307,20 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       if (wasEditable && editor && !editor.isDestroyed) editor.setEditable(true, false);
     }
   }
-  /* ---------------- 正文改动审阅：手动入口 + 自动打开 ---------------- */
 
-  /** 审阅状态与 ref 同步：事件监听读 ref，避免 state 变化导致监听器反复重挂。 */
-  const reviewRef = React.useRef<AgentReviewState | null>(null);
-  const [review, setReviewState] = React.useState<AgentReviewState | null>(null);
-  const setReview = React.useCallback((next: AgentReviewState | null) => {
-    reviewRef.current = next;
-    setReviewState(next);
-  }, []);
-  /** 自动打开的请求在途标记，避免同一批事件重复拉取。 */
-  const openingReviewRef = React.useRef(false);
-  const novelIdRef = React.useRef(novelId);
-  novelIdRef.current = novelId;
-
-  /** 手动「在正文中审阅改动」与自动打开共用同一条打开序列。 */
-  const openReview = React.useCallback(async (run: AgentRun, changeId: string, onlyIfPending: boolean) => {
-    await flush();
-    await actions.refresh();
-    const latest = await apiGet<AgentRun>(`/api/ai/agent/${run.id}?novelId=${encodeURIComponent(novelId)}`);
-    const change = latest.changes.find(c => c.id === changeId);
-    if (!change || !chapterReviewSections(change).length) return;
-    if (onlyIfPending) {
-      if (change.state !== "pending") return;
-      if (change.targetId) {
-        const chapter = await apiGet<Chapter>(`/api/chapters/${encodeURIComponent(change.targetId)}`);
-        if (chapter.content !== change.before?.content || chapter.updatedAt !== change.before?.updatedAt) return;
-      }
-      if (reviewRef.current || isAgentCommitting(run.id)) return;
-    }
-    const targetChapter = chapterReviewSections(change)[0]?.chapterId;
-    if (targetChapter) {
-      setChapterId(targetChapter);
-      syncChapterRoute(targetChapter);
-    }
-    seenReviewKeys.add(reviewKey(latest.id, changeId));
-    dispatchNarrowDrawer({ type: "close" });
-    setReview({ run: latest, changeId });
-  }, [actions, flush, novelId, setChapterId, setReview, syncChapterRoute]);
-  const openReviewRef = React.useRef(openReview);
-  React.useEffect(() => { openReviewRef.current = openReview; });
-
-  const closeReview = React.useCallback(() => setReview(null), [setReview]);
-
-  React.useEffect(() => {
-    const open = (event: Event) => {
-      const value = (event as CustomEvent<{ run: AgentRun; changeId: string }>).detail;
-      if (value.run.novelId !== novelId) return;
-      void openReviewRef.current(value.run, value.changeId, false).catch(() => {});
-    };
-    const navigate = (event: Event) => {
-      const value = (event as CustomEvent<{ kind: string; id: string; novelId?: string }>).detail;
-      if (value.novelId && value.novelId !== novelId) return;
-      if (value.kind === "character" || value.kind === "world" || value.kind === "location" || value.kind === "foreshadow") {
-        const pending = { novelId, id: value.id, kind: value.kind } as const;
-        stashPendingCodexCard(pending);
-        setTab("codex");
-        if (isDesktop) setLeftOpen(true);
-        else dispatchNarrowDrawer({ type: "open", side: "left" });
-        window.setTimeout(() => window.dispatchEvent(new CustomEvent("yanfield:open-card", { detail: pending })), 0);
-        return;
-      }
-      if (value.kind === "chapter" || value.kind === "blueprint") {
-        setReview(null);
-        // A newly applied chapter may not be in the stale directory yet. Refresh before
-        // selecting it, otherwise the missing-chapter fallback sends the author to chapter one.
-        void flush().then(() => actions.refresh()).then(() => {
-          setChapterId(value.id);
-          syncChapterRoute(value.id);
-        }).catch(() => {});
-      }
-      if (value.kind === "outline" || value.kind === "volume-outline" || value.kind === "blueprint") {
-        setTab("outline");
-        setLeftOpen(true);
-      }
-    };
-    window.addEventListener("yanfield:agent-review", open);
-    window.addEventListener("yanfield:agent-navigate", navigate);
-    return () => {
-      window.removeEventListener("yanfield:agent-review", open);
-      window.removeEventListener("yanfield:agent-navigate", navigate);
-    };
-  }, [novelId, flush, setChapterId, actions, setReview, setTab, setLeftOpen, isDesktop, syncChapterRoute]);
-
-  // 助手一改完正文（任务进入 ready 且有待确认正文候选），直接把内联 diff 打开在写作区，
-  // 不再要求作者先点卡片里的「在正文中审阅改动」。已关闭/已打开过的改动不会重复弹出。
-  React.useEffect(() => {
-    const updated = (event: Event) => {
-      const nextRun = (event as CustomEvent<AgentRun>).detail;
-      // Applying from either the card or inline review must leave the author in the editable chapter.
-      const next = updateAgentReview(reviewRef.current, nextRun);
-      if (next !== reviewRef.current) setReview(next);
-    };
-    const ready = (event: Event) => {
-      const nextRun = (event as CustomEvent<AgentRun>).detail;
-      if (nextRun.status !== "ready" || nextRun.novelId !== novelIdRef.current) return;
-      // 不抢占已经打开的内联审阅，也不在别的作品里弹窗。
-      if (reviewRef.current || openingReviewRef.current) return;
-      const change = autoReviewChange(nextRun, seenReviewKeys, currentChapterRef.current);
-      if (!change) return;
-      openingReviewRef.current = true;
-      void openReviewRef.current(nextRun, change.id, true)
-        .catch(() => {})
-        .finally(() => { openingReviewRef.current = false; });
-    };
-    window.addEventListener(AGENT_UPDATED, updated);
-    window.addEventListener(AGENT_REVIEW_READY, ready);
-    return () => {
-      window.removeEventListener(AGENT_UPDATED, updated);
-      window.removeEventListener(AGENT_REVIEW_READY, ready);
-    };
-  }, [setReview]);
-
-  // 审阅绑定章节：切到别的章节就收起，避免旧稿 diff 盖住当前正文。
-  React.useEffect(() => {
-    if (!review) return;
-    const change = review.run.changes.find(item => item.id === review.changeId);
-    const target = change && chapterReviewSections(change)[0]?.chapterId;
-    if (target && target !== chapterId) closeReview();
-  }, [chapterId, review, closeReview]);
-
-  /* ---------------- 主题 ---------------- */
+  const { review, closeReview } = useAgentReview({
+    novelId,
+    chapterId,
+    currentChapterRef,
+    isDesktop,
+    flush,
+    actions,
+    setChapterId,
+    setTab,
+    setLeftOpen,
+    dispatchNarrowDrawer,
+    syncChapterRoute,
+  });
 
   React.useEffect(() => {
     setTheme(readSurfaceTheme());
@@ -699,23 +333,18 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     setTheme(next);
   }, []);
 
-  // 浏览器标签页标题跟着作品走
   React.useEffect(() => {
     if (!tree?.novel.title) return;
     document.title = `${tree.novel.title} · ${tr("写作台")}`;
   }, [tree?.novel.title, tr]);
 
-  /* ---------------- 三栏 / 沉浸 ---------------- */
-
   const leftPanel = useResizePanel(288, { min: 240, max: 320, side: "left" });
   const rightPanel = useResizePanel(384, { min: 320, max: 480, side: "right" });
 
-  /** 左栏：桌面折叠/展开内联栏；窄屏切换抽屉 */
   const toggleLeft = React.useCallback(() => {
     if (isDesktop) setLeftOpen((prev) => !prev);
     else dispatchNarrowDrawer({ type: "toggle", side: "left" });
   }, [isDesktop, setLeftOpen]);
-  /** 右栏：宽屏折叠/展开内联 AI 栏；窄屏切换 AI 抽屉 */
   const toggleRight = React.useCallback(() => {
     if (isWide) setRightOpen((prev) => !prev);
     else dispatchNarrowDrawer({ type: "toggle", side: "right" });
@@ -732,10 +361,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   }, [setImmersive, setRightOpen]);
   const exitImmersive = React.useCallback(() => setImmersive(false), [setImmersive]);
 
-  /** AI 面板在当前断点下是否可见 */
   const aiPanelVisible = isWide ? rightOpen : drawerRightOpen;
-
-  /** AI 面板聚焦：面板已展开时直接广播；未展开时先展开，等面板挂载后再广播 */
   const pendingAiFocusRef = React.useRef(false);
   const requestAiFocus = React.useCallback(() => {
     if (aiPanelVisible) {
@@ -754,17 +380,17 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     return () => window.clearTimeout(timer);
   }, [aiPanelVisible]);
 
-  React.useEffect(()=>{
-    window.addEventListener(HAND_OFF_EVENT,requestAiFocus);
-    return()=>window.removeEventListener(HAND_OFF_EVENT,requestAiFocus);
-  },[requestAiFocus]);
+  React.useEffect(() => {
+    window.addEventListener(HAND_OFF_EVENT, requestAiFocus);
+    return () => window.removeEventListener(HAND_OFF_EVENT, requestAiFocus);
+  }, [requestAiFocus]);
 
   const back = novelBackTarget(pathname, novelId);
   const navigate = React.useCallback((href: string) => {
-    void navigateAfterSaving(flush, () => router.push(href)).catch((error) => {
+    void navigateAfterSaving(flush, () => router.push(href)).catch((err) => {
       toast({
         title: tr("未能离开写作台"),
-        description: error instanceof Error ? error.message : tr("请检查保存状态后重试。"),
+        description: err instanceof Error ? err.message : tr("请检查保存状态后重试。"),
         tone: "error",
       });
     });
@@ -772,124 +398,23 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const goBack = React.useCallback(() => navigate(back.href), [navigate, back.href]);
   const goOverview = React.useCallback(() => navigate(`/novel/${novelId}`), [navigate, novelId]);
 
-  /* ---------------- 快捷键 ---------------- */
-
-  /** 打开左栏某个页签（桌面展开内联栏 / 窄屏打开抽屉） */
-  const openLeftTab = React.useCallback(
-    (next: EditorLeftTab) => {
-      setTab(next);
-      if (isDesktop) setLeftOpen(true);
-      else dispatchNarrowDrawer({ type: "open", side: "left" });
-    },
-    [isDesktop, setTab, setLeftOpen],
-  );
-
-  const closeNarrowDrawerAfterInsert = React.useCallback(() => {
-    if (!isDesktop) dispatchNarrowDrawer({ type: "close" });
-  }, [isDesktop]);
-
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isSaveShortcut(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      saveChapter();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [saveChapter]);
-
-  useHotkeys(
-    {
-      // 聚焦 AI 输入框（Ctrl/Cmd+J 被浏览器占用为下载页，改用 Alt+J）
-      "alt+j": (event) => {
-        event.preventDefault();
-        requestAiFocus();
-      },
-      // 左栏 / 右栏 / 沉浸
-      "alt+1": (event) => {
-        event.preventDefault();
-        toggleLeft();
-      },
-      "alt+2": (event) => {
-        event.preventDefault();
-        toggleRight();
-      },
-      "alt+3": (event) => {
-        event.preventDefault();
-        toggleImmersive();
-      },
-      // 直达左栏页签（浏览器保留 Ctrl/Cmd+1..9，改用 mod+shift+数字）
-      "mod+shift+1": (event) => {
-        event.preventDefault();
-        openLeftTab("toc");
-      },
-      "mod+shift+2": (event) => {
-        event.preventDefault();
-        openLeftTab("outline");
-      },
-      "mod+shift+3": (event) => {
-        event.preventDefault();
-        openLeftTab("codex");
-      },
-      "mod+shift+4": (event) => {
-        event.preventDefault();
-        openLeftTab("archives");
-      },
-      "mod+shift+5": (event) => {
-        event.preventDefault();
-        openLeftTab("relations");
-      },
-      "mod+shift+6": (event) => {
-        if (!memeEnabled) return;
-        event.preventDefault();
-        openLeftTab("memes");
-      },
-      // 命令面板
-      "mod+k": (event) => {
-        event.preventDefault();
-        setPaletteOpen((prev) => !prev);
-      },
-      // Esc 退出沉浸 / 关闭抽屉（useHotkeys 的 key 是 event.key.toLowerCase()）
-      esc: () => {
-        if (narrowDrawer !== "none") dispatchNarrowDrawer({ type: "escape" });
-        else if (immersive) exitImmersive();
-      },
-      escape: () => {
-        if (narrowDrawer !== "none") dispatchNarrowDrawer({ type: "escape" });
-        else if (immersive) exitImmersive();
-      },
-    },
-    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, narrowDrawer, openLeftTab, memeEnabled],
-  );
-
-  /* ---------------- 离开页面提示 ---------------- */
-
-  React.useEffect(() => {
-    if (!hasUnsaved) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!hasUnsavedNow()) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasUnsaved, hasUnsavedNow]);
-
-  React.useEffect(() => {
-    const openPanel = (event: Event) => {
-      const next = (event as CustomEvent<{ tab?: EditorLeftTab }>).detail?.tab;
-      if (next !== "toc" && next !== "outline" && next !== "codex" && next !== "archives" && next !== "relations" && next !== "memes") return;
-      if (next === "memes" && !memeEnabled) return;
-      openLeftTab(next);
-    };
-    window.addEventListener("yanfield:editor-panel", openPanel);
-    return () => {
-      window.removeEventListener("yanfield:editor-panel", openPanel);
-    };
-  }, [openLeftTab, memeEnabled]);
-
-  /* ---------------- 渲染 ---------------- */
+  const { openLeftTab, closeNarrowDrawerAfterInsert } = useEditorShortcuts({
+    isDesktop,
+    memeEnabled,
+    immersive,
+    narrowDrawer,
+    setTab,
+    setLeftOpen,
+    dispatchNarrowDrawer,
+    setPaletteOpen,
+    saveChapter,
+    flush,
+    requestAiFocus,
+    toggleLeft,
+    toggleRight,
+    toggleImmersive,
+    exitImmersive,
+  });
 
   if (loading && !tree) return <EditorLoading />;
   if (notFound) return <EditorNotFound />;
@@ -898,34 +423,16 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const title = activeDraft?.title ?? chapter?.title ?? "";
   const wordCount = activeDraft?.wordCount ?? chapter?.wordCount ?? 0;
   const status = activeDraft?.status ?? chapter?.status ?? "draft";
-
-  /* 内联栏只在对应断点渲染；窄屏一律走抽屉，避免挤压正文 */
   const leftInlineVisible = isDesktop && leftOpen && !immersive;
   const showRightInline = isWide && rightOpen;
-
-  /** 打开目录（桌面展开内联栏 / 窄屏打开抽屉），并切到目录页签 */
-  const openToc = () => { setImmersive(false); openLeftTab("toc"); };
+  const openToc = () => {
+    setImmersive(false);
+    openLeftTab("toc");
+  };
 
   return (
     <EditorBridgeProvider value={bridge}>
-      <div
-        className="flex h-full min-h-0 flex-col overflow-hidden bg-paper text-ink"
-      >
-        {historyChapterId && historyChapterId === chapterId ? (
-          <ChapterHistory
-            key={historyChapterId}
-            chapterId={historyChapterId}
-            onClose={() => setHistoryChapterId(null)}
-            onCreate={() => withSavedChapter(historyChapterId, (expectedUpdatedAt) =>
-              apiPost<ChapterVersionSummary>(`/api/chapters/${historyChapterId}/versions`, { expectedUpdatedAt }),
-            )}
-            onRestore={(versionId) => withSavedChapter(historyChapterId, async (expectedUpdatedAt) => {
-              const restored = await apiPatch<Chapter>(`/api/chapters/${historyChapterId}/versions/${versionId}`, { expectedUpdatedAt });
-              syncSavedChapter(restored);
-              notifyDataChanged("archives");
-            })}
-          />
-        ) : null}
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-paper text-ink">
         {immersive ? null : (
           <EditorHeader
             novelId={novelId}
@@ -959,8 +466,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         )}
 
         <div className="relative flex min-h-0 flex-1">
-          {/* 左栏：目录 / 章纲 / 设定 / 档案 / 叙事（仅 ≥768 内联）。
-              桌面下始终挂载，折叠 / 沉浸只切显隐：各面板不卸载，页签、草稿与已拉取的数据都保留 */}
           {isDesktop ? (
             <>
               <aside
@@ -996,7 +501,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             </>
           ) : null}
 
-          {/* 中栏：正文 */}
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
             {hasConflict && !activeRecovery ? (
               <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-sm text-ink">
@@ -1004,16 +508,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 <Button size="sm" variant="secondary" onClick={() => setDiscardRecoveryOpen(true)}>{tr("使用已保存版本")}</Button>
               </div>
             ) : null}
-            <ConfirmDialog
-              open={discardRecoveryOpen}
-              title={tr("丢弃临时草稿？")}
-              description={tr("临时草稿将被删除，无法撤销；数据库中已保存的章节不会改变。")}
-              confirmText={tr("丢弃草稿")}
-              danger
-              loading={discardRecoveryLoading}
-              onClose={() => setDiscardRecoveryOpen(false)}
-              onConfirm={() => void useSavedVersion()}
-            />
             {chapterApi.error && !chapter ? (
               <div role="alert" className="m-auto space-y-3 p-6 text-sm text-ink-3">
                 <p>{tr("正文加载失败：{error}", { error: chapterApi.error })}</p>
@@ -1075,10 +569,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 review={review}
                 onCloseReview={closeReview}
                 aiBar={
-                  <EditorErrorBoundary
-                    resetKey={`tasks:${chapter.id}`}
-                    title={tr("AI 快捷任务")}
-                  >
+                  <EditorErrorBoundary resetKey={`tasks:${chapter.id}`} title={tr("AI 快捷任务")}>
                     <AiTaskBar
                       novelId={novelId}
                       chapterId={chapter.id}
@@ -1099,12 +590,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                       : tr("从左侧目录点开一章，或者新建一章继续往下写。")
                   }
                   action={
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      icon={<Plus className="size-3.5" />}
-                      onClick={openToc}
-                    >
+                    <Button variant="primary" size="sm" icon={<Plus className="size-3.5" />} onClick={openToc}>
                       {tr("打开目录")}
                     </Button>
                   }
@@ -1113,96 +599,60 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             )}
           </main>
 
-          {/* 右栏：AI 协作（仅 ≥1024 内联，窄屏走抽屉） */}
           {showRightInline ? <div role="separator" aria-orientation="vertical" aria-label={tr("拖拽调整右栏宽度")} onPointerDown={rightPanel.onPointerDown} className="w-1 shrink-0 cursor-col-resize border-l border-line bg-surface-2/40 hover:bg-accent-soft" /> : null}
-          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={()=>dispatchNarrowDrawer({ type: "close" })} /> : null}
-          {/* Keep one panel mounted across collapse, immersion and responsive layouts. */}
+          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={() => dispatchNarrowDrawer({ type: "close" })} /> : null}
           <aside
             ref={rightDrawerRef}
             {...(!isWide ? rightDrawerMotion : {})}
             style={{ width: isWide ? Math.min(rightPanel.width, panelWidth * 0.38) : 440, maxWidth: "100%" }}
             className={cn("min-h-0 min-w-0 shrink-0 overflow-hidden bg-surface", isWide ? (showRightInline ? "flex" : "hidden") : (rightDrawerPresent ? "yf-drawer-motion absolute inset-y-0 right-0 z-50 flex shadow-float" : "hidden"))}
             aria-label={tr("AI 协作面板")}
-            role={!isWide&&drawerRightOpen?"dialog":undefined}
-            aria-modal={!isWide&&drawerRightOpen?true:undefined}
+            role={!isWide && drawerRightOpen ? "dialog" : undefined}
+            aria-modal={!isWide && drawerRightOpen ? true : undefined}
           >
-            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id??null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={()=>isWide?setRightOpen(false):dispatchNarrowDrawer({ type: "close" })}/>
+            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id ?? null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={() => (isWide ? setRightOpen(false) : dispatchNarrowDrawer({ type: "close" }))} />
           </aside>
         </div>
 
-        {/* 窄屏：目录 / 章纲 / 设定 / 档案 / 叙事 抽屉 */}
-        <Sheet
-          open={!isDesktop && drawerLeftOpen && !immersive}
-          onClose={() => dispatchNarrowDrawer({ type: "close" })}
-          title={tr("目录与资料")}
-          width={356}
-          side="left"
-          layer="drawer"
-        >
-          <div className="flex h-full min-h-0 flex-col">
-            <LeftPanel
-              novelId={novelId}
-              tree={tree}
-              loading={loading}
-              currentChapterId={chapterId}
-              currentVolumeId={volume?.id ?? null}
-              tab={tab}
-              onTabChange={setTab}
-              actions={directoryActions}
-              onSelectChapter={selectChapter}
-              memeEnabled={memeEnabled}
-              memeConfig={memeConfig}
-              onMemeInserted={closeNarrowDrawerAfterInsert}
-            />
-          </div>
-        </Sheet>
-
-        <ReferenceWindowsHost novelId={novelId} />
-        <NarrativeWorkbenchHost novelId={novelId} currentChapterId={chapterId} onSelectChapter={selectChapter} />
-        <UniverseWorkbenchHost key={novelId} novelId={novelId} />
-        <ReviewWorkbenchHost
-          key={novelId}
+        <EditorWorkbenchOverlays
           novelId={novelId}
-          currentChapterId={chapterId}
+          tree={tree}
+          loading={loading}
           chapters={chapters}
+          chapterId={chapterId}
+          volumeId={volume?.id ?? null}
+          title={title}
+          content={activeDraft?.content ?? chapter?.content ?? ""}
+          tab={tab}
+          setTab={setTab}
+          directoryActions={directoryActions}
+          selectChapter={selectChapter}
+          memeEnabled={memeEnabled}
+          memeConfig={memeConfig}
+          closeNarrowDrawerAfterInsert={closeNarrowDrawerAfterInsert}
+          isDesktop={isDesktop}
+          drawerLeftOpen={drawerLeftOpen}
+          immersive={immersive}
+          closeNarrowDrawer={() => dispatchNarrowDrawer({ type: "close" })}
+          historyChapterId={historyChapterId}
+          onCloseHistory={() => setHistoryChapterId(null)}
+          withSavedChapter={withSavedChapter}
+          syncSavedChapter={syncSavedChapter}
+          discardRecoveryOpen={discardRecoveryOpen}
+          discardRecoveryLoading={discardRecoveryLoading}
+          onCloseDiscardRecovery={() => setDiscardRecoveryOpen(false)}
+          onConfirmDiscardRecovery={() => void useSavedVersion()}
           flush={flush}
           selection={selection}
           locateComment={locateComment}
-        />
-        <SandboxWorkbenchHost
-          key={novelId}
-          novelId={novelId}
-          currentChapterId={chapterId}
-          chapters={chapters}
-          selection={selection}
-          flush={flush}
-        />
-
-        <WritingToolsPanel
-          open={writingToolsOpen}
-          onClose={() => setWritingToolsOpen(false)}
-          novelId={novelId}
-          chapterId={chapterId ?? ""}
-          chapterTitle={title}
-          content={activeDraft?.content ?? chapter?.content ?? ""}
+          writingToolsOpen={writingToolsOpen}
+          onCloseWritingTools={() => setWritingToolsOpen(false)}
           ambient={ambient}
-          onOpenSpark={() => {
-            setWritingToolsOpen(false);
-            openSparkInbox({ novelId, chapterId });
-          }}
+          paletteOpen={paletteOpen}
+          setPaletteOpen={setPaletteOpen}
+          openLeftTab={openLeftTab}
         />
 
-        <CommandPalette
-          open={paletteOpen}
-          onOpenChange={setPaletteOpen}
-          novelId={novelId}
-          chapters={chapters}
-          onOpenChapter={selectChapter}
-          onOpenTab={openLeftTab}
-          onOpenReview={() => openReviewWorkbench({ novelId, tab: "audit" })}
-        />
-
-        {/* 选区状态给屏幕阅读器（视觉上已在正文状态条展示） */}
         <span className="sr-only" aria-live="polite">
           {selection.empty ? "" : tr("已选中 {n} 字", { n: selection.text.length })}
         </span>
