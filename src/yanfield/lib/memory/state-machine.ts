@@ -92,25 +92,6 @@ export function beginExtraction(db: DatabaseSync, chapterId: string, jobId: stri
   if (!trimmedJob) throw new Error("jobId is required");
 
   return memoryTx(db, () => {
-    const row = getChapterRow(db, chapterId);
-    if (row.state !== "drafting" && row.state !== "dirty") {
-      throw new MemoryStateError(
-        "EXTRACTION_LOCKED_OR_INVALID_STATE",
-        `Cannot start extraction from state '${row.state}' for chapter ${chapterId}`,
-      );
-    }
-    if (row.locked_by_job_id) {
-      throw new MemoryStateError(
-        "EXTRACTION_LOCKED_OR_INVALID_STATE",
-        `Chapter ${chapterId} is already locked by extraction job ${row.locked_by_job_id}`,
-      );
-    }
-
-    if (row.state === "dirty") {
-      db.prepare("DELETE FROM chapter_diffs WHERE chapter_id = ? AND status = 'proposed'").run(chapterId);
-      db.prepare("DELETE FROM knowledge_edges WHERE chapter_id = ? AND status = 'proposed'").run(chapterId);
-    }
-
     const now = memoryNowIso();
     const res = db
       .prepare(`
@@ -125,13 +106,24 @@ export function beginExtraction(db: DatabaseSync, chapterId: string, jobId: stri
       .run(trimmedJob, now, chapterId);
 
     if (Number(res.changes) !== 1) {
+      const current = getChapterRow(db, chapterId);
+      if (current.locked_by_job_id) {
+        throw new MemoryStateError(
+          "EXTRACTION_LOCKED_OR_INVALID_STATE",
+          `Chapter ${chapterId} is already locked by extraction job ${current.locked_by_job_id}`,
+        );
+      }
       throw new MemoryStateError(
         "EXTRACTION_LOCKED_OR_INVALID_STATE",
-        `Failed to acquire extraction lock for chapter ${chapterId}`,
+        `Cannot start extraction from state '${current.state}' for chapter ${chapterId}`,
       );
     }
 
-    return { seqOrder: Number(row.seq_order), contentHash: row.content_hash };
+    db.prepare("DELETE FROM chapter_diffs WHERE chapter_id = ? AND status = 'proposed'").run(chapterId);
+    db.prepare("DELETE FROM knowledge_edges WHERE chapter_id = ? AND status = 'proposed'").run(chapterId);
+
+    const lockedRow = getChapterRow(db, chapterId);
+    return { seqOrder: Number(lockedRow.seq_order), contentHash: lockedRow.content_hash };
   });
 }
 

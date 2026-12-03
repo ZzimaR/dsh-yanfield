@@ -122,7 +122,7 @@ try {
   });
 
   // Seed 4 chapters
-  const ch1 = mod.upsertMemoryChapter(novelId, { id: "ch1", seqOrder: 1, title: "第一章 渡口", bodyText: "林深在青城渡口捡到残片。暗号%100_密钥。" });
+  const ch1 = mod.upsertMemoryChapter(novelId, { id: "ch1", seqOrder: 1, title: "第一章 渡口", bodyText: "林深在青城渡口捡到残片。暗号%100_密钥\\密印。" });
   const ch2 = mod.upsertMemoryChapter(novelId, { id: "ch2", seqOrder: 2, title: "第二章 茶肆", bodyText: "沈青在城北茶肆密会，完全不知林深已拿到密档。" });
   const ch3 = mod.upsertMemoryChapter(novelId, { id: "ch3", seqOrder: 3, title: "第三章 寒铁", bodyText: "铁匠铺内火光冲天。" });
   const ch4 = mod.upsertMemoryChapter(novelId, { id: "ch4", seqOrder: 4, title: "第四章 对峙", bodyText: "林深与沈青在古寺正殿对峙。" });
@@ -134,6 +134,11 @@ try {
   assert.throws(
     () => mod.beginBookChapterExtraction(novelId, "ch1", "job_concurrent"),
     (err) => err.code === "EXTRACTION_LOCKED_OR_INVALID_STATE",
+  );
+  // Direct extracting -> verified must be rejected
+  assert.throws(
+    () => mod.verifyBookChapterDiff(novelId, { chapterId: "ch1", diffId: "nonexistent" }),
+    (err) => err.code === "INVALID_STATE_TRANSITION",
   );
 
   // Mid-extraction edit guard (stale content hash)
@@ -148,6 +153,12 @@ try {
   assert.equal(afterStale.state, "dirty");
   assert.equal(afterStale.dirtyReason, "self_edited");
   assert.equal(afterStale.lockedByJobId, null);
+
+  // Direct dirty -> verified must be rejected
+  assert.throws(
+    () => mod.verifyBookChapterDiff(novelId, { chapterId: "ch1", diffId: "nonexistent" }),
+    (err) => err.code === "INVALID_STATE_TRANSITION",
+  );
 
   // Extraction failure guard (dirty -> extracting -> fail -> dirty, preserves verified if existed)
   mod.beginBookChapterExtraction(novelId, "ch1", "job_fail");
@@ -386,8 +397,28 @@ try {
   const hooksUrgent = mod.getBookRelevantHooks(novelId, 8, []);
   assert.deepEqual(hooksUrgent.map((h) => h.id), ["hook_1", "hook_2"]);
 
-  // 4. Entity-level upstream_cascade dirtying:
-  // Edit chapter 1 (which writes ent_lin) -> re-extract + re-verify -> ch4 (reads/writes ent_lin) becomes dirty(upstream_cascade), ch3 (only ent_sword) stays verified!
+  // 4. Entity-level upstream_cascade dirtying (including read/mentioned-only downstream chapter):
+  // Add ch5 which ONLY 'mentioned' ent_lin (zero writes) -> edit ch1 (writes ent_lin) -> ch4 and ch5 both become dirty(upstream_cascade), while ch3 (ent_sword only) stays verified!
+  mod.upsertMemoryChapter(novelId, { id: "ch5", seqOrder: 5, title: "第五章 暗影", bodyText: "远方传来关于林深佩剑的议论。" });
+  const ex5 = mod.beginBookChapterExtraction(novelId, "ch5", "job_5");
+  const comp5 = mod.completeBookChapterExtraction(novelId, {
+    chapterId: "ch5",
+    jobId: "job_5",
+    sourceContentHash: ex5.contentHash,
+    proposal: {
+      entity_ops: [],
+      entity_refs: [{ entity_id: "ent_lin", access_type: "mentioned" }],
+      chapter_summary_200: "远方传闻提及林深。",
+    },
+  });
+  mod.verifyBookChapterDiff(novelId, {
+    chapterId: "ch5",
+    diffId: comp5.diffId,
+    entityRefs: [{ entity_id: "ent_lin", access_type: "mentioned" }],
+    approvedHooks: [{ op: "trigger", hook_id: "hook_1" }, { op: "close", hook_id: "hook_2" }],
+    chapterSummary200: "远方传闻提及林深。",
+  });
+
   mod.markBookChapterDirty(novelId, "ch1", "self_edited");
   assert.equal(mod.getMemoryChapter(novelId, "ch1").state, "dirty");
   const ch1ExRetry = mod.beginBookChapterExtraction(novelId, "ch1", "job_1_retry");
@@ -410,23 +441,51 @@ try {
   assert.equal(ch1Diffs.filter((d) => d.status === "verified").length, 1);
   assert.equal(ch1Diffs.filter((d) => d.status === "superseded").length, 1);
   assert.equal(ch1VerRetry.cascadedChapterIds.includes("ch4"), true);
+  assert.equal(ch1VerRetry.cascadedChapterIds.includes("ch5"), true, "Downstream mentioned-only ch5 must cascade dirty");
   assert.equal(mod.getMemoryChapter(novelId, "ch3").state, "verified", "Unrelated ch3 (ent_sword) must remain verified");
   assert.equal(mod.getMemoryChapter(novelId, "ch4").state, "dirty");
   assert.equal(mod.getMemoryChapter(novelId, "ch4").dirtyReason, "upstream_cascade");
+  assert.equal(mod.getMemoryChapter(novelId, "ch5").dirtyReason, "upstream_cascade");
 
-  // 5. Two-phase chapter reordering sync & causal dirtying (Patch 2)
-  // Reorder: move ch4 before ch2 -> [ch1, ch4, ch2, ch3]
-  const reordered = mod.reorderMemoryChapters(novelId, ["ch1", "ch4", "ch2", "ch3"]);
+  // 5. Two-phase chapter reordering sync & causal dirtying (adjacent swap + cross-chapter move)
+  // Seed an arc summary spanning ch2..ch4 to verify cross-range stale marking
+  db.prepare(`
+    INSERT INTO summaries (id, level, start_seq, end_seq, chapter_id, content, token_estimate, status)
+    VALUES ('sum_arc_1', 'arc', 2, 4, NULL, '二至四章弧线摘要', 12, 'verified')
+  `).run();
+
+  // Adjacent swap: swap ch2 and ch3 -> [ch1, ch3, ch2, ch4, ch5]
+  const swapped = mod.reorderMemoryChapters(novelId, ["ch1", "ch3", "ch2", "ch4", "ch5"]);
+  assert.deepEqual(swapped.map((c) => [c.id, c.seqOrder]), [
+    ["ch1", 1],
+    ["ch3", 2],
+    ["ch2", 3],
+    ["ch4", 4],
+    ["ch5", 5],
+  ]);
+
+  // Cross-chapter move: move ch4 before ch2 -> [ch1, ch4, ch3, ch2, ch5]
+  const reordered = mod.reorderMemoryChapters(novelId, ["ch1", "ch4", "ch3", "ch2", "ch5"]);
   assert.deepEqual(reordered.map((c) => [c.id, c.seqOrder]), [
     ["ch1", 1],
     ["ch4", 2],
-    ["ch2", 3],
-    ["ch3", 4],
+    ["ch3", 3],
+    ["ch2", 4],
+    ["ch5", 5],
   ]);
-  // Verify synced seq_order across dependent tables and expected_payoff_seq remapped from old 4 -> new 2
+  // Verify synced seq_order across ALL dependent tables
+  assert.equal(db.prepare("SELECT seq_order FROM chapter_diffs WHERE chapter_id = 'ch4' AND status = 'verified'").get().seq_order, 2);
+  assert.equal(db.prepare("SELECT seq_order FROM diff_entity_refs WHERE chapter_id = 'ch4' LIMIT 1").get().seq_order, 2);
+  assert.equal(db.prepare("SELECT seq_order FROM knowledge_edges WHERE chapter_id = 'ch3' AND status = 'verified'").get().seq_order, 3);
+  assert.equal(db.prepare("SELECT seq_order FROM chapter_contents WHERE chapter_id = 'ch2'").get().seq_order, 4);
+  assert.equal(db.prepare("SELECT origin_seq_order FROM facts WHERE id = 'fact_secret_1'").get().origin_seq_order, 1);
   const hook1Row = db.prepare("SELECT planted_seq_order, expected_payoff_seq FROM hooks WHERE id = 'hook_1'").get();
   assert.equal(hook1Row.planted_seq_order, 1);
   assert.equal(hook1Row.expected_payoff_seq, 2);
+  const hook2Row = db.prepare("SELECT closed_seq_order FROM hooks WHERE id = 'hook_2'").get();
+  assert.equal(hook2Row.closed_seq_order, 5);
+  assert.equal(db.prepare("SELECT start_seq, end_seq, status FROM summaries WHERE chapter_id = 'ch3'").get().start_seq, 3);
+  assert.equal(db.prepare("SELECT status FROM summaries WHERE id = 'sum_arc_1'").get().status, "stale");
   assert.equal(mod.getMemoryChapter(novelId, "ch1").state, "verified", "Untouched seq 1 stays verified");
   assert.equal(mod.getMemoryChapter(novelId, "ch2").dirtyReason, "chapter_reordered");
   assert.equal(mod.getMemoryChapter(novelId, "ch3").dirtyReason, "chapter_reordered");
@@ -441,21 +500,28 @@ try {
   const injHits = mod.searchMemoryChapters(novelId, 'foo" OR 1=1 NEAR(a b)');
   assert.equal(Array.isArray(injHits), true);
 
-  // 2-char LIKE escaping: '%' and '_' must match literally, not as wildcards
+  // 2-char LIKE escaping: '%', '_', and '\' must match literally, not as wildcards
   assert.equal(mod.searchMemoryChapters(novelId, "林深").some((h) => h.chapterId === "ch1"), true);
   assert.equal(mod.searchMemoryChapters(novelId, "%1")[0].chapterId, "ch1");
+  assert.equal(mod.searchMemoryChapters(novelId, "_密")[0].chapterId, "ch1");
+  assert.equal(mod.searchMemoryChapters(novelId, "\\密")[0].chapterId, "ch1");
   assert.equal(mod.searchMemoryChapters(novelId, "%%").length, 0);
+  assert.equal(mod.searchMemoryChapters(novelId, "__").length, 0);
 
   // Update body text via notify hook and check FTS trigger update
   mod.notifyMemoryChapterContentEditedIfIndexed(novelId, "ch3", "<p>全新玄铁锻剑秘闻。</p>", ch3.title);
   assert.equal(mod.getMemoryChapter(novelId, "ch3").dirtyReason, "self_edited");
   assert.equal(mod.searchMemoryChapters(novelId, "玄铁锻剑")[0].chapterId, "ch3");
 
-  // 7. 220-chapter replay latency benchmark (<20ms)
+  // 7. 220-chapter realistic replay & epistemic latency benchmark (<20ms)
   const perfBookId = "nov_mem_perf_220";
   const perfDb = mod.getBookMemoryDb(perfBookId);
   mod.memoryTx(perfDb, () => {
-    mod.upsertMemoryEntity(perfBookId, { id: "hero", type: "character", name: "主角", baseState: { hp: 100, step: 0 } });
+    mod.upsertMemoryEntity(perfBookId, { id: "hero", type: "character", name: "主角", baseState: { hp: 100, step: 0, skills: ["基础剑法"], attrs: { power: 1 } } });
+    mod.upsertMemoryEntity(perfBookId, { id: "ally", type: "character", name: "同伴", baseState: { location: "山门" } });
+    mod.upsertMemoryEntity(perfBookId, { id: "rival", type: "character", name: "宿敌", baseState: { status: "潜伏" } });
+    mod.upsertMemoryEntity(perfBookId, { id: "relic", type: "item", name: "古玉", baseState: { owner: "hero", charge: 0 } });
+    mod.upsertMemoryEntity(perfBookId, { id: "city", type: "location", name: "洛阳", baseState: { alert: "平静" } });
     const now = mod.memoryNowIso();
     const insChap = perfDb.prepare(`
       INSERT INTO chapters (id, seq_order, volume_no, title, file_path, content_hash, word_count, state, verified_at, updated_at)
@@ -465,20 +531,33 @@ try {
       INSERT INTO chapter_diffs (id, chapter_id, seq_order, diff_version, source_content_hash, status, time_cursor_delta, entity_ops_json, created_at, reviewed_at)
       VALUES (?, ?, ?, 1, ?, 'verified', ?, ?, ?, ?)
     `);
+    const insFact = perfDb.prepare(`
+      INSERT INTO facts (id, code, summary, is_secret, origin_chapter_id, origin_seq_order, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+    `);
+    const insEdge = perfDb.prepare(`
+      INSERT INTO knowledge_edges (id, character_id, fact_id, chapter_id, seq_order, source_type, confidence, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'verified', ?)
+    `);
     for (let i = 1; i <= 220; i++) {
       const cid = `p_ch_${i}`;
       const hash = `h_${i}`;
       insChap.run(cid, i, Math.ceil(i / 22), `第${i}章`, `chapters/${i}.md`, hash, now, now);
-      insDiff.run(
-        `p_diff_${i}`,
-        cid,
-        i,
-        hash,
-        `第${i}日`,
-        JSON.stringify([{ op: "set", entity_id: "hero", field: "step", new: i }]),
-        now,
-        now,
-      );
+      const ops = [
+        { op: "set", entity_id: "hero", field: "step", new: i },
+        { op: "merge", entity_id: "hero", field: "attrs", new: { power: i * 2 } },
+        { op: "append", entity_id: "hero", field: "skills", new: `招式${i % 12}` },
+        { op: "set", entity_id: "relic", field: "charge", new: i % 10 },
+        { op: "set", entity_id: "city", field: "alert", new: i % 5 === 0 ? "戒严" : "平静" },
+      ];
+      insDiff.run(`p_diff_${i}`, cid, i, hash, `第${i}日`, JSON.stringify(ops), now, now);
+      const fid = `p_fact_${i}`;
+      const isSecret = i % 2 === 0 ? 1 : 0;
+      insFact.run(fid, `PF-${i}`, `第${i}章情报线索`, isSecret, cid, i, now);
+      insEdge.run(`p_ke_hero_${i}`, "hero", fid, cid, i, "witnessed", "certain", now);
+      if (i % 4 === 0) {
+        insEdge.run(`p_ke_ally_${i}`, "ally", fid, cid, i, "heard", i % 8 === 0 ? "misinformed" : "certain", now);
+      }
     }
   });
 
@@ -488,7 +567,17 @@ try {
   assert.equal(snap200.appliedDiffCount, 199);
   assert.equal(snap200.timeCursor, "第199日");
   assert.equal(snap200.entities.hero.step, 199);
+  assert.equal(snap200.entities.hero.attrs.power, 398);
+  assert.equal(snap200.entities.relic.charge, 9);
   assert.equal(replayMs < 20, true, `220-chapter replay exceeded 20ms: ${replayMs.toFixed(2)}ms`);
+
+  const tEpStart = performance.now();
+  const allyEp200 = mod.queryCharacterEpistemic(perfDb, "ally", 200);
+  const epistemicMs = performance.now() - tEpStart;
+  assert.equal(epistemicMs < 20, true, `220-chapter epistemic query exceeded 20ms: ${epistemicMs.toFixed(2)}ms`);
+  assert.equal(allyEp200.knownFacts.every((f) => f.confidence !== "misinformed"), true);
+  assert.equal(allyEp200.misinformedFacts.length > 0, true);
+  assert.equal(allyEp200.blindSpots.length > 0, true);
 
   // Verify replayWorldState uses live chapters.seq_order even if chapter_diffs.seq_order is stale
   perfDb.prepare("UPDATE chapter_diffs SET seq_order = 999 WHERE chapter_id = 'p_ch_2'").run();
