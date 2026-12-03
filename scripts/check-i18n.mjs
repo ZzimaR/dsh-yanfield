@@ -48,11 +48,41 @@ for (const file of files) {
   });
 }
 
+const args = new Set(process.argv.slice(2));
+const reportUnused = args.has("--report-unused");
+const jsonMode = args.has("--json");
+
 const missing = [...used].filter(([k]) => !keys.has(k));
-console.log(`dict keys: ${keys.size}, used CJK keys: ${used.size}, missing: ${missing.length}`);
-for (const [k, locs] of missing) console.log(`MISSING ${JSON.stringify(k)}  <- ${locs.slice(0, 3).join(", ")}`);
-if (duplicates.length) {
-  console.error(`duplicate dictionary keys: ${duplicates.length}`);
-  for (const d of duplicates) console.error("DUPLICATE " + d);
+const unused = [...keys].filter(([k]) => !used.has(k));
+
+const unusedByFile = new Map();
+for (const [k, file] of unused) {
+  if (!unusedByFile.has(file)) unusedByFile.set(file, []);
+  unusedByFile.get(file).push(k);
+}
+
+if (jsonMode) {
+  console.log(JSON.stringify({
+    dictKeys: keys.size,
+    usedKeys: used.size,
+    unusedCount: unused.length,
+    missing: missing.map(([key, locations]) => ({ key, locations })),
+    duplicates,
+    unusedByFile: Object.fromEntries([...unusedByFile.entries()].sort(([a], [b]) => a.localeCompare(b))),
+  }, null, 2));
+} else {
+  console.log(`dict keys: ${keys.size}, used CJK keys: ${used.size}, unused: ${unused.length}, missing: ${missing.length}`);
+  for (const [k, locs] of missing) console.log(`MISSING ${JSON.stringify(k)}  <- ${locs.slice(0, 3).join(", ")}`);
+  if (duplicates.length) {
+    console.error(`duplicate dictionary keys: ${duplicates.length}`);
+    for (const d of duplicates) console.error("DUPLICATE " + d);
+  }
+  if (reportUnused) {
+    console.log("Note: dynamically constructed keys (e.g. server ApiError strings or config labels) may appear as statically unused.");
+    for (const [file, list] of [...unusedByFile.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      console.log(`UNUSED [${file}] (${list.length})`);
+      for (const k of list) console.log(`  - ${JSON.stringify(k)}`);
+    }
+  }
 }
 if (missing.length || duplicates.length) process.exit(1);

@@ -28,7 +28,8 @@ jobs:
           fi
       - run: npm ci
       - run: npm test
-      - name: 打包并检查安装入口
+      - run: npm run check
+      - name: 打包、生成 SBOM 并检查安装入口
         run: |
           version="$(node -p 'require("./package.json").version')"
           npm pack --quiet --pack-destination "$RUNNER_TEMP"
@@ -37,14 +38,59 @@ jobs:
           for entry in package.json cordis.patch.yml dist/host.js dist/client.js icon.svg; do
             tar -xOzf - "package/$entry" < "$archive" > /dev/null
           done
+          node scripts/generate-sbom.mjs --out "$RUNNER_TEMP/dsh-yanfield-sbom.cdx.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: dsh-yanfield-package
-          path: ${{ runner.temp }}/dsh-yanfield.tgz
+          path: |
+            ${{ runner.temp }}/dsh-yanfield.tgz
+            ${{ runner.temp }}/dsh-yanfield-sbom.cdx.json
+          if-no-files-found: error
+
+  pack-desktop-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: 核对标签与包版本（Windows）
+        shell: pwsh
+        run: |
+          $version = node -p 'require("./package.json").version'
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            Write-Error "Tag must match package.json version (expected v$version)"
+            exit 1
+          }
+      - run: npm ci
+      - run: npm run test:desktop
+      - run: npm run dist:win -- --publish never
+      - name: 生成 Windows 安装包校验和
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem release -File | Where-Object { $_.Name -like "*.exe" -or $_.Name -like "*.blockmap" -or $_.Name -eq "latest.yml" }
+          $lines = foreach ($f in $files | Sort-Object Name) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content -Path "release/SHA256SUMS-win.txt" -Encoding utf8
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dsh-yanfield-desktop-win
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+            release/SHA256SUMS-win.txt
           if-no-files-found: error
 
   release:
-    needs: pack
+    needs: [pack, pack-desktop-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,6 +98,11 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: dsh-yanfield-package
+          path: pkg
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: dsh-yanfield-desktop-win
+          path: win
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,7 +111,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" dsh-yanfield.tgz "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" pkg/dsh-yanfield.tgz pkg/dsh-yanfield-sbom.cdx.json win/* "${args[@]}"
 
   npm:
     needs: release

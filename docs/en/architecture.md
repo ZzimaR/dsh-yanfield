@@ -92,3 +92,4 @@ Prose requests are serialized with stable notes first, current prose and task la
 - No telemetry, no upload of manuscripts. Context is only sent when you actually send an AI request, to the DeepSeek service you selected.
 - No third-party gateways; multi-provider support was removed during the plugin port.
 - Host-side changes require restarting Harness; browser-side changes only need a refresh (asset URLs carry a content hash `rev`).
+- Key security and engineering decisions are documented in [Architecture Decision Records (ADRs)](../adr/README.md).
