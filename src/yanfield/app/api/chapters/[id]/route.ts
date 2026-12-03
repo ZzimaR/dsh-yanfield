@@ -1,6 +1,7 @@
 import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import { tx } from "@/lib/db";
 import * as repo from "@/lib/repo";
+import { notifyMemoryChapterContentEditedIfIndexed } from "@/lib/memory/repo";
 import type { Chapter } from "@/lib/types";
 import { countWords } from "@/app/api/_lib/text";
 import { countProvenanceByChapter } from "@/lib/review/repo";
@@ -50,6 +51,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
       repo.markArchiveStale(params.id);
       repo.markArchivesStaleAfter(current.novelId, current.orderIndex);
       lockSummary = reanchorChapterLocks(params.id);
+      notifyMemoryChapterContentEditedIfIndexed(current.novelId, params.id, next.content, next.title);
     }
     return ok(lockSummary ? { ...next, lockSummary } : next);
   });

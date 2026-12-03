@@ -1,0 +1,212 @@
+/**
+ * 长篇写作确定性记忆引擎（Per-Book Derived Index）领域类型
+ * 对应 books/<novelId>/memory.db 中的事件溯源账本、认知图谱、伏笔与摘要契约。
+ */
+
+export type MemoryChapterState =
+  | "drafting"
+  | "dirty"
+  | "extracting"
+  | "pending_review"
+  | "verified";
+
+export type MemoryDirtyReason =
+  | "self_edited"
+  | "upstream_cascade"
+  | "manual_mark"
+  | "chapter_reordered";
+
+export type MemoryEntityType =
+  | "character"
+  | "location"
+  | "item"
+  | "faction"
+  | "concept";
+
+export type MemoryDiffStatus =
+  | "proposed"
+  | "verified"
+  | "superseded"
+  | "rejected";
+
+export type MemoryEntityAccessType = "read" | "write" | "mentioned";
+
+export type MemoryFactStatus = "active" | "obsolete";
+
+export type MemoryKnowledgeSourceType =
+  | "initial"
+  | "witnessed"
+  | "heard"
+  | "deduced"
+  | "document";
+
+export type MemoryKnowledgeConfidence = "certain" | "suspected" | "misinformed";
+
+export type MemoryKnowledgeStatus = "proposed" | "verified" | "retracted";
+
+export type MemoryHookState = "open" | "triggered" | "closed" | "abandoned";
+
+export type MemoryHookPriority = "low" | "normal" | "high";
+
+export type MemorySummaryLevel = "chapter" | "arc" | "volume";
+
+export type MemorySummaryStatus = "draft" | "verified" | "stale";
+
+export type MemoryEntityOpKind = "set" | "merge" | "append" | "remove" | "delete";
+
+export interface MemoryEntityOp {
+  op: MemoryEntityOpKind;
+  entity_id: string;
+  field: string;
+  old?: unknown;
+  new?: unknown;
+  value?: unknown;
+  evidence?: string;
+}
+
+export interface MemoryChapterRecord {
+  id: string;
+  seqOrder: number;
+  volumeNo: number;
+  title: string;
+  filePath: string;
+  contentHash: string;
+  wordCount: number;
+  inStoryTimeStart: string | null;
+  inStoryTimeEnd: string | null;
+  state: MemoryChapterState;
+  dirtyReason: MemoryDirtyReason | string | null;
+  lockedByJobId: string | null;
+  verifiedAt: string | null;
+  updatedAt: string;
+}
+
+export interface MemoryEntityRecord {
+  id: string;
+  type: MemoryEntityType;
+  name: string;
+  aliases: string[];
+  l1DocPath: string | null;
+  baseState: Record<string, unknown>;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemoryChapterDiffRecord {
+  id: string;
+  chapterId: string;
+  seqOrder: number;
+  diffVersion: number;
+  sourceContentHash: string;
+  status: MemoryDiffStatus;
+  timeCursorDelta: string | null;
+  entityOps: MemoryEntityOp[];
+  rawLlmOutput: unknown | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface MemoryDiffEntityRef {
+  chapterId: string;
+  entityId: string;
+  seqOrder: number;
+  accessType: MemoryEntityAccessType;
+}
+
+export interface MemoryFactRecord {
+  id: string;
+  code: string | null;
+  summary: string;
+  isSecret: boolean;
+  originChapterId: string | null;
+  originSeqOrder: number;
+  status: MemoryFactStatus;
+  createdAt: string;
+}
+
+export interface MemoryKnowledgeEdgeRecord {
+  id: string;
+  characterId: string;
+  factId: string;
+  chapterId: string;
+  seqOrder: number;
+  sourceType: MemoryKnowledgeSourceType;
+  confidence: MemoryKnowledgeConfidence;
+  sourceEntityId: string | null;
+  evidenceExcerpt: string | null;
+  status: MemoryKnowledgeStatus;
+  createdAt: string;
+}
+
+export interface MemoryHookRecord {
+  id: string;
+  title: string;
+  description: string;
+  plantedChapterId: string;
+  plantedSeqOrder: number;
+  targetArc: string | null;
+  expectedPayoffSeq: number | null;
+  state: MemoryHookState;
+  closedChapterId: string | null;
+  closedSeqOrder: number | null;
+  priority: MemoryHookPriority;
+  updatedAt: string;
+}
+
+export interface MemorySummaryRecord {
+  id: string;
+  level: MemorySummaryLevel;
+  startSeq: number;
+  endSeq: number;
+  chapterId: string | null;
+  content: string;
+  tokenEstimate: number;
+  status: MemorySummaryStatus;
+  updatedAt: string;
+}
+
+export interface MemoryChapterSearchHit {
+  chapterId: string;
+  seqOrder: number;
+  title: string;
+  snippet: string;
+  matchMode: "fts5" | "like";
+}
+
+export interface WorldLedgerSnapshot {
+  targetSeq: number;
+  timeCursor: string | null;
+  entities: Record<string, Record<string, unknown>>;
+  appliedDiffCount: number;
+}
+
+export interface CharacterKnownFact {
+  id: string;
+  summary: string;
+  sourceType: MemoryKnowledgeSourceType;
+  confidence: MemoryKnowledgeConfidence;
+  seqOrder: number;
+}
+
+export interface CharacterBlindSpot {
+  id: string;
+  summary: string;
+}
+
+export interface CharacterEpistemicView {
+  characterId: string;
+  targetSeq: number;
+  knownFacts: CharacterKnownFact[];
+  misinformedFacts: CharacterKnownFact[];
+  blindSpots: CharacterBlindSpot[];
+}
+
+export interface RelevantHookItem {
+  id: string;
+  title: string;
+  description: string;
+  state: MemoryHookState;
+  expectedPayoffSeq: number | null;
+  priority: MemoryHookPriority;
+}

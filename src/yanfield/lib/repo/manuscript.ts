@@ -2,6 +2,7 @@
  * 作品 / 卷 / 章节 / 三级大纲 仓储
  */
 import { all, get, nowIso, parseJson, run, toJson, tx, type Row } from "../db";
+import { removeBookMemoryDbFiles } from "../memory/db";
 import type {
   Chapter,
   ChapterBlueprint,
@@ -107,6 +108,7 @@ export function updateNovel(id: ID, data: Partial<Novel>): Novel {
 
 export function deleteNovel(id: ID): void {
   run("DELETE FROM novels WHERE id = ?", [id]);
+  removeBookMemoryDbFiles(id);
 }
 
 export function touchNovel(id: ID): void {
