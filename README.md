@@ -42,21 +42,15 @@
 
 需要 DeepSeek Harness `>=0.2.1-rc.5`。
 
-1. 在 DSH 中打开 **插件 → 发现**，搜索 **砚田** 或 `dsh-yanfield`。
-2. 选中砚田，点击 **安装**，确认来源为 npm 包 `dsh-yanfield`。
+1. 在 DSH 中打开 **插件 → 添加插件**。
+2. 在 **包名或地址** 中输入 `dsh-yanfield`，点击 **安装**。
 3. 安装后如果出现 **立即启用**，点击它。左侧导航出现 **砚田** 后即可打开。如果 DSH 提示重启，完全退出后重新打开。版本与构建时间可在 **砚田 → 设置 → 关于** 查看。
 
-[![砚田安装实录：启用发现、添加索引源、搜索 dsh-yanfield、确认安装并打开浅色书架](docs/screenshots/install-in-dsh.gif)](docs/screenshots/install-in-dsh.gif)
+[![砚田安装实录：点击添加插件、输入 dsh-yanfield、安装并打开浅色书架](docs/screenshots/install-in-dsh.gif)](docs/screenshots/install-in-dsh.gif)
 
-约 23 秒，中文浅色界面。点击动图可看原图。
+约 14 秒，中文浅色界面。点击动图可看原图。
 
-如果没有 **发现** 标签，在 **插件 → 实验性插件** 中启用 **自定义插件索引**。如果现有索引源搜不到砚田，在 **发现** 中点 **添加索引源**，填入 Awesome DSH Plugin 的索引地址：
-
-```text
-https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json
-```
-
-更新时在 **插件 → 已安装** 中打开砚田，有新版本时点 **更新**。如果 DSH 报找不到 `pnpm`，请安装 pnpm，并确认启动 DSH 的环境能在 `PATH` 上找到它。
+在 **插件** 页打开已安装的砚田，看到 **更新** 按钮时可点击更新。如果 DSH 报找不到 `pnpm`，请安装 pnpm，并确认启动 DSH 的环境能在 `PATH` 上找到它。
 
 ## 第一次使用
 

@@ -11,7 +11,7 @@ Screenshots in this directory are used by the READMEs and docs. The `en-*` files
 | `en-editor-dark.png` | The current English writing desk in the night-sail theme |
 | `en-settings.png` | Settings → Model services in English, with an example custom DSH route |
 | `yanfield-in-dsh.gif` | 24-second DSH walkthrough (recorded in Chinese): shelf, desk, outline, codex, archives, context preview, reviewing and reverting an example edit, model routes |
-| `install-in-dsh.gif` | 23-second installation walkthrough at 1440×900, recorded in an isolated DSH 0.2.2-rc.5 profile in Chinese with the light theme |
+| `install-in-dsh.gif` | 14-second walkthrough of **Plugins → Add plugin** at 1440×900, recorded in an isolated DSH 0.2.2-rc.5 profile in Chinese with the light theme |
 | `install-in-dsh.png` | Still from the installation walkthrough for the website's reduced-motion view |
 | `dsh-workspace.jpg` | Marketplace hero image with the DSH sidebar |
 | `market-icon.png` | 192×192 marketplace icon rasterized from `icon.svg` |

@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { links, pages } from "../site/content.mjs"
+import { pages } from "../site/content.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const dist = path.join(root, "site-dist")
@@ -89,9 +89,9 @@ for (const [name, html, lang] of [["index.html", zh, "zh"], ["en/index.html", en
     if (!m[1].replace(/<[^>]+>/g, "").trim() && !/aria-label=/.test(m[0])) fail(`${name}: icon-only button without aria-label`)
   }
   const install = html.match(/<section class="sec" id="install">([\s\S]*?)<\/section>/)?.[1] ?? ""
-  const browse = lang === "zh" ? "插件 → 发现" : "Plugins → Discover"
-  if (!install.includes(browse) || !install.includes("<code>dsh-yanfield</code>") || !install.includes(links.marketIndex)) {
-    fail(`${name}: missing plugin market install instructions`)
+  const menu = lang === "zh" ? "插件 → 添加插件" : "Plugins → Add plugin"
+  if (!install.includes(menu) || !install.includes("<code>dsh-yanfield</code>")) {
+    fail(`${name}: missing instructions for adding the plugin by package name`)
   }
   if (!html.includes("0.2.1-rc.5")) fail(`${name}: missing minimum DSH version`)
   if (/open[- ]source/i.test(html.replace(/not an unrestricted open-source license/i, "")) && lang === "en") fail(`${name}: "open source" wording`)

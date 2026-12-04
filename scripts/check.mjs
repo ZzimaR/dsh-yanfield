@@ -22,14 +22,14 @@ const patch = await readFile(path.join(root, "cordis.patch.yml"), "utf8")
 if (!patch.includes("name: dsh-yanfield") && !patch.includes('name: "dsh-yanfield"') && !patch.includes("name: 'dsh-yanfield'")) {
   fail("cordis.patch.yml 必须插入 name 等于包名的行")
 }
-for (const [file, heading, browse] of [
-  ["README.md", "安装", "插件 → 发现"],
-  ["README.en.md", "Install", "Plugins → Discover"],
+for (const [file, heading, menu] of [
+  ["README.md", "安装", "插件 → 添加插件"],
+  ["README.en.md", "Install", "Plugins → Add plugin"],
 ]) {
   const readme = await readFile(path.join(root, file), "utf8")
   const install = readme.split(`## ${heading}`)[1]?.split(/\r?\n## /)[0] ?? ""
-  if (!install.includes(browse) || !install.includes(`\`${manifest.name}\``)) {
-    fail(`${file} 缺少插件市场搜索安装指引`)
+  if (!install.includes(menu) || !install.includes(`\`${manifest.name}\``)) {
+    fail(`${file} 缺少按包名添加插件的指引`)
   }
 }
 const screenshots = JSON.parse(await readFile(path.join(root, "screenshots.json"), "utf8"))

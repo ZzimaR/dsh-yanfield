@@ -41,21 +41,15 @@ Yanfield is a **DeepSeek Harness plugin**, not a standalone app. After installat
 
 Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
-1. In DSH, open **Plugins → Discover** and search for **Yanfield** or `dsh-yanfield`.
-2. Select Yanfield, click **Install**, and confirm that the source is the `dsh-yanfield` npm package.
+1. In DSH, open **Plugins → Add plugin**.
+2. Enter `dsh-yanfield` in **Package name or address** and click **Install**.
 3. Click **Enable now** if prompted, then open **Yanfield** from the left sidebar. If DSH prompts you to restart, quit Harness completely and reopen it. Find the version and build time under **Yanfield → Settings → About**.
 
-[![Yanfield installation walkthrough: enable Discover, add an index source, search for dsh-yanfield, confirm installation, and open the shelf](docs/screenshots/install-in-dsh.gif)](docs/screenshots/install-in-dsh.gif)
+[![Yanfield installation walkthrough: click Add plugin, enter dsh-yanfield, install, and open the shelf](docs/screenshots/install-in-dsh.gif)](docs/screenshots/install-in-dsh.gif)
 
-About 23 seconds, recorded in the Chinese interface with the light theme. Click the GIF for full size.
+About 14 seconds, recorded in the Chinese interface with the light theme. Click the GIF for full size.
 
-If **Discover** is missing, turn on **Custom plugin indexes** under **Plugins → Experimental plugins**. If your sources do not list Yanfield, choose **Add index source** in **Discover** and enter the Awesome DSH Plugin index URL:
-
-```text
-https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json
-```
-
-To update, open Yanfield under **Plugins → Installed** and click **Update** when a newer version is available. If DSH reports that it cannot find `pnpm`, install pnpm and make sure it is on the `PATH` of the environment that launches DSH.
+Open the installed Yanfield plugin on the **Plugins** page and click **Update** if the button appears. If DSH reports that it cannot find `pnpm`, install pnpm and make sure it is on the `PATH` of the environment that launches DSH.
 
 ## First run
 

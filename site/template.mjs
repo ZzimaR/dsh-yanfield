@@ -111,7 +111,7 @@ function install(c, rel) {
       </picture></a>
       <figcaption>${i.demoCaption}</figcaption>
     </figure>
-    <p class="fine">${fill(i.discover, links)}</p><p class="fine">${i.update} ${i.pnpm}</p><p class="fine">${fill(i.wip, links)}</p></div>`
+    <p class="fine">${i.update} ${i.pnpm}</p><p class="fine">${fill(i.wip, links)}</p></div>`
 }
 
 export function renderPage(lang, ctx) {
