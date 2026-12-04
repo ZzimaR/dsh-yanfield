@@ -8,6 +8,7 @@ import * as React from "react";
 
 export interface EditorBridge {
   getHtml(): string;
+  chapterIds?: readonly string[];
   getChapterId?(): string | null;
   flush?(): Promise<void>;
   syncSaved?(chapter: import("@/lib/types").Chapter): void;

@@ -10,6 +10,7 @@ import { MaterialPreview } from "@/components/cards/MaterialPreview";
 import { Button, ConfirmDialog, Markdown, Sheet, useToast } from "@/components/ui/kit";
 import { apiGet, apiPatch, notifyDataChanged, useDataChanged } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { countWords, stripHtml } from "@/lib/ui/cn";
 import { diffBlocks, diffInline } from "@/lib/diff/blocks";
 import { chapterReviewSections } from "@/lib/editor/agent-review";
@@ -171,20 +172,24 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     }
     navigateTo(target.kind,candidate?.appliedId||target.id);
   };
+  const chapterIds = bridge?.chapterIds ?? [];
+  const previewOrder = reviewChapterOrder(chapterIds, run?.changes ?? []);
   const chapterCard=(c:AgentChange)=>{
     const isPending=c.state==="pending";
+    const position = chapterPosition(isPending ? previewOrder : chapterIds, c.appliedId ?? c.targetId ?? c.id);
+    const title = chapterLabel(c.title, position, tr);
     const afterWords=countWords(String(c.after.content||""));
     const beforeWords=c.before?countWords(String(c.before.content||"")):0;
     const delta=beforeWords?afterWords-beforeWords:afterWords;
     return <div key={c.id} className="border-t border-line/70 px-4 py-4">
       <div className="flex items-center gap-2">
-        {isPending?<input aria-label={tr("选择{title}",{title:c.title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
-        <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{c.title||tr("章节正文")}</button>
+        {isPending?<input aria-label={tr("选择{title}",{title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
+        <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{title}</button>
         <span className="shrink-0 text-[10px] text-ink-3">{c.state==="applied"?tr("已应用"):c.state==="reverted"?tr("已撤回"):c.state==="rejected"?tr("已丢弃"):beforeWords?tr("修改"):tr("新建")}</span>
       </div>
       {c.chapterInsertion ? <p className="mt-1 text-[11px] text-ink-3">{tr(
         c.chapterInsertion.placement === "before" ? "插入到「{title}」之前" : "插入到「{title}」之后",
-        { title: c.chapterInsertion.anchorTitle },
+        { title: chapterLabel(c.chapterInsertion.anchorTitle, chapterPosition(chapterIds, c.chapterInsertion.anchorId), tr) },
       )}</p> : null}
       <div className="my-2 flex items-center justify-between text-[10px] text-ink-4">
         <span>{run.model}</span>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { chapterName } from "@/lib/editor/chapter-label";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -39,6 +40,7 @@ interface EditorCanvasProps {
   /** 初始正文 HTML（切章时同步进编辑器） */
   initialContent: string;
   title: string;
+  chapterNumber?: number;
   status: ChapterStatus;
   wordCount: number;
   saveState: SaveState;
@@ -139,6 +141,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     chapterPositions,
     initialContent,
     title,
+    chapterNumber,
     status,
     wordCount,
     saveState,
@@ -171,6 +174,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
   } = props;
 
   const tr = useT();
+  const [editingTitle, setEditingTitle] = React.useState(false);
 
   const pendingReview = Boolean(review?.run.changes.some(c => c.id === review.changeId && c.state === "pending"));
 
@@ -418,9 +422,16 @@ export function EditorCanvas(props: EditorCanvasProps) {
           style={pageStyle}
           data-inline-hints={showInlineHints ? "on" : "off"}
         >
-          {!pendingReview ? <><input
-            value={title}
-            disabled={pendingReview}
+          {!pendingReview ? <>
+          {chapterNumber === undefined ? null : (
+            <div className={cn("mb-1.5 text-xs font-medium tabular-nums text-ink-3", immersive && "text-center")}>
+              {tr("第 {n} 章", { n: chapterNumber })}
+            </div>
+          )}
+          <input
+            value={editingTitle ? title : chapterName(title)}
+            onFocus={() => setEditingTitle(true)}
+            onBlur={() => setEditingTitle(false)}
             onChange={(event) => onTitleChange(event.target.value)}
             placeholder={tr("未命名章节")}
             aria-label={tr("章节标题")}

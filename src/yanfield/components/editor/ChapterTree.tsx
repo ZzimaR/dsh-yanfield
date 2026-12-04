@@ -27,7 +27,8 @@ import { cn, formatWords } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
 import { CHAPTER_STATUS_LABEL, type Chapter } from "@/lib/types";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
-import { volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
+import { chapterLabel, chapterName } from "@/lib/editor/chapter-label";
+import { flattenChapters, volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { STATUS_DOT_CLASS } from "./StatusMenu";
 import { PromptDialog } from "./PromptDialog";
 import { useT } from "@/lib/i18n";
@@ -98,6 +99,7 @@ export function ChapterTree({
   onSelectChapter,
 }: ChapterTreeProps) {
   const tr = useT();
+  const chapterNumbers = React.useMemo(() => new Map(flattenChapters(tree).map((chapter, index) => [chapter.id, index + 1])), [tree]);
   const [collapsed, setCollapsed] = useLocalStorageState<Record<string, boolean>>(
     `yanfield:editor:collapsed:${novelId}`,
     {},
@@ -286,13 +288,14 @@ export function ChapterTree({
         return {
           title: prompt.volume ? tr("在“{title}”新建章节", { title: prompt.volume.title }) : tr("在未分卷中新建章节"),
           label: tr("章节名"),
-          placeholder: tr("如：第一章 · 风起"),
+          placeholder: tr("如：风起"),
           initialValue: "",
         };
       case "rename-chapter":
         return { title: tr("重命名章节"), label: tr("章节名"), placeholder: "", initialValue: prompt.chapter.title };
     }
   }, [prompt, tr]);
+  const suggestedChapterName = prompt?.kind === "rename-chapter" ? chapterName(prompt.chapter.title) : undefined;
 
   /** 章节行下拉菜单 */
   const chapterMenuItems = (chapter: Chapter, siblings: Chapter[], index: number): DropdownItem[] => {
@@ -341,6 +344,7 @@ export function ChapterTree({
 
   const renderChapterRow = (chapter: Chapter, siblings: Chapter[], index: number): React.ReactNode => {
     const active = chapter.id === currentChapterId;
+    const label = chapterLabel(chapter.title, chapterNumbers.get(chapter.id), tr);
     const showLine = !descending && drop?.kind === "chapter" && drop.volumeId === chapter.volumeId && drop.insertAt === index;
     return (
       <div
@@ -395,7 +399,7 @@ export function ChapterTree({
           onDoubleClick={() => setPrompt({ kind: "rename-chapter", chapter })}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1 py-[7px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           title={tr("{title} · {status} · 双击重命名", {
-            title: chapter.title || tr("未命名章节"),
+            title: label,
             status: tr(CHAPTER_STATUS_LABEL[chapter.status]),
           })}
         >
@@ -409,7 +413,7 @@ export function ChapterTree({
               active ? "font-medium text-accent" : "text-ink-2",
             )}
           >
-            {chapter.title || tr("未命名章节")}
+            {label}
           </span>
         </button>
         <span className="shrink-0 pl-0.5 pr-1 text-[10.5px] tabular-nums text-ink-4">
@@ -756,6 +760,7 @@ export function ChapterTree({
         label={promptMeta.label}
         placeholder={promptMeta.placeholder}
         initialValue={promptMeta.initialValue}
+        suggestedChapterName={suggestedChapterName === promptMeta.initialValue ? undefined : suggestedChapterName}
         confirmText={prompt?.kind === "rename-chapter" || prompt?.kind === "rename-volume" ? tr("保存") : tr("创建")}
         onClose={() => setPrompt(null)}
         onSubmit={submitPrompt}

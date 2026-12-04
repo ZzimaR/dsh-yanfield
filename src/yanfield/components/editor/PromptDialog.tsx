@@ -11,6 +11,7 @@ interface PromptDialogProps {
   label?: string;
   placeholder?: string;
   initialValue?: string;
+  suggestedChapterName?: string;
   confirmText?: string;
   onClose: () => void;
   /** 返回 false 表示不关闭（校验失败或请求失败） */
@@ -25,11 +26,13 @@ export function PromptDialog({
   label,
   placeholder,
   initialValue = "",
+  suggestedChapterName,
   confirmText,
   onClose,
   onSubmit,
 }: PromptDialogProps) {
   const tr = useT();
+  const inputId = React.useId();
   const [value, setValue] = React.useState(initialValue);
   const [busy, setBusy] = React.useState(false);
 
@@ -77,13 +80,19 @@ export function PromptDialog({
           void submit();
         }}
       >
-        {label ? <label className="mb-1.5 block text-[12px] font-medium text-ink-2">{label}</label> : null}
+        {label ? <label htmlFor={inputId} className="mb-1.5 block text-[12px] font-medium text-ink-2">{label}</label> : null}
         <Input
+          id={inputId}
           autoFocus
           value={value}
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
         />
+        {suggestedChapterName && value === initialValue ? (
+          <Button type="button" variant="ghost" size="sm" className="mt-2 h-auto max-w-full whitespace-normal text-left" onClick={() => setValue(suggestedChapterName)}>
+            {tr("使用章名「{title}」", { title: suggestedChapterName })}
+          </Button>
+        ) : null}
       </form>
     </Dialog>
   );

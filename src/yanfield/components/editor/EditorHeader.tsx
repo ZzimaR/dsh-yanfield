@@ -126,7 +126,7 @@ export function EditorHeader({
             event.preventDefault();
             onOverview();
           }}
-          className="min-w-0 max-w-[150px] truncate font-medium text-ink transition-colors duration-150 hover:text-accent motion-reduce:transition-none"
+          className="min-w-0 max-w-[88px] truncate font-medium text-ink transition-colors duration-150 hover:text-accent motion-reduce:transition-none @min-[880px]/editor-header:max-w-[150px]"
           title={novel?.title ?? tr("未命名作品")}
         >
           {novel?.title ?? tr("未命名作品")}
@@ -140,7 +140,7 @@ export function EditorHeader({
           </>
         ) : null}
         <ChevronRight className="size-3 shrink-0 text-ink-4" aria-hidden />
-        <span className="max-w-[200px] truncate text-ink-2" title={title || tr("未命名章节")}>
+        <span className="min-w-0 max-w-[200px] flex-1 truncate text-ink-2" title={title || tr("未命名章节")}>
           {title || tr("未命名章节")}
         </span>
       </div>

@@ -2,7 +2,7 @@ import { diffBlocks, splitBlocks } from "@/lib/diff/blocks";
 import { isChapterOperation, type AgentChange, type AgentRun } from "@/lib/ai/agent/types";
 
 export interface AgentReviewState { run: AgentRun; changeId: string; editorChapterId: string | null }
-export interface ReviewTarget { chapterId: string | null; title: string; insertion?: AgentChange["chapterInsertion"] }
+export interface ReviewTarget { changeId: string; chapterId: string | null; title: string; insertion?: AgentChange["chapterInsertion"] }
 export function chapterReviewSections(change: AgentChange) {
   if (change.kind !== "chapter") return []
   if (change.chapterBatch) {

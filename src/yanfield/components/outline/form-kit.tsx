@@ -29,6 +29,7 @@ import {
   type BadgeTone,
 } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
+import { chapterName } from "@/lib/editor/chapter-label";
 import { t, useLocale, useT, type Translate } from "@/lib/i18n";
 import type { AiFeature, Chapter, ID, Volume } from "@/lib/types";
 import { AiAssistButton, AiAssistSheet } from "./ai-assist";
@@ -45,8 +46,8 @@ export function sortChaptersByVolume<T extends { volumeId: string | null; orderI
 ): T[] {
   const rank = new Map(volumes.map((volume) => [volume.id, volume.orderIndex]));
   return [...chapters].sort((a, b) => {
-    const ra = a.volumeId ? rank.get(a.volumeId) ?? Number.MAX_SAFE_INTEGER : -1;
-    const rb = b.volumeId ? rank.get(b.volumeId) ?? Number.MAX_SAFE_INTEGER : -1;
+    const ra = rank.get(a.volumeId ?? "") ?? Number.MAX_SAFE_INTEGER;
+    const rb = rank.get(b.volumeId ?? "") ?? Number.MAX_SAFE_INTEGER;
     return ra - rb || a.orderIndex - b.orderIndex;
   });
 }
@@ -61,10 +62,7 @@ export function reindexChaptersByVolume<T extends { volumeId: string | null; ord
 
 /** 去掉标题里自带的「第一章 / 第 1 章」前缀，避免与页面章号重复 */
 export function stripChapterNumber(title: string, tr: Translate = t): string {
-  const stripped = (title || "")
-    .replace(/^第[\s0-9〇零一二三四五六七八九十百千两]+[章回节][\s·、,，.。:：\-—]*/, "")
-    .trim();
-  return stripped || title || tr("未命名章节");
+  return chapterName(title) || tr("未命名章节");
 }
 
 /** 统一格式的章节引用文案（全书章号 + 去重后的章节名） */

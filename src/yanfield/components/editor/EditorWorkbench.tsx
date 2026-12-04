@@ -9,6 +9,7 @@ import { Button, ConfirmDialog, EmptyState, Sheet, useToast } from "@/components
 import { AiTaskBar } from "@/components/ai/AiTaskBar";
 import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
 import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
@@ -152,6 +153,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   });
 
   const chapters = React.useMemo(() => flattenChapters(tree), [tree]);
+  const chapterIds = React.useMemo(() => chapters.map(item => item.id), [chapters]);
   const chapterMeta = React.useMemo(() => findChapter(tree, chapterId), [tree, chapterId]);
   const chapterRequestId = initialChapterPending ? initialChapter?.id ?? null : chapterMeta?.id ?? null;
   const chapterApi = useChapterContent(chapterRequestId, initialChapter);
@@ -407,10 +409,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
   }, [adoptSaved, actions, editor]);
   const bridge = React.useMemo(() => rawBridge ? {
-    ...rawBridge, getChapterId:()=>chapterId, flush,
+    ...rawBridge, chapterIds, getChapterId:()=>chapterId, flush,
     setReadOnly:(locked:boolean)=>editor?.setEditable(!locked,false),
     syncSaved: syncSavedChapter,
-  } : null,[rawBridge,flush,syncSavedChapter,editor,chapterId]);
+  } : null,[rawBridge,chapterIds,flush,syncSavedChapter,editor,chapterId]);
 
   async function withSavedChapter<T>(id: string, write: (expectedUpdatedAt: string) => Promise<T>): Promise<T> {
     const wasEditable = editor?.isEditable;
@@ -770,6 +772,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   if (error && !tree) return <EditorError message={error} onRetry={() => void actions.refresh()} />;
 
   const title = activeDraft?.title ?? chapter?.title ?? "";
+  const titlePosition = chapterIndex >= 0 ? chapterIndex + 1 : undefined;
+  const reviewPosition = reviewTarget && review
+    ? chapterPosition(reviewChapterOrder(chapterIds, review.run.changes), reviewTarget.chapterId ?? reviewTarget.changeId)
+    : undefined;
   const wordCount = activeDraft?.wordCount ?? chapter?.wordCount ?? 0;
   const status = activeDraft?.status ?? chapter?.status ?? "draft";
   const reviewVolume = reviewTarget?.insertion?.volumeId ?? chapters.find(item => item.id === reviewTarget?.chapterId)?.volumeId;
@@ -807,7 +813,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             novelId={novelId}
             novel={tree?.novel ?? null}
             volumeTitle={reviewTarget ? reviewVolumeTitle : volume?.title ?? null}
-            title={reviewTarget?.title ?? title}
+            title={reviewTarget ? chapterLabel(reviewTarget.title, reviewPosition, tr) : chapterId ? chapterLabel(title, titlePosition, tr) : ""}
             reviewing={Boolean(reviewTarget)}
             saveState={activeRecovery ? "dirty" : saveState}
             lastSavedAt={lastSavedAt}
@@ -827,8 +833,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             onToggleTheme={toggleTheme}
             chapterPosition={!reviewTarget && chapterIndex >= 0 ? chapterIndex + 1 : null}
             chapterTotal={chapters.length}
-            prevChapterTitle={prevChapter?.title ?? null}
-            nextChapterTitle={nextChapter?.title ?? null}
+            prevChapterTitle={prevChapter ? chapterLabel(prevChapter.title, chapterIndex, tr) : null}
+            nextChapterTitle={nextChapter ? chapterLabel(nextChapter.title, chapterIndex + 2, tr) : null}
             onPrevChapter={prevChapter ? () => selectChapter(prevChapter.id) : undefined}
             onNextChapter={nextChapter ? () => selectChapter(nextChapter.id) : undefined}
           />
@@ -917,6 +923,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 chapterPositions={chapterPositions.current}
                 initialContent={activeDraft.content}
                 title={title}
+                chapterNumber={titlePosition}
                 status={status}
                 wordCount={wordCount}
                 saveState={saveState}

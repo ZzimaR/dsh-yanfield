@@ -24,6 +24,7 @@ import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { ApiError } from "@/lib/client/api";
 import { textToInsertHtml, useEditorBridge, type EditorBridge } from "@/lib/editor/bridge";
+import { chapterLabel, chapterPosition } from "@/lib/editor/chapter-label";
 import { HAND_OFF_EVENT, takeHandOff, type HandOffDetail } from "@/lib/editor/hand-off";
 import type {
   AgentId,
@@ -183,6 +184,7 @@ export function AiPanel({
   const bridge = useEditorBridge();
   const { toast } = useToast();
   const tr = useT();
+  const displayChapter = chapterTitle == null ? null : chapterLabel(chapterTitle, chapterPosition(bridge?.chapterIds ?? [], chapterId), tr);
   const isMobile = useMediaQuery("(max-width: 767px)");
 
   const chat = useAiChat({ novelId, chapterId: chapterId ?? null, defaultAgentId });
@@ -828,9 +830,9 @@ export function AiPanel({
             </span>
             {/* 标题保持完整，仅章节名按剩余空间截断，避免 384px 窄面板下被徽标挤断 */}
             <span className="shrink-0 whitespace-nowrap font-serif text-[14px] text-ink">{tr("写作助手")}</span>
-            {chapterTitle ? (
+            {displayChapter ? (
               <span className="min-w-0 flex-1 truncate text-[11px] text-ink-4 dark:text-ink-3">
-                · {chapterTitle}
+                · {displayChapter}
               </span>
             ) : null}
           </div>

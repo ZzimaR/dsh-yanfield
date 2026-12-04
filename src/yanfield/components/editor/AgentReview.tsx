@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
 import { chapterReviewSections, reviewUnits, type ReviewTarget } from "@/lib/editor/agent-review";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { apiPatch, notifyDataChanged } from "@/lib/client/api";
 import { broadcastRun, commitAgent } from "@/lib/ai/agent/client";
@@ -31,15 +32,19 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
     ?? scopes.find(section => section.change.id === changeId) ?? scopes[0];
   const scopeChapterId = scope?.chapterId ?? null;
   const scopeTitle = scope?.title;
+  const scopeChangeId = scope?.change.id;
   const insertion = scope && "insertion" in scope ? scope.insertion : undefined;
   React.useLayoutEffect(() => {
-    if (scopeTitle !== undefined) onTarget?.({ chapterId: scopeChapterId, title: scopeTitle, insertion });
-  }, [scopeChapterId, scopeTitle, insertion, onTarget]);
+    if (scopeTitle !== undefined && scopeChangeId) onTarget?.({ changeId: scopeChangeId, chapterId: scopeChapterId, title: scopeTitle, insertion });
+  }, [scopeChapterId, scopeChangeId, scopeTitle, insertion, onTarget]);
   const change = scope?.change;
   const before = scope?.before ?? "";
   const units = scope?.units ?? [];
   const active = scope?.key === position?.key ? Math.min(position?.index ?? 0, Math.max(0, units.length - 1)) : 0;
   const pending = change?.state === "pending";
+  const chapterIds = bridge?.chapterIds ?? [];
+  const previewOrder = pending ? reviewChapterOrder(chapterIds, run.changes) : chapterIds;
+  const positionNumber = chapterPosition(previewOrder, scopeChapterId ?? scopeChangeId);
   const wholeBatch = Boolean(change?.chapterBatch);
   const scopeKey = scope?.key ?? "";
   const choiceKey = (id: string) => scopeKey + ":" + id;
@@ -133,9 +138,9 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><FilePenLine className="size-4"/></span>
         <div className="min-w-0 flex-1 font-sans">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-[13px] font-medium text-ink">{pending?tr("审阅修订"):tr("修订存档")}</span><span className="text-[10px] tabular-nums text-ink-4">{pending?tr("{reviewed} / {total} 已审阅",{reviewed,total:units.length}):tr("{n} 处改动",{n:units.length,count:units.length})}</span></div>
-          <p data-testid="review-target-title" className="mt-1 break-words text-[12px] font-medium text-ink">{scope?.title}</p>
+          <p data-testid="review-target-title" className="mt-1 break-words text-[12px] font-medium text-ink">{scopeTitle === undefined ? "" : chapterLabel(scopeTitle, positionNumber, tr)}</p>
           {pending && !scopeChapterId ? <p className="mt-1 text-[11px] text-ink-3">{insertion
-            ? tr(insertion.placement === "before" ? "新章将插在「{title}」之前" : "新章将插在「{title}」之后", { title: insertion.anchorTitle })
+            ? tr(insertion.placement === "before" ? "新章将插在「{title}」之前" : "新章将插在「{title}」之后", { title: chapterLabel(insertion.anchorTitle, chapterPosition(chapterIds, insertion.anchorId), tr) })
             : tr("待新建章节")}</p> : null}
         </div>
         <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-2 hover:text-ink" aria-label={tr("返回正文编辑")} disabled={busy} onClick={onClose}><X className="size-3.5"/></button>
