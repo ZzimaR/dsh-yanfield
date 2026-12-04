@@ -337,6 +337,7 @@ export function AiPanel({
         mentions: references,
         context: requestContext.context,
         excludedTagIds: panel.excludedTagIds.length > 0 ? panel.excludedTagIds : undefined,
+        castEntityIds: panel.task?.castEntityIds?.length ? panel.task.castEntityIds : undefined,
         writingPreset,
       }, {
         signal: controller.signal,

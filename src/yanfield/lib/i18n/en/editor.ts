@@ -555,4 +555,13 @@ export const editor: Record<string, TranslateValue> = {
   "上游实体状态已变更，建议重新抽取": "Upstream entity state changed; re-extraction recommended",
   "章节顺序已变动，建议重新抽取": "Chapter order changed; re-extraction recommended",
   "正文已修改，待抽取状态": "Content edited; pending extraction",
+  "体况/状态：": "Condition: ",
+  "随身物品：": "Inventory: ",
+  "被误导认知（角色信以为真）": "Misinformed beliefs (believed true)",
+  "绝对认知盲区（严禁知晓）": "Absolute blind spots (must not know)",
+  "展开其余 {count} 条": "Show {count} more",
+  "按角色认知重写 · {name}": "Epistemic rewrite · {name}",
+  "按角色认知重写": "Rewrite by character knowledge",
+  "选择视角角色（严格按其认知重写）": "Select POV character (strict epistemic bounds)",
+  "盲区 {count}": "{count} blind spots",
 }

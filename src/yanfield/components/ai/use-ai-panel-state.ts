@@ -17,6 +17,10 @@ import { createContextConfig } from "./utils";
 export interface HandOffTaskState {
   id: string;
   label: string;
+  mode?: "character_epistemic_rewrite";
+  characterId?: string;
+  characterName?: string;
+  castEntityIds?: string[];
   snapshot?: HandOffDetail["snapshot"];
   selection?: string;
   scenePackText?: string;
@@ -171,6 +175,10 @@ export function useAiPanelState({
         setTask({
           id: detail.taskId,
           label: detail.taskLabel,
+          mode: detail.mode,
+          characterId: detail.characterId,
+          characterName: detail.characterName,
+          castEntityIds: detail.characterId ? [detail.characterId] : detail.castEntityIds,
           snapshot: detail.snapshot,
           selection: detail.selection,
           scenePackText: detail.scenePackText,

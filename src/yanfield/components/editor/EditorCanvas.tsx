@@ -11,17 +11,19 @@ import { IconButton, Sheet, Skeleton, Tooltip } from "@/components/ui/kit";
 import { cn, countWords, formatDateTime, formatWords } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { useLocalStorageState } from "@/lib/ui/hooks";
-import type { ChapterStatus } from "@/lib/types";
+import type { ChapterStatus, EntityHoverEntry } from "@/lib/types";
 import { emitSelection } from "@/lib/editor/events";
 import type { SaveState, SelectionInfo } from "@/lib/editor/types";
 import { SaveIndicator } from "./SaveIndicator";
 import { SaveButton } from "./SaveButton";
 import { StatusMenu } from "./StatusMenu";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { EntityHoverCard } from "./EntityHoverCard";
 import { MemePicker } from "./MemePicker";
 import { shouldOpenMemePicker, type MemeTriggerMatch } from "@/lib/memes/trigger";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { FindHighlight, revealProsePosition } from "@/lib/editor/find-highlight";
+import { EntityHoverHighlight, entityHoverKey, type EntityHoverMeta } from "@/lib/editor/entity-hover";
 import { InactiveSelection } from "@/lib/editor/inactive-selection";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import { FormatToolbar } from "./FormatToolbar";
@@ -79,9 +81,12 @@ interface EditorCanvasProps {
   selectionToolbarHidden?: boolean;
   /** 热梗模块开启时才响应 `/梗`。 */
   memeEnabled?: boolean;
+  /** 记忆引擎实体 Hover 字典（受 showInlineHints 开关控制） */
+  entityHoverMap?: Record<string, EntityHoverEntry>;
 }
 
 const EMPTY_SELECTION: SelectionInfo = { text: "", from: 0, to: 0, empty: true };
+const EMPTY_HOVER_MAP: Record<string, EntityHoverEntry> = {};
 
 /** 读取编辑器当前选区（纯文本） */
 function readSelection(editor: Editor): SelectionInfo {
@@ -104,6 +109,12 @@ const FOCUS_PARAGRAPH_CSS = `
 }
 .prose-paper[data-focus-paragraph="on"] > .is-focus-block {
   opacity: 1;
+}
+.yf-entity-hint {
+  border-bottom: 1px dashed color-mix(in srgb, var(--color-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+  border-radius: 2px;
+  cursor: help;
 }
 @media (prefers-reduced-motion: reduce) {
   .prose-paper[data-focus-paragraph="on"] > :is(p, h1, h2, h3, blockquote, ul, ol, pre, hr) {
@@ -175,6 +186,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     onCloseReview,
     selectionToolbarHidden,
     memeEnabled,
+    entityHoverMap = EMPTY_HOVER_MAP,
   } = props;
 
   const tr = useT();
@@ -215,6 +227,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
       Placeholder.configure({ placeholder: tr("在这里落笔……写成段落，别写成 PPT。") }),
       Highlight.configure({ multicolor: false }),
       FindHighlight,
+      EntityHoverHighlight,
       InactiveSelection,
       CharacterCount,
     ],
@@ -438,6 +451,26 @@ export function EditorCanvas(props: EditorCanvasProps) {
     }
   }, [editor]);
 
+  const entityDict = React.useMemo(
+    () =>
+      Object.values(entityHoverMap).map((e) => ({
+        id: e.id,
+        name: e.name,
+        aliases: e.aliases,
+      })),
+    [entityHoverMap],
+  );
+
+  React.useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(
+      editor.state.tr.setMeta(entityHoverKey, {
+        enabled: showInlineHints,
+        entities: entityDict,
+      } satisfies EntityHoverMeta),
+    );
+  }, [editor, showInlineHints, entityDict]);
+
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-paper" style={styleVars}>
       {/* 专注段落样式内联注入：globals.css 不在本次改动范围 */}
@@ -558,7 +591,21 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId ?? ""} novelId={novelId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
+      <SelectionToolbar
+        editor={editor}
+        selection={selection}
+        chapterId={chapterId ?? ""}
+        novelId={novelId}
+        onAskAi={onAskAi}
+        hidden={selectionToolbarHidden}
+        entityHoverMap={entityHoverMap}
+      />
+      <EntityHoverCard
+        containerRef={scrollRef}
+        enabled={showInlineHints}
+        entityHoverMap={entityHoverMap}
+        suppressed={!selection.empty || Boolean(review) || Boolean(selectionToolbarHidden)}
+      />
       {memeTrigger && memeEnabled && editor ? (
         <MemePicker
           novelId={novelId}

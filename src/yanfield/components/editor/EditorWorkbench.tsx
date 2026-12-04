@@ -26,7 +26,7 @@ import { useVisualViewportVars } from "@/lib/ui/use-visual-viewport-vars";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
-import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter, type MemoryChapterState } from "@/lib/types";
+import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter, type EntityHoverEntry, type MemoryChapterState } from "@/lib/types";
 import { listenUniverseWorkbench } from "@/components/universe/open";
 import { type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
 import { listenReviewWorkbench } from "@/components/review/open";
@@ -108,6 +108,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   const memorySnapshotApi = useApi<{
     chapters?: Array<{ id: string; state: MemoryChapterState; dirtyReason?: string | null }>;
+    entityHoverMap?: Record<string, EntityHoverEntry>;
   }>(novelId ? `/api/memory/snapshot?novelId=${encodeURIComponent(novelId)}` : null);
   useDataChanged(() => {
     void memorySnapshotApi.refresh();
@@ -606,6 +607,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 onAskAi={requestAiFocus}
                 selectionToolbarHidden={narrowDrawer !== "none"}
                 memeEnabled={memeEnabled}
+                entityHoverMap={memorySnapshotApi.data?.entityHoverMap}
                 onExitImmersive={exitImmersive}
                 onSave={saveChapter}
                 review={review}

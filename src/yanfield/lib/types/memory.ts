@@ -333,3 +333,20 @@ export interface AssembledMemoryContext {
   systemConstraintBlock: string;
   contextBlocksMarkdown: string;
 }
+
+/** 沉浸态正文实体 Hover 浮卡数据（由 /api/memory/snapshot 一次性下发，0 额外请求） */
+export interface EntityHoverEntry {
+  id: string;
+  type: MemoryEntityType;
+  name: string;
+  aliases: string[];
+  location: string | null;
+  condition: string | null;
+  inventory: string[];
+  extra: Record<string, unknown>;
+  epistemic?: {
+    knownFacts: Array<{ id: string; summary: string; confidence: MemoryKnowledgeConfidence; sourceType: MemoryKnowledgeSourceType; seqOrder: number }>;
+    misinformedFacts: Array<{ id: string; summary: string; sourceType: MemoryKnowledgeSourceType; seqOrder: number; evidenceExcerpt?: string | null }>;
+    blindSpots: Array<{ id: string; summary: string }>;
+  };
+}

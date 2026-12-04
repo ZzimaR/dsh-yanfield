@@ -11,6 +11,7 @@ import { resolveTarget } from "@/lib/ai/engine";
 import { streamCompletion, type AiMessage } from "@/lib/ai/provider";
 import { getChapter, getSettings, listChapters, listCharacters, listNovels } from "@/lib/repo";
 import type {
+  EntityHoverEntry,
   MemoryChapterState,
   MemoryEntityRecord,
   MemoryFactRecord,
@@ -23,7 +24,7 @@ import type {
 import { uid } from "@/lib/ui/cn";
 import { getBookMemoryDb, hasBookMemoryDb, memoryTx } from "./db";
 import { flushBookLedgerFromDb } from "./disk-writer";
-import { queryRelevantHooks, replayWorldState } from "./replay";
+import { queryCharacterEpistemic, queryRelevantHooks, replayWorldState } from "./replay";
 import {
   getMemoryChapter,
   hashMemoryText,
@@ -741,6 +742,7 @@ export interface ChapterDiffReviewPayload {
   title: string;
   chapterState: MemoryChapterState;
   currentContentHash: string;
+  latestVerifiedSummary: string | null;
   diff: {
     id: string;
     diffVersion: number;
@@ -751,6 +753,7 @@ export interface ChapterDiffReviewPayload {
     proposal: ExtractionDiffProposal;
     warnings: string[];
   } | null;
+  pendingDiff: ChapterDiffReviewPayload["diff"];
   entities: Array<{ id: string; type: MemoryEntityRecord["type"]; name: string }>;
   facts: Array<{ id: string; summary: string; isSecret: boolean }>;
   hooks: Array<{ id: string; title: string; description: string; state: MemoryHookState }>;
@@ -763,6 +766,23 @@ export function getChapterDiffForReview(novelId: string, chapterId: string): Cha
   const db = getBookMemoryDb(novelId);
   const chapter = getMemoryChapter(novelId, chapterId);
   if (!chapter) {
+    const mainChapter = getChapter(chapterId);
+    if (mainChapter && mainChapter.novelId === novelId) {
+      return {
+        novelId,
+        chapterId: mainChapter.id,
+        seqOrder: mainChapter.orderIndex + 1,
+        title: mainChapter.title,
+        chapterState: "drafting",
+        currentContentHash: "",
+        latestVerifiedSummary: null,
+        diff: null,
+        pendingDiff: null,
+        entities: [],
+        facts: [],
+        hooks: [],
+      };
+    }
     throw new MemoryApiError(404, "CHAPTER_NOT_FOUND", `章节 ${chapterId} 不存在`);
   }
 
@@ -841,6 +861,12 @@ export function getChapterDiffForReview(novelId: string, chapterId: string): Cha
     .prepare("SELECT id, title, description, state FROM hooks WHERE state IN ('open', 'triggered') ORDER BY updated_at DESC")
     .all() as Array<{ id: string; title: string; description: string; state: MemoryHookState }>;
 
+  const latestVerifiedSummaryRow = db
+    .prepare(
+      "SELECT content FROM summaries WHERE level = 'chapter' AND chapter_id = ? AND status = 'verified' ORDER BY updated_at DESC LIMIT 1",
+    )
+    .get(chapterId) as { content: string } | undefined;
+
   return {
     novelId,
     chapterId: chapter.id,
@@ -848,7 +874,9 @@ export function getChapterDiffForReview(novelId: string, chapterId: string): Cha
     title: chapter.title,
     chapterState: chapter.state,
     currentContentHash: chapter.contentHash,
+    latestVerifiedSummary: latestVerifiedSummaryRow?.content ?? null,
     diff: diffPayload,
+    pendingDiff: diffPayload,
     entities,
     facts,
     hooks,
@@ -1150,10 +1178,69 @@ export function getBookMemorySnapshotView(novelId: string, targetSeq?: number, c
     "SELECT content FROM summaries WHERE level = 'chapter' AND chapter_id = ? AND status = 'verified' ORDER BY updated_at DESC LIMIT 1",
   );
 
+  // 构造 entityHoverMap（供编辑器 Hover 浮卡与划词按角色认知重写直读，0 额外请求）
+  const entityMetaRows = db
+    .prepare("SELECT id, type, name, aliases_json FROM entities WHERE is_archived = 0 ORDER BY id ASC")
+    .all() as Array<{ id: string; type: MemoryEntityRecord["type"]; name: string; aliases_json: string }>;
+  const entityHoverMap: Record<string, EntityHoverEntry> = {};
+  for (const row of entityMetaRows) {
+    const aliases = JSON.parse(row.aliases_json || "[]") as string[];
+    const replayed: Record<string, unknown> = worldState.entities[row.id] ?? {};
+    const location = typeof replayed.location === "string" && replayed.location.trim() ? replayed.location.trim() : null;
+    const condition = typeof replayed.condition === "string" && replayed.condition.trim() ? replayed.condition.trim() : null;
+    const rawInv = replayed.inventory;
+    const inventory = Array.isArray(rawInv)
+      ? rawInv.map((item) => String(item).trim()).filter(Boolean)
+      : typeof rawInv === "string" && rawInv.trim()
+        ? [rawInv.trim()]
+        : [];
+    const extra: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(replayed)) {
+      if (k !== "location" && k !== "condition" && k !== "inventory" && v !== undefined && v !== null && v !== "") {
+        extra[k] = v;
+      }
+    }
+    const entry: EntityHoverEntry = {
+      id: row.id,
+      type: row.type,
+      name: row.name,
+      aliases,
+      location,
+      condition,
+      inventory,
+      extra,
+    };
+    if (row.type === "character") {
+      const ep = queryCharacterEpistemic(db, row.id, resolvedSeq);
+      entry.epistemic = {
+        knownFacts: ep.knownFacts.map((f) => ({
+          id: f.id,
+          summary: f.summary,
+          confidence: f.confidence,
+          sourceType: f.sourceType,
+          seqOrder: f.seqOrder,
+        })),
+        misinformedFacts: ep.misinformedFacts.map((f) => ({
+          id: f.id,
+          summary: f.summary,
+          sourceType: f.sourceType,
+          seqOrder: f.seqOrder,
+          evidenceExcerpt: f.evidenceExcerpt ?? null,
+        })),
+        blindSpots: ep.blindSpots.map((b) => ({
+          id: b.id,
+          summary: b.summary,
+        })),
+      };
+    }
+    entityHoverMap[row.id] = entry;
+  }
+
   return {
     novelId,
     targetSeq: resolvedSeq,
     worldState,
+    entityHoverMap,
     hooks,
     chapters: chapters.map((c) => {
       const sRow = summaryStmt.get(c.id) as { content: string } | undefined;
