@@ -8,6 +8,7 @@ export const settings: Record<string, TranslateValue> = {
   "砚田更新": "Yanfield updates",
   "砚田有新版本 v{version}": "Yanfield v{version} is available",
   "当前版本 v{version}": "Current version v{version}",
+  "更新 v{version}": "Update v{version}",
   "前往插件更新": "Open plugin updates",
   "查看发布记录": "View releases",
   "关闭此版本的提示": "Dismiss this version’s notice",

@@ -236,8 +236,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     repo.addAiLog({novelId:novel.id,chapterId:request.chapterId||null,feature:"custom",provider:run.provider,model:run.model,cachedInputTokens:run.usage.cachedInputTokens,cacheReportedInputTokens:run.usage.cacheReportedInputTokens,promptTokens:run.usage.promptTokens,completionTokens:run.usage.completionTokens,latencyMs:run.usage.latencyMs,status:run.status==="aborted"?"aborted":run.status==="error"||run.incomplete?"error":"ok",error:run.error,promptPreview:request.message.slice(0,600),responsePreview:run.summary.slice(0,600)});
     repo.recordAiTokens(run.usage.totalTokens);
   }
-  yield {type:"agent",run};
   if (retired.length) yield { type: "agent-retired", runs: retired };
+  yield {type:"agent",run};
   if (restoredRetry) yield { type: "agent-retry-restored", run: restoredRetry };
   yield {type:"done",usage:run.usage};
 }

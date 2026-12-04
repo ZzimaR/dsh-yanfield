@@ -3,6 +3,7 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
+import { insertionTitle, placementFromRequest } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
 import { applyProsePatches, editProse, prepareProseEdit, writerPlainText } from "./prose-edit"
@@ -10,7 +11,7 @@ import { proseHtml } from "./schema"
 import { propose, validateLinks } from "./store"
 import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
-import type { AgentRequest, AgentRun, Fields } from "./types"
+import type { AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
@@ -46,9 +47,30 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       throw new Error("改正文前请先读取目标章节")
     }
     const source = candidate ? candidateContext(candidate) : seen ?? (id ? read("chapter", id, false) : null)
+    let insertion: ChapterInsertion | undefined
+    let newTitle: string | undefined
+    if (mode === "rewrite" && input.insert && id) throw new Error("插入位置仅用于新建章节")
     if (!id && mode === "rewrite") {
-      validateLinks("chapter", { volumeId: input.volumeId }, novel.id, null)
-      if (input.title && workspace.chapters.some(({ chapter }) => chapter.title === input.title && chapter.volumeId === (input.volumeId ?? null))) {
+      const position = placementFromRequest(request.message, run.chapterId, workspace.chapters.map(({ chapter }) => chapter.id))
+      const equivalent = input.insert && position.equivalentAfter &&
+        input.insert.anchorId === position.equivalentAfter && input.insert.placement === "after";
+      if (position.placement && (!position.anchorId || (input.insert && !equivalent &&
+          (input.insert.anchorId !== position.anchorId || input.insert.placement !== position.placement)))) {
+        throw new Error("请核对新章的插入位置")
+      }
+      const placement = position.placement && position.anchorId
+        ? { anchorId: position.anchorId, placement: position.placement } : input.insert
+      if (position.required && !placement) throw new Error("请核对新章的插入位置")
+      if (placement) {
+        const anchor = workspace.chapters.find(({ chapter }) => chapter.id === placement.anchorId)?.chapter
+        if (!anchor || (input.volumeId !== undefined && input.volumeId !== anchor.volumeId)) throw new Error("请核对新章的插入位置")
+        insertion = { ...placement, anchorTitle: anchor.title, volumeId: anchor.volumeId }
+      } else {
+        validateLinks("chapter", { volumeId: input.volumeId }, novel.id, null)
+      }
+      newTitle = insertion ? insertionTitle(input.title, request.locale === "en" ? "New chapter" : "新章") : input.title
+      const volumeId = insertion ? insertion.volumeId : input.volumeId ?? null
+      if (newTitle && workspace.chapters.some(({ chapter }) => chapter.title === newTitle && chapter.volumeId === volumeId)) {
         throw new Error("章节标题或序号已被占用")
       }
     }
@@ -59,7 +81,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     }
 
     const proposedNewCount = run.changes.filter(change => change.kind === "chapter" && !change.targetId && change.state === "pending").length
-    const title = mode === "rewrite" && !actualId && !candidate ? input.title ?? `第 ${workspace.chapters.length + proposedNewCount + 1} 章`
+    const title = mode === "rewrite" && !actualId && !candidate ? newTitle ?? `第 ${workspace.chapters.length + proposedNewCount + 1} 章`
       : String(source?.title ?? candidate?.title ?? "")
     if (mode !== "patch" && generations++ >= 6) throw new Error("已达到本轮写作次数上限，请审阅现有候选")
     const words = (mode === "patch" ? undefined : input.words) ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : 2000)
@@ -153,7 +175,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
             }
           }
           signal?.throwIfAborted()
-          const prose = writerPlainText(output, title)
+          const prose = writerPlainText(writerPlainText(output, mode === "rewrite" ? input.title ?? title : title), title)
           if (countWords(prose) > countWords(best)) best = prose
           if (!minimumWords || countWords(best) >= minimumWords) break
           if (!attempt && best) {
@@ -176,7 +198,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     if (content === sourceHtml) return { unchanged: true, title }
     signal?.throwIfAborted()
     const change = candidate ?? propose(run, "chapter", actualId, actualId
-      ? { content } : { title, content, volumeId: mode === "rewrite" ? input.volumeId ?? null : null }, instruction, title, undefined, false)
+      ? { content } : { title, content, volumeId: insertion ? insertion.volumeId : mode === "rewrite" ? input.volumeId ?? null : null }, instruction, title, undefined, false)
+    if (insertion) change.chapterInsertion = insertion
     if (candidate) change.after = { ...change.after, content }
     if (copiedPrior && previous && draft) {
       const dependents = previous.changes.filter(child => (child.state === "pending" || (request.retryRunId && child.supersededBy === request.retryRunId)) &&
@@ -201,7 +224,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     workspace.chapterPages.delete(change.id)
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
-    return { changeId: change.id, title, state: "pending", words: countWords(content), generatedWords: generated,
+    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content), generatedWords: generated,
       ...(mode === "append" && !config.outlineOnly && stripHtml(appendBase) ? { usedManuscriptTail: true } : {}),
       ...(minimumWords ? { minimumWords, targetWords, mode } : {}) }
   }

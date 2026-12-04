@@ -39,11 +39,18 @@ export interface ChapterBatchAction {
     proseBase?: string
   }[]
 }
+export interface ChapterInsertion {
+  anchorId: string;
+  anchorTitle: string;
+  volumeId: string | null;
+  placement: "before" | "after";
+}
 export interface AgentChange {
   id: string;
   kind: EntityKind;
   /** Omitted for create/update. Chapter deletion also records its directory position. */
   op?: "delete";
+  chapterInsertion?: ChapterInsertion;
   chapterSplit?: ChapterSplit;
   chapterDirectory?: ChapterDirectoryAction;
   chapterPair?: ChapterPairAction;

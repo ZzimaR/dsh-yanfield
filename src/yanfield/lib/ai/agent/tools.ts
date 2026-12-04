@@ -67,6 +67,8 @@ export const proseSchema = z.discriminatedUnion("mode", [
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional(),
+    insert: z.strictObject({ anchorId: id, placement: z.enum(["before", "after"]) }).optional()
+      .describe("Required when inserting a new chapter relative to an existing chapter. The new chapter inherits that chapter’s volume."),
   }),
 ])
 export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id, reason })

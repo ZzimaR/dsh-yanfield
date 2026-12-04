@@ -369,6 +369,8 @@ export const ai: Record<string, TranslateValue> = {
   "原文依据 · {count}": "Source · {count}",
   "云端会话暂不可用": "Cloud sessions are unavailable right now",
   "查看改动": "View changes",
+  "插入到「{title}」之前": "Insert before “{title}”",
+  "插入到「{title}」之后": "Insert after “{title}”",
   "查看改动 · {title}": "View changes · {title}",
   "此轮有候选已被新版替换": "A newer draft replaced a proposal from this turn",
   "重新生成未替换原回复": "Regeneration kept the previous reply",

@@ -7,7 +7,8 @@ import { applyBlockDiff, diffBlocks } from "@/lib/diff/blocks";
 import type { AgentChange, AgentRun, EntityKind, Fields } from "./types";
 import { agentLinkField, agentLinkKey, type AgentLinkKind } from "./links";
 import { applyChapterSplit, undoChapterSplit } from "./chapter-split";
-import { applyChapterDirectoryAction, chapterDependencies, undoChapterDirectoryAction } from "./chapter-directory";
+import { checkInsertionUndo, insertionPosition, placeInsertedChapter } from "./chapter-insertion";
+import { applyChapterDirectoryAction, chapterDependencies, reindexChapters, undoChapterDirectoryAction } from "./chapter-directory";
 import { applyChapterPair, undoChapterPair } from "./chapter-pair";
 import { applyChapterBatch, undoChapterBatch } from "./chapter-batch";
 import { isChapterOperation } from "./types";
@@ -302,8 +303,9 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       const change = value.changes.find(c=>c.id===choice.id);
       const deleting = change?.op==="delete";
       const depth = deleting && change.kind==="world" ? worldDepth(change.targetId,value.novelId) : 0;
-      return {choice,priority:deleting?0:change?.kind==="chapter"?2:1,depth};
-    }).sort((a,b)=>b.priority-a.priority || b.depth-a.depth).map(x=>x.choice);
+      return {choice,priority:deleting?0:change?.chapterInsertion?3:change?.kind==="chapter"?2:1,depth,
+        draftOrder: change?.chapterInsertion ? value.changes.indexOf(change) : 0};
+    }).sort((a,b)=>b.priority-a.priority || b.depth-a.depth || a.draftOrder-b.draftOrder).map(x=>x.choice);
     for (const choice of ordered) {
       if (seen.has(choice.id)) throw new ApiError("改动重复",400);
       seen.add(choice.id);
@@ -365,13 +367,22 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
         const list = change.kind==="world" ? repo.listWorld(value.novelId) : change.kind==="character" ? repo.listCharacters(value.novelId) : change.kind==="location" ? repo.listLocations(value.novelId) : repo.listForeshadows(value.novelId);
         if (list.some(c=>String("name" in c ? c.name : c.title).trim()===name.trim())) throw new ApiError(`「${name}」已存在，请修改已有资料`,409);
       }
+      if (change.chapterInsertion) {
+        if (target || patch.volumeId !== change.chapterInsertion.volumeId) throw new ApiError("请核对新章的插入位置", 400);
+        insertionPosition(value.novelId, change.chapterInsertion);
+      }
       if (!target && change.kind==="chapter") {
         const volumeId=patch.volumeId??null;
         const chapters=repo.listChapters(value.novelId).filter(c=>c.volumeId===volumeId);
         if (chapters.some(c=>c.title===patch.title || c.orderIndex===patch.orderIndex)) throw new ApiError("章节标题或序号已被占用",409);
         patch.orderIndex=patch.orderIndex ?? Math.max(-1,...chapters.map(c=>c.orderIndex))+1;
       }
-      const saved=write(change.kind,target||null,value.novelId,patch);
+      let saved=write(change.kind,target||null,value.novelId,patch);
+      if (change.chapterInsertion) {
+        placeInsertedChapter(value.novelId, String(saved.id), change.chapterInsertion);
+        saved = readEntity("chapter", String(saved.id), value.novelId)!;
+        patch.orderIndex = saved.orderIndex;
+      }
       change.saved=saved; change.appliedId=String(saved.id); change.state="applied";
       // For singleton documents, targetId is the parent identity, not the row identity.
       if (["blueprint","outline","volume-outline"].includes(change.kind)) change.appliedId=target!;
@@ -386,21 +397,32 @@ export function undoChanges(id: string): AgentRun {
   return tx(()=>{
     const value=getRun(id);
     const deleted:AgentChange[]=[];
-    for (const c of [...value.changes].reverse()) {
+    const reversed = [...value.changes].reverse();
+    const undoOrder = [...reversed.filter(change => !change.chapterInsertion), ...reversed.filter(change => change.chapterInsertion)];
+    for (const c of undoOrder) {
       if (c.state!=="applied" || !c.appliedId) continue;
       if (c.chapterSplit) { undoChapterSplit(value, c); continue; }
       if (c.chapterDirectory) { undoChapterDirectoryAction(value, c); continue; }
       if (c.chapterPair) { undoChapterPair(value, c); continue; }
       if (c.chapterBatch) { undoChapterBatch(value, c); continue; }
       if (c.op==="delete") { deleted.push(c); continue; }
-      if (!sameFields(readEntity(c.kind,c.appliedId,value.novelId),c.saved)) throw new ApiError(`「${c.title}」已有后续修改，不能覆盖撤回`,409);
+      const current = readEntity(c.kind,c.appliedId,value.novelId);
+      // Insertions reindex nearby chapters without editing their manuscript or timestamps.
+      const changed = c.chapterInsertion && current && c.saved
+        ? !sameFields({ ...current, orderIndex: undefined }, { ...c.saved, orderIndex: undefined })
+        : c.kind === "chapter" && c.before && current && c.saved
+          ? Object.keys(c.after).some(key => !sameFields(current[key], c.saved?.[key]))
+          : !sameFields(current,c.saved);
+      if (changed) throw new ApiError(`「${c.title}」已有后续修改，不能覆盖撤回`,409);
       if (c.before) {
         const patch=Object.fromEntries(Object.keys(c.after).map(k=>[k,c.before![k]]));
         write(c.kind,c.appliedId,value.novelId,patch);
       } else {
         if (c.kind==="chapter") {
           if (chapterDependencies(c.appliedId).length) throw new ApiError("新章已有后续关联资料，请先处理关联后再撤回",409);
+          const remaining = c.chapterInsertion ? checkInsertionUndo(value.novelId, c) : undefined;
           repo.deleteChapter(c.appliedId);
+          if (remaining) reindexChapters(value.novelId, remaining);
         } else if (c.kind==="world") {
           if (repo.listWorld(value.novelId).some(w=>w.parentId===c.appliedId)) throw new ApiError("新设定已有子级，不能撤回",409);
           repo.deleteWorld(c.appliedId);

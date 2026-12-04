@@ -182,6 +182,10 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
         <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{c.title||tr("章节正文")}</button>
         <span className="shrink-0 text-[10px] text-ink-3">{c.state==="applied"?tr("已应用"):c.state==="reverted"?tr("已撤回"):c.state==="rejected"?tr("已丢弃"):beforeWords?tr("修改"):tr("新建")}</span>
       </div>
+      {c.chapterInsertion ? <p className="mt-1 text-[11px] text-ink-3">{tr(
+        c.chapterInsertion.placement === "before" ? "插入到「{title}」之前" : "插入到「{title}」之后",
+        { title: c.chapterInsertion.anchorTitle },
+      )}</p> : null}
       <div className="my-2 flex items-center justify-between text-[10px] text-ink-4">
         <span>{run.model}</span>
         <span className="tabular-nums">{beforeWords?tr("{before} → {after} 字",{before:beforeWords,after:afterWords}):tr("{count} 字",{count:afterWords})}{beforeWords?tr("（{delta}）",{delta:`${delta>0?"+":""}${delta}`}):""}</span>

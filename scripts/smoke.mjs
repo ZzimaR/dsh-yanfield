@@ -767,6 +767,54 @@ try {
   assert.equal(outlineOnly.steps[0].manuscriptChars, undefined)
   assert.equal(outlineOnly.steps[1].usedManuscriptTail, undefined)
   assert.equal((await apply(outlineOnly, outlineOnly.changes)).status, 200)
+  const insertBook = (await api("POST", "/novels", { title: "Insertion fixture" })).data
+  const insertVolume = (await api("POST", "/volumes", { novelId: insertBook.id, title: "Volume one" })).data
+  const [leftNeighbor, rightNeighbor, lastChapter] = await Promise.all([
+    ["第一章 开场", "<p>First scene.</p>"],
+    ["第二章 旧稿", "<p>Old opening.</p>"],
+    ["第三章 尾声", "<p>Last scene.</p>"],
+  ].map(async ([title, content], orderIndex) => (await api("POST", "/chapters", {
+    novelId: insertBook.id, volumeId: insertVolume.id, title, content, orderIndex,
+  })).data))
+  const insertContext = { novelId: insertBook.id, chapterId: leftNeighbor.id }
+  const insertPrompt = "在第二章之前再写点，然后修改旧稿开头。"
+  const editNeighbor = [tool("read", { kind: "chapter", id: rightNeighbor.id }),
+    proseChange(rightNeighbor.id, "Old opening.", "New opening.")]
+  const inserted = await agentRun(insertPrompt, [
+    ...editNeighbor,
+    tool("edit_prose", { mode: "rewrite", title: "第二章 插曲", instruction: "Draft the interlude." }),
+    "第二章 插曲\nThe river turned.", reply,
+  ], insertContext)
+  const insertion = inserted.changes.find(change => change.chapterInsertion)
+  assert.deepEqual(insertion.chapterInsertion, { anchorId: rightNeighbor.id, anchorTitle: rightNeighbor.title, volumeId: insertVolume.id, placement: "before" })
+  assert.equal(insertion.title, "插曲")
+  const applyInsertion = (value, selections) => api("POST", `/ai/agent/${value.id}/apply`,
+    { novelId: insertBook.id, selections: selections.map(({ id }) => ({ id })) })
+  const order = async () => (await api("GET", `/novels/${insertBook.id}/tree`)).data.volumes[0].chapters.map(c => [c.title, c.content])
+  const initialOrder = [leftNeighbor, rightNeighbor, lastChapter].map(c => [c.title, c.content])
+  assert.deepEqual(await order(), initialOrder)
+  await api("PATCH", `/chapters/${rightNeighbor.id}`, { title: "Renamed anchor" })
+  assert.equal((await applyInsertion(inserted, inserted.changes)).status, 409)
+  assert.equal((await order())[1][1], rightNeighbor.content)
+  await api("PATCH", `/chapters/${rightNeighbor.id}`, { title: rightNeighbor.title })
+  assert.equal((await applyInsertion(inserted, inserted.changes)).status, 200)
+  assert.deepEqual(await order(), [initialOrder[0], ["插曲", "<p>The river turned.</p>"],
+    [rightNeighbor.title, "<p>New opening.</p>"], initialOrder[2]])
+  assert.equal((await api("POST", `/ai/agent/${inserted.id}/apply`, { novelId: insertBook.id, op: "undo" })).status, 200)
+  assert.deepEqual(await order(), initialOrder)
+  const unplaced = await agentRun("插入一章新正文。", [
+    tool("edit_prose", { mode: "rewrite", title: "Unplaced", instruction: "Draft a chapter." }), reply,
+  ], insertContext)
+  assert.equal(unplaced.incomplete, 1)
+  assert.equal(unplaced.changes.length, 0)
+  const explicit = await agentRun("Insert an interlude.", [
+    tool("edit_prose", { mode: "rewrite", title: "Interlude", instruction: "Draft an interlude.",
+      insert: { anchorId: leftNeighbor.id, placement: "after" } }),
+    "A bell rang.", reply,
+  ], insertContext)
+  assert.equal((await applyInsertion(explicit, explicit.changes)).status, 200)
+  assert.deepEqual((await order()).map(([title]) => title), [leftNeighbor.title, "Interlude", rightNeighbor.title, lastChapter.title])
+  await api("DELETE", `/novels/${insertBook.id}`)
   const replyCard = (await api("POST", "/characters", { novelId, name: "Fen at the ferry" })).data
   const namedSources = await agentRun("Find the chapter and character card.", [
     tool("read", { kind: "chapter", id: revisionChapter.id }),

@@ -14,7 +14,7 @@ const referenceFields = new Set([
 const referenceObjects = new Set([
   "requestContext", "snapshot", "fields", "mentions", "before", "after", "saved", "relations", "changes",
   "evidence", "references", "replySources", "steps", "targets", "payload", "archive",
-  "chapterSplit", "chapterDirectory", "chapterPair", "chapterBatch", "entries", "duplicateIn", "second", "existing", "orderBefore", "orderAfter",
+  "chapterInsertion", "chapterSplit", "chapterDirectory", "chapterPair", "chapterBatch", "entries", "duplicateIn", "second", "existing", "orderBefore", "orderAfter",
 ])
 
 // Follow the structured links used by proposals and chat actions. Manuscript, chat and note text
