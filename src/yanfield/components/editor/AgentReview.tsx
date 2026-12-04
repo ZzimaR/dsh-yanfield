@@ -138,7 +138,14 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><FilePenLine className="size-4"/></span>
         <div className="min-w-0 flex-1 font-sans">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-[13px] font-medium text-ink">{pending?tr("审阅修订"):tr("修订存档")}</span><span className="text-[10px] tabular-nums text-ink-4">{pending?tr("{reviewed} / {total} 已审阅",{reviewed,total:units.length}):tr("{n} 处改动",{n:units.length,count:units.length})}</span></div>
-          <p data-testid="review-target-title" className="mt-1 break-words text-[12px] font-medium text-ink">{scopeTitle === undefined ? "" : chapterLabel(scopeTitle, positionNumber, tr)}</p>
+          <div className="mt-1 flex items-baseline gap-2">
+            {positionNumber === undefined ? null : (
+              <span className="shrink-0 text-[11px] tabular-nums text-ink-3" title={tr("全书第 {n} 章", { n: positionNumber })}>{positionNumber}</span>
+            )}
+            <p data-testid="review-target-title" className="min-w-0 break-words text-[12px] font-medium text-ink">
+              {scopeTitle === undefined ? "" : scopeTitle || tr("未命名章节")}
+            </p>
+          </div>
           {pending && !scopeChapterId ? <p className="mt-1 text-[11px] text-ink-3">{insertion
             ? tr(insertion.placement === "before" ? "新章将插在「{title}」之前" : "新章将插在「{title}」之后", { title: chapterLabel(insertion.anchorTitle, chapterPosition(chapterIds, insertion.anchorId), tr) })
             : tr("待新建章节")}</p> : null}

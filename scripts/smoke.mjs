@@ -878,6 +878,10 @@ try {
     },
     (messages) => {
       assert.equal(chapterReceipt(messages).items[0].id, leftNeighbor.id)
+      return tool("search", { kind: "chapter", query: "０７" })
+    },
+    (messages) => {
+      assert.deepEqual(chapterReceipt(messages).items.map(({ id, chapterNumber }) => [id, chapterNumber]), [[leftNeighbor.id, 7]])
       return tool("read", { kind: "chapter", id: leftNeighbor.id })
     },
     proseChange(leftNeighbor.id, "First scene.", "Correct chapter seven."),

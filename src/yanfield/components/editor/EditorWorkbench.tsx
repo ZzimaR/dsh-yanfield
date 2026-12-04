@@ -10,7 +10,6 @@ import { AiTaskBar } from "@/components/ai/AiTaskBar";
 import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
-import { volumeLabel } from "@/lib/editor/volume-label";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
 import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
@@ -814,8 +813,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           <EditorHeader
             novelId={novelId}
             novel={tree?.novel ?? null}
-            volumeTitle={headerVolume ? volumeLabel(headerVolume.title, volumeIndex + 1, tr) : null}
-            title={reviewTarget ? chapterLabel(reviewTarget.title, reviewPosition, tr) : chapterId ? chapterLabel(title, titlePosition, tr) : ""}
+            volumeTitle={headerVolume ? headerVolume.title || tr("未命名卷") : null}
+            volumePosition={headerVolume ? volumeIndex + 1 : undefined}
+            reviewPosition={reviewPosition}
+            title={reviewTarget?.title ?? title}
             reviewing={Boolean(reviewTarget)}
             saveState={activeRecovery ? "dirty" : saveState}
             lastSavedAt={lastSavedAt}

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { chapterName } from "@/lib/editor/chapter-label";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -174,7 +173,6 @@ export function EditorCanvas(props: EditorCanvasProps) {
   } = props;
 
   const tr = useT();
-  const [editingTitle, setEditingTitle] = React.useState(false);
 
   const pendingReview = Boolean(review?.run.changes.some(c => c.id === review.changeId && c.state === "pending"));
 
@@ -423,24 +421,24 @@ export function EditorCanvas(props: EditorCanvasProps) {
           data-inline-hints={showInlineHints ? "on" : "off"}
         >
           {!pendingReview ? <>
-          {chapterNumber === undefined ? null : (
-            <div className={cn("mb-1.5 text-xs font-medium tabular-nums text-ink-3", immersive && "text-center")}>
-              {tr("第 {n} 章", { n: chapterNumber })}
-            </div>
-          )}
-          <input
-            value={editingTitle ? title : chapterName(title)}
-            onFocus={() => setEditingTitle(true)}
-            onBlur={() => setEditingTitle(false)}
-            onChange={(event) => onTitleChange(event.target.value)}
-            placeholder={tr("未命名章节")}
-            aria-label={tr("章节标题")}
-            className={cn(
-              "w-full border-0 bg-transparent font-serif text-[26px] font-semibold leading-tight tracking-wide text-ink sm:text-[30px]",
-              "outline-none placeholder:text-ink-4",
-              immersive && "text-center",
+          <div className="flex items-baseline gap-3">
+            {chapterNumber === undefined ? null : (
+              <span className="shrink-0 text-sm tabular-nums text-ink-3" title={tr("全书第 {n} 章", { n: chapterNumber })}>
+                {chapterNumber}
+              </span>
             )}
-          />
+            <input
+              value={title}
+              onChange={(event) => onTitleChange(event.target.value)}
+              placeholder={tr("未命名章节")}
+              aria-label={tr("章节标题")}
+              className={cn(
+                "min-w-0 flex-1 border-0 bg-transparent font-serif text-[26px] font-semibold leading-tight tracking-wide text-ink sm:text-[30px]",
+                "outline-none placeholder:text-ink-4",
+                immersive && "text-center",
+              )}
+            />
+          </div>
 
           {immersive ? (
             <div className="mb-8 mt-3 flex items-center justify-center gap-3 text-[11.5px] text-ink-4">

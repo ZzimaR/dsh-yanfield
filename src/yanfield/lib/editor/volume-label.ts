@@ -17,5 +17,5 @@ export function volumeLabel(title: string, position: number, tr: Translate): str
   const name = volumeName(title)
   if (position < 1) return name || tr("未命名卷")
   const number = tr("第 {index} 卷", { index: position })
-  return name ? `${number} · ${name}` : number
+  return name ? `${number} ${name}` : number
 }

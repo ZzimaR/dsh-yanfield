@@ -27,10 +27,9 @@ import { cn, formatWords } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
 import { CHAPTER_STATUS_LABEL, type Chapter } from "@/lib/types";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
-import { chapterLabel, suggestedChapterName } from "@/lib/editor/chapter-label";
+import { suggestedChapterName } from "@/lib/editor/chapter-label";
 import { suggestedVolumeName, volumeLabel } from "@/lib/editor/volume-label";
-import { flattenChapters, volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
-import { STATUS_DOT_CLASS } from "./StatusMenu";
+import { flattenChapters, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { PromptDialog } from "./PromptDialog";
 import { useT } from "@/lib/i18n";
 
@@ -210,6 +209,7 @@ export function ChapterTree({
   const volumes = tree?.volumes ?? [];
   const looseChapters = tree?.looseChapters ?? [];
   const totalChapters = volumes.reduce((sum, volume) => sum + volume.chapters.length, 0) + looseChapters.length;
+  const chapterNumberWidth = `${Math.max(2, String(totalChapters).length)}ch`;
   const isEmpty = !loading && totalChapters === 0 && volumes.length === 0;
 
   // 当前章节滚进可视区（切章/树刷新后）
@@ -347,7 +347,8 @@ export function ChapterTree({
 
   const renderChapterRow = (chapter: Chapter, siblings: Chapter[], index: number): React.ReactNode => {
     const active = chapter.id === currentChapterId;
-    const label = chapterLabel(chapter.title, chapterNumbers.get(chapter.id), tr);
+    const position = chapterNumbers.get(chapter.id);
+    const title = chapter.title || tr("未命名章节");
     const showLine = !descending && drop?.kind === "chapter" && drop.volumeId === chapter.volumeId && drop.insertAt === index;
     return (
       <div
@@ -372,17 +373,13 @@ export function ChapterTree({
           dropChapterAt(chapter.volumeId, insertAt);
         }}
         className={cn(
-          "group flex items-center gap-0.5 rounded-sm pr-0.5 transition-colors duration-150 motion-reduce:transition-none",
+          "flex items-center gap-1 rounded-md px-1 transition-colors duration-150 motion-reduce:transition-none",
           active ? "bg-accent-soft" : "hover:bg-surface-2",
           showLine && "shadow-[inset_0_2px_0_0_var(--color-accent)]",
           draggingId === chapter.id && "opacity-50",
         )}
       >
-        {descending ? (
-          <span className="flex items-center px-0.5 text-ink-4/40" aria-hidden>
-            <GripVertical className="size-3.5" />
-          </span>
-        ) : (
+        {!descending ? (
           <span
             draggable
             aria-label={tr("拖动调整章节顺序")}
@@ -390,39 +387,36 @@ export function ChapterTree({
             onDragStart={(event) => beginDrag(event, { kind: "chapter", id: chapter.id, volumeId: chapter.volumeId }, chapter.title)}
             onDragEnd={endDrag}
             {...touchGrip({ kind: "chapter", id: chapter.id, volumeId: chapter.volumeId })}
-            className="flex cursor-grab touch-none items-center px-0.5 text-ink-4 active:cursor-grabbing"
+            className="flex w-4 shrink-0 cursor-grab touch-none items-center justify-center self-stretch text-ink-3 hover:text-ink active:cursor-grabbing"
           >
             <GripVertical className="size-3.5" />
           </span>
-        )}
+        ) : <span aria-hidden className="w-4 shrink-0" />}
         <button
           type="button"
           ref={active ? activeRef : undefined}
           onClick={() => onSelectChapter(chapter.id)}
           onDoubleClick={() => setPrompt({ kind: "rename-chapter", chapter })}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1 py-[7px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          aria-current={active ? "true" : undefined}
+          aria-label={position === undefined ? title : tr("全书第 {n} 章，{title}", { n: position, title })}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           title={tr("{title} · {status} · 双击重命名", {
-            title: label,
+            title,
             status: tr(CHAPTER_STATUS_LABEL[chapter.status]),
           })}
         >
-          <span
-            className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT_CLASS[chapter.status])}
-            aria-hidden
-          />
-          <span
-            className={cn(
-              "min-w-0 truncate text-[12px] leading-5",
-              active ? "font-medium text-accent" : "text-ink-2",
-            )}
-          >
-            {label}
+          <span aria-hidden className="shrink-0 text-right text-[11px] tabular-nums text-ink-3" style={{ width: chapterNumberWidth }}>
+            {position}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={cn("block truncate text-[13px] font-medium leading-5", active ? "text-accent" : "text-ink-2")}>
+              {title}
+            </span>
+            <span className="block truncate text-[10.5px] leading-4 tabular-nums text-ink-3">
+              {tr("{words} 字", { words: formatWords(chapter.wordCount) })}
+            </span>
           </span>
         </button>
-        <span className="shrink-0 pl-0.5 pr-1 text-[10.5px] tabular-nums text-ink-4">
-          {chapter.wordCount > 0 ? formatWords(chapter.wordCount) : ""}
-        </span>
-        {/* 「⋯」菜单常显：避免 hover 才出现导致点不中/被布局变化顶走 */}
         <div className="shrink-0">
           <Dropdown
             align="end"
@@ -478,7 +472,7 @@ export function ChapterTree({
 
     const volumeLine = drop?.kind === "volume" && drop.insertAt === index;
     return (
-      <div key={volume.id} className="mb-1">
+      <div key={volume.id} className="mb-3">
         <div
           onDragOver={(event) => {
             if (descending) return;
@@ -511,17 +505,12 @@ export function ChapterTree({
           data-volume-id={volume.id}
           data-count={volume.chapters.length}
           className={cn(
-            "group flex items-center gap-0.5 rounded-sm pr-0.5 transition-colors duration-150 motion-reduce:transition-none",
-            isCurrentVolume ? "bg-surface-2" : "hover:bg-surface-2",
+            "flex items-center gap-1 rounded-md px-1 transition-colors duration-150 hover:bg-surface-2 motion-reduce:transition-none",
             volumeLine && "shadow-[inset_0_2px_0_0_var(--color-accent)]",
             draggingId === volume.id && "opacity-50",
           )}
         >
-          {descending ? (
-            <span className="flex items-center pl-0.5 text-ink-4/40" aria-hidden>
-              <GripVertical className="size-3.5" />
-            </span>
-          ) : (
+          {!descending ? (
             <span
               draggable
               aria-label={tr("拖动调整卷顺序")}
@@ -529,11 +518,11 @@ export function ChapterTree({
               onDragStart={(event) => beginDrag(event, { kind: "volume", id: volume.id }, volume.title)}
               onDragEnd={endDrag}
               {...touchGrip({ kind: "volume", id: volume.id })}
-              className="flex cursor-grab touch-none items-center pl-0.5 text-ink-4 active:cursor-grabbing"
+              className="flex w-4 shrink-0 cursor-grab touch-none items-center justify-center self-stretch text-ink-3 hover:text-ink active:cursor-grabbing"
             >
               <GripVertical className="size-3.5" />
             </span>
-          )}
+          ) : <span aria-hidden className="w-4 shrink-0" />}
           <button
             type="button"
             onClick={(event) => {
@@ -546,7 +535,7 @@ export function ChapterTree({
             }}
             aria-expanded={!isCollapsed}
             aria-current={isCurrentVolume ? "true" : undefined}
-            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             title={tr("单击展开，双击重命名")}
           >
             <span
@@ -560,18 +549,20 @@ export function ChapterTree({
                 <path d="M4 6l4 4 4-4H4z" />
               </svg>
             </span>
+            <span className={cn("shrink-0 text-[13px] font-semibold tabular-nums", isCurrentVolume ? "text-ink" : "text-ink-2")}>
+              {tr("第{n}卷", { n: descending ? volumes.length - index : index + 1 })}
+            </span>
             <span
               className={cn(
                 "min-w-0 truncate text-[13px] font-semibold tracking-wide",
                 isCurrentVolume ? "text-ink" : "text-ink-2",
               )}
             >
-              {volumeLabel(volume.title, descending ? volumes.length - index : index + 1, tr)}
+              {volume.title || tr("未命名卷")}
             </span>
             <span className="ml-auto shrink-0 pl-1 text-[10.5px] tabular-nums text-ink-4">
-              {tr("{n} 章 · {words}", {
+              {tr("{n} 章", {
                 n: volume.chapters.length,
-                words: volumeWordCount(volume) > 0 ? formatWords(volumeWordCount(volume)) : "—",
                 count: volume.chapters.length,
               })}
             </span>
@@ -590,7 +581,7 @@ export function ChapterTree({
           </div>
         </div>
         {isCollapsed ? null : (
-          <div className="mt-1 space-y-0.5 border-l border-line/70 pl-1.5">
+          <div className="my-0.5 space-y-0.5 pl-1">
             {volume.chapters.length === 0 ? (
               <button
                 type="button"
@@ -648,16 +639,16 @@ export function ChapterTree({
           {tr("新建章")}
         </Button>
         <div className="ml-auto flex items-center">
-          <Button
-            variant="ghost"
+          <IconButton
+            label={tr(descending ? "正序" : "倒序")}
             size="sm"
-            className={cn("whitespace-nowrap", descending && "text-accent")}
-            icon={<ArrowUpDown className="size-3.5" />}
             title={tr("切换正序/倒序")}
+            aria-pressed={descending}
+            className={cn(descending && "text-accent")}
             onClick={() => setDescending((value) => !value)}
           >
-            {tr(descending ? "正序" : "倒序")}
-          </Button>
+            <ArrowUpDown className="size-3.5" />
+          </IconButton>
         </div>
       </div>
 
@@ -741,7 +732,7 @@ export function ChapterTree({
                   </div>
                 </div>
                 {collapsed["__loose__"] ? null : (
-                  <div className="mt-1 space-y-0.5 border-l border-line/70 pl-1.5">
+                  <div className="my-0.5 space-y-0.5 pl-1">
                     {(descending ? [...looseChapters].reverse() : looseChapters).map((chapter, chapterIndex) =>
                       renderChapterRow(chapter, descending ? [...looseChapters].reverse() : looseChapters, chapterIndex),
                     )}

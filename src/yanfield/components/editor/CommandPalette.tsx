@@ -4,6 +4,7 @@ import * as React from "react";
 import { Archive, BookOpen, FileText, ListTree, MapPin, MapPinned, ScrollText, Search, User } from "lucide-react";
 import { Dialog, Input, Kbd, Spinner } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
+import { parseChapterSequence } from "@/lib/editor/chapter-label";
 import { cn } from "@/lib/ui/cn";
 import type { Chapter, SearchResult } from "@/lib/types";
 import type { EditorLeftTab } from "./LeftPanel";
@@ -86,6 +87,7 @@ export function CommandPalette({
   const [results, setResults] = React.useState<SearchResult[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [active, setActive] = React.useState(0);
+  const chapterSequence = parseChapterSequence(query);
 
   // 关闭时清空，下次打开是干净状态
   React.useEffect(() => {
@@ -101,7 +103,7 @@ export function CommandPalette({
   React.useEffect(() => {
     if (!open) return;
     const keyword = query.trim();
-    if (!keyword) {
+    if (!keyword || chapterSequence !== undefined) {
       setResults([]);
       setLoading(false);
       return;
@@ -128,16 +130,24 @@ export function CommandPalette({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, query, novelId]);
+  }, [open, query, novelId, chapterSequence]);
 
   const items: PaletteItem[] = React.useMemo(() => {
     if (!query.trim()) return TAB_ACTIONS;
+    if (chapterSequence !== undefined) {
+      const chapter = chapters[chapterSequence - 1];
+      return chapter ? [{
+        kind: "result",
+        key: "chapter:" + chapter.id,
+        result: { type: "chapter", id: chapter.id, novelId, title: chapter.title || tr("未命名章节"), snippet: tr("全书第 {n} 章", { n: chapterSequence }) },
+      }] : [];
+    }
     return results.map((result) => ({
       kind: "result" as const,
       key: `${result.type}:${result.id}`,
       result,
     }));
-  }, [query, results]);
+  }, [query, results, chapters, chapterSequence, novelId, tr]);
 
   React.useEffect(() => {
     setActive(0);
@@ -207,7 +217,7 @@ export function CommandPalette({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={tr("搜索章节、角色、设定、档案…")}
+            placeholder={tr("搜索章节序号、章名、角色、设定、档案…")}
             className="pl-8"
             aria-label={tr("搜索")}
           />
@@ -220,7 +230,9 @@ export function CommandPalette({
             const label = isTab ? tr(item.label) : item.result.title;
             const hint = isTab
               ? tr(item.hint)
-              : `${tr(RESULT_TYPE_LABEL[item.result.type])}${item.result.snippet ? ` · ${item.result.snippet}` : ""}`;
+              : chapterSequence !== undefined
+                ? item.result.snippet
+                : `${tr(RESULT_TYPE_LABEL[item.result.type])}${item.result.snippet ? ` · ${item.result.snippet}` : ""}`;
             return (
               <li key={item.key}>
                 <button
