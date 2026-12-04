@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api-utils"
 import * as repo from "@/lib/repo"
+import { parseChapterSequence } from "@/lib/editor/chapter-label"
 import type { AgentChange, ChapterInsertion } from "./types"
 import { chapterPositions, reindexChapters } from "./chapter-directory"
 
@@ -27,6 +28,8 @@ const localChinese = /第\s*([0-9零〇一二三四五六七八九十百千两]+
 const localEnglish = /\bchapter\s+(\d+)\s+in\s+volume\s+(\d+)\b/i
 
 export function directoryNumberQuery(query: string): { chapter?: number; volume?: number; scope?: "book" | "volume" | "either" } | undefined {
+  const sequence = parseChapterSequence(query)
+  if (sequence !== undefined) return { chapter: sequence, scope: "book" }
   const value = query.normalize("NFKC").trim()
   const local = localChapterReference(value)
   if (local?.text === value) return { chapter: local.chapter, volume: local.volume, scope: "volume" }

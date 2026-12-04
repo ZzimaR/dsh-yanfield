@@ -177,13 +177,15 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const chapterCard=(c:AgentChange)=>{
     const isPending=c.state==="pending";
     const position = chapterPosition(isPending ? previewOrder : chapterIds, c.appliedId ?? c.targetId ?? c.id);
-    const title = chapterLabel(c.title, position, tr);
+    const title = c.title || tr("未命名章节");
+    const selectionTitle = position === undefined ? title : tr("全书第 {n} 章，{title}", { n: position, title });
     const afterWords=countWords(String(c.after.content||""));
     const beforeWords=c.before?countWords(String(c.before.content||"")):0;
     const delta=beforeWords?afterWords-beforeWords:afterWords;
     return <div key={c.id} className="border-t border-line/70 px-4 py-4">
       <div className="flex items-center gap-2">
-        {isPending?<input aria-label={tr("选择{title}",{title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
+        {isPending?<input aria-label={tr("选择{title}",{title:selectionTitle})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
+        {position === undefined ? null : <span className="shrink-0 text-[11px] tabular-nums text-ink-3" title={tr("全书第 {n} 章", { n: position })}>{position}</span>}
         <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{title}</button>
         <span className="shrink-0 text-[10px] text-ink-3">{c.state==="applied"?tr("已应用"):c.state==="reverted"?tr("已撤回"):c.state==="rejected"?tr("已丢弃"):beforeWords?tr("修改"):tr("新建")}</span>
       </div>

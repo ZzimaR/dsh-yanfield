@@ -33,6 +33,8 @@ interface EditorHeaderProps {
   novelId: string;
   novel: Novel | null;
   volumeTitle: string | null;
+  volumePosition?: number;
+  reviewPosition?: number;
   /** 实时草稿标题（未保存也即时反映） */
   title: string;
   reviewing?: boolean;
@@ -69,6 +71,8 @@ export function EditorHeader({
   novelId,
   novel,
   volumeTitle,
+  volumePosition,
+  reviewPosition,
   title,
   reviewing = false,
   saveState,
@@ -134,12 +138,22 @@ export function EditorHeader({
         {volumeTitle ? (
           <>
             <ChevronRight className="hidden size-3 shrink-0 text-ink-4 @min-[880px]/editor-header:block" aria-hidden />
+            {volumePosition === undefined ? null : (
+              <span className="hidden shrink-0 text-[10.5px] tabular-nums text-ink-3 @min-[880px]/editor-header:inline">
+                {tr("卷 {n}", { n: volumePosition })}
+              </span>
+            )}
             <span className="hidden max-w-[110px] truncate text-ink-3 @min-[880px]/editor-header:block" title={volumeTitle}>
               {volumeTitle}
             </span>
           </>
         ) : null}
         <ChevronRight className="size-3 shrink-0 text-ink-4" aria-hidden />
+        {reviewPosition === undefined ? null : (
+          <span className="shrink-0 text-[10.5px] tabular-nums text-ink-3" title={tr("全书第 {n} 章", { n: reviewPosition })}>
+            {reviewPosition}
+          </span>
+        )}
         <span className="min-w-0 max-w-[200px] flex-1 truncate text-ink-2" title={title || tr("未命名章节")}>
           {title || tr("未命名章节")}
         </span>

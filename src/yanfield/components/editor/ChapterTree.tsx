@@ -27,7 +27,7 @@ import { cn, formatWords } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
 import { CHAPTER_STATUS_LABEL, type Chapter } from "@/lib/types";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
-import { chapterLabel, suggestedChapterName } from "@/lib/editor/chapter-label";
+import { suggestedChapterName } from "@/lib/editor/chapter-label";
 import { suggestedVolumeName, volumeLabel } from "@/lib/editor/volume-label";
 import { flattenChapters, volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { STATUS_DOT_CLASS } from "./StatusMenu";
@@ -210,6 +210,7 @@ export function ChapterTree({
   const volumes = tree?.volumes ?? [];
   const looseChapters = tree?.looseChapters ?? [];
   const totalChapters = volumes.reduce((sum, volume) => sum + volume.chapters.length, 0) + looseChapters.length;
+  const chapterNumberWidth = `${Math.max(2, String(totalChapters).length)}ch`;
   const isEmpty = !loading && totalChapters === 0 && volumes.length === 0;
 
   // 当前章节滚进可视区（切章/树刷新后）
@@ -347,7 +348,8 @@ export function ChapterTree({
 
   const renderChapterRow = (chapter: Chapter, siblings: Chapter[], index: number): React.ReactNode => {
     const active = chapter.id === currentChapterId;
-    const label = chapterLabel(chapter.title, chapterNumbers.get(chapter.id), tr);
+    const position = chapterNumbers.get(chapter.id);
+    const title = chapter.title || tr("未命名章节");
     const showLine = !descending && drop?.kind === "chapter" && drop.volumeId === chapter.volumeId && drop.insertAt === index;
     return (
       <div
@@ -400,12 +402,17 @@ export function ChapterTree({
           ref={active ? activeRef : undefined}
           onClick={() => onSelectChapter(chapter.id)}
           onDoubleClick={() => setPrompt({ kind: "rename-chapter", chapter })}
+          aria-current={active ? "true" : undefined}
+          aria-label={position === undefined ? title : tr("全书第 {n} 章，{title}", { n: position, title })}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1 py-[7px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           title={tr("{title} · {status} · 双击重命名", {
-            title: label,
+            title,
             status: tr(CHAPTER_STATUS_LABEL[chapter.status]),
           })}
         >
+          <span aria-hidden className="shrink-0 text-right text-[11px] tabular-nums text-ink-3" style={{ width: chapterNumberWidth }}>
+            {position}
+          </span>
           <span
             className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT_CLASS[chapter.status])}
             aria-hidden
@@ -416,7 +423,7 @@ export function ChapterTree({
               active ? "font-medium text-accent" : "text-ink-2",
             )}
           >
-            {label}
+            {title}
           </span>
         </button>
         <span className="shrink-0 pl-0.5 pr-1 text-[10.5px] tabular-nums text-ink-4">
@@ -560,13 +567,16 @@ export function ChapterTree({
                 <path d="M4 6l4 4 4-4H4z" />
               </svg>
             </span>
+            <span className="shrink-0 text-[11px] tabular-nums text-ink-3">
+              {tr("卷 {n}", { n: descending ? volumes.length - index : index + 1 })}
+            </span>
             <span
               className={cn(
                 "min-w-0 truncate text-[13px] font-semibold tracking-wide",
                 isCurrentVolume ? "text-ink" : "text-ink-2",
               )}
             >
-              {volumeLabel(volume.title, descending ? volumes.length - index : index + 1, tr)}
+              {volume.title || tr("未命名卷")}
             </span>
             <span className="ml-auto shrink-0 pl-1 text-[10.5px] tabular-nums text-ink-4">
               {tr("{n} 章 · {words}", {

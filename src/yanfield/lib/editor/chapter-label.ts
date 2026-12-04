@@ -1,6 +1,11 @@
 import type { Translate } from "@/lib/i18n"
 import type { AgentChange } from "@/lib/ai/agent/types"
 
+export function parseChapterSequence(query: string): number | undefined {
+  const value = query.trim().normalize("NFKC")
+  return /^[0-9]+$/.test(value) ? Number(value) : undefined
+}
+
 export function chapterName(title: string): string {
   return title.trim().replace(
     /^(?:第[\s0-9０-９〇零一二三四五六七八九十百千万两]+[章回节]|chapter\s+[0-9]+)(?:[\s·、,，.。:：\-—]+|$)/i,
@@ -16,11 +21,8 @@ export function suggestedChapterName(title: string): string | undefined {
 }
 
 export function chapterLabel(title: string, position: number | undefined, tr: Translate): string {
-  const name = chapterName(title)
-  if (position === undefined) return name || tr("未命名章节")
-  return name
-    ? tr("第 {n} 章 · {title}", { n: position, title: name })
-    : tr("第 {n} 章", { n: position })
+  const name = title || tr("未命名章节")
+  return position === undefined ? name : tr("全书第 {n} 章，{title}", { n: position, title: name })
 }
 
 /** Preview the same anchored insertions in the same order as batch apply. */
