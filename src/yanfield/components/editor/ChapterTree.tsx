@@ -373,7 +373,7 @@ export function ChapterTree({
           dropChapterAt(chapter.volumeId, insertAt);
         }}
         className={cn(
-          "group relative flex items-center gap-1 rounded-md px-1 transition-colors duration-150 motion-reduce:transition-none",
+          "flex items-center gap-1 rounded-md px-1 transition-colors duration-150 motion-reduce:transition-none",
           active ? "bg-accent-soft" : "hover:bg-surface-2",
           showLine && "shadow-[inset_0_2px_0_0_var(--color-accent)]",
           draggingId === chapter.id && "opacity-50",
@@ -387,12 +387,11 @@ export function ChapterTree({
             onDragStart={(event) => beginDrag(event, { kind: "chapter", id: chapter.id, volumeId: chapter.volumeId }, chapter.title)}
             onDragEnd={endDrag}
             {...touchGrip({ kind: "chapter", id: chapter.id, volumeId: chapter.volumeId })}
-            className="absolute inset-y-0 left-1 z-10 flex cursor-grab touch-none items-center justify-center rounded-sm bg-surface-2 px-1 text-ink-3 opacity-0 hover:opacity-100 active:cursor-grabbing active:opacity-100"
-            style={{ minWidth: chapterNumberWidth }}
+            className="flex w-4 shrink-0 cursor-grab touch-none items-center justify-center self-stretch text-ink-3 hover:text-ink active:cursor-grabbing"
           >
             <GripVertical className="size-3.5" />
           </span>
-        ) : null}
+        ) : <span aria-hidden className="w-4 shrink-0" />}
         <button
           type="button"
           ref={active ? activeRef : undefined}
@@ -506,7 +505,7 @@ export function ChapterTree({
           data-volume-id={volume.id}
           data-count={volume.chapters.length}
           className={cn(
-            "group relative flex items-center gap-1 rounded-md px-1 transition-colors duration-150 hover:bg-surface-2 motion-reduce:transition-none",
+            "flex items-center gap-1 rounded-md px-1 transition-colors duration-150 hover:bg-surface-2 motion-reduce:transition-none",
             volumeLine && "shadow-[inset_0_2px_0_0_var(--color-accent)]",
             draggingId === volume.id && "opacity-50",
           )}
@@ -519,11 +518,11 @@ export function ChapterTree({
               onDragStart={(event) => beginDrag(event, { kind: "volume", id: volume.id }, volume.title)}
               onDragEnd={endDrag}
               {...touchGrip({ kind: "volume", id: volume.id })}
-              className="absolute inset-y-0 left-0 z-10 flex w-4 cursor-grab touch-none items-center justify-center rounded-sm bg-surface-2 text-ink-3 opacity-0 group-hover:opacity-100 active:cursor-grabbing active:opacity-100"
+              className="flex w-4 shrink-0 cursor-grab touch-none items-center justify-center self-stretch text-ink-3 hover:text-ink active:cursor-grabbing"
             >
               <GripVertical className="size-3.5" />
             </span>
-          ) : null}
+          ) : <span aria-hidden className="w-4 shrink-0" />}
           <button
             type="button"
             onClick={(event) => {
@@ -536,7 +535,7 @@ export function ChapterTree({
             }}
             aria-expanded={!isCollapsed}
             aria-current={isCurrentVolume ? "true" : undefined}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-sm py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             title={tr("单击展开，双击重命名")}
           >
             <span
