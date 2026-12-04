@@ -142,7 +142,7 @@ export const editor: Record<string, TranslateValue> = {
   "如：落雪": "e.g. Falling Snow",
   "只填章名，章号会按目录顺序自动更新。": "Enter the chapter title. Its number updates automatically with the contents.",
   "只填卷名，卷号会按目录顺序自动更新。": "Enter the volume title. Its number updates automatically with the contents.",
-  "卷 {n}": "Vol. {n}",
+  "第{n}卷": "Volume {n}",
   "全书第 {n} 章": "Chapter {n} in the book",
   "全书第 {n} 章，{title}": "Chapter {n} in the book, {title}",
   "使用卷名「{title}」": "Use the volume title “{title}”",

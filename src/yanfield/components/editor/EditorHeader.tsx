@@ -140,7 +140,7 @@ export function EditorHeader({
             <ChevronRight className="hidden size-3 shrink-0 text-ink-4 @min-[880px]/editor-header:block" aria-hidden />
             {volumePosition === undefined ? null : (
               <span className="hidden shrink-0 text-[10.5px] tabular-nums text-ink-3 @min-[880px]/editor-header:inline">
-                {tr("卷 {n}", { n: volumePosition })}
+                {tr("第{n}卷", { n: volumePosition })}
               </span>
             )}
             <span className="hidden max-w-[110px] truncate text-ink-3 @min-[880px]/editor-header:block" title={volumeTitle}>
