@@ -10,7 +10,23 @@ export const AGENT_REVIEW_READY = "yanfield:agent-review-ready";
 export const AGENT_COMMIT_CHANGED="yanfield:agent-commit-changed";
 const committing = new Set<string>();
 export function isAgentCommitting(id: string): boolean { return committing.has(id); }
-export function broadcastRun(run:AgentRun):void {window.dispatchEvent(new CustomEvent(AGENT_UPDATED,{detail:run}));}
+export function broadcastRun(run: AgentRun): void {
+  window.dispatchEvent(new CustomEvent(AGENT_UPDATED, { detail: run }));
+  try {
+    window.localStorage.setItem(AGENT_UPDATED, JSON.stringify({ id: run.id, stamp: Date.now() }));
+  } catch {
+    // The active page already received the update.
+  }
+}
+export function agentUpdateId(event: StorageEvent): string | undefined {
+  if (event.key !== AGENT_UPDATED || !event.newValue) return;
+  try {
+    const value = JSON.parse(event.newValue);
+    return typeof value?.id === "string" ? value.id : undefined;
+  } catch {
+    return;
+  }
+}
 export function requestAutoReview(run: AgentRun): void {
   window.dispatchEvent(new CustomEvent(AGENT_REVIEW_READY, { detail: run }));
 }

@@ -365,7 +365,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
   const chapterBlueprint = currentChapter && config.includeChapterBlueprint
     ? formatBlueprint(currentChapter.id)
     : "";
-  const currentTail = currentChapter
+  const currentTail = currentChapter && !config.outlineOnly
     ? stripTags(getChapter(currentChapter.id)?.content ?? "").slice(-4000)
     : "";
   const relevanceParts = [
@@ -522,7 +522,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
   if (config.includeSelection && input.selection?.trim()) {
     sections.push(buildSection("selection", "选中片段", input.selection.trim(), 100));
   }
-  if (input.mentions?.length) {
+  if (!config.outlineOnly && input.mentions?.length) {
     const mentionLookups: MentionLookups = {
       characters: new Map(listCharacters(novelId).map((item) => [item.id, item])),
       locations: new Map(listLocations(novelId).map((item) => [item.id, item])),
@@ -550,10 +550,10 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
         ? config.maxTokens
         : DEFAULT_CONTEXT_BUDGET;
   const headerLines: string[] = [`【作品】${novel.title}${novel.genre ? `（${novel.genre}）` : ""}`];
-  if (novel.synopsis) headerLines.push(`【简介】${preview(novel.synopsis, 200)}`);
+  if (!config.outlineOnly && novel.synopsis) headerLines.push(`【简介】${preview(novel.synopsis, 200)}`);
   if (currentChapter) {
     headerLines.push(`【当前章节】第${chapterIndex ?? "?"}章《${currentChapter.title}》${volume ? `（${volume.title}）` : ""}`);
-    if (currentChapter.summary) headerLines.push(`【本章已有摘要】${currentChapter.summary}`);
+    if (!config.outlineOnly && currentChapter.summary) headerLines.push(`【本章已有摘要】${currentChapter.summary}`);
   }
   sections.unshift(buildSection("work-info", "作品信息", headerLines.join("\n"), 91));
   const { tokens, dropped } = trimContextSections(sections, budget);

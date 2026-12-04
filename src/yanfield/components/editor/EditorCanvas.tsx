@@ -449,10 +449,10 @@ export function EditorCanvas(props: EditorCanvasProps) {
 
           {editor ? (
             <>
-              {review && pendingReview?<AgentReview key={`${review.run.id}:${review.changeId}`} initial={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/>:null}
+              {review && pendingReview?<AgentReview key={`${review.run.id}:${review.changeId}`} run={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/>:null}
               <div className={pendingReview?"hidden":""}><EditorContent editor={editor} /></div>
               <Sheet open={Boolean(review && !pendingReview)} onClose={onCloseReview || (()=>{})} title={tr("历史改动对比")} width={760}>
-                {review && !pendingReview?<div className="p-5"><AgentReview key={`${review.run.id}:${review.changeId}`} initial={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/></div>:null}
+                {review && !pendingReview?<div className="p-5"><AgentReview key={`${review.run.id}:${review.changeId}`} run={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/></div>:null}
               </Sheet>
             </>
           ) : (

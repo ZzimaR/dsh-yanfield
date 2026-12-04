@@ -505,6 +505,7 @@ export function ChatComposer({
               variant="primary"
               size="sm"
               icon={<Send className="size-3" />}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={onSend}
               disabled={disabled || sending || !value.trim()}
               className="ml-1 min-h-8 shrink-0 justify-center whitespace-nowrap rounded-xl px-3 shadow-none"

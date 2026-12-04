@@ -14,7 +14,7 @@ import { stageChapterPair } from "./chapter-pair"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
 import { deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
-import { ENTITY_LABEL, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
+import { ENTITY_LABEL, isChapterOperation, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 const labels: Record<string, string> = {
@@ -52,16 +52,20 @@ export async function* runTools(input: {
   messages: AiMessage[]; budget: number; checkpoint: () => void; edit: Edit; organize: (id: string) => AsyncGenerator<AiStreamEvent, Fields>;
   signal?: AbortSignal
   toolTokens: number
+  retire?: (ids: string[]) => void
   allowedTools?: ReadonlySet<string>
 }): AsyncGenerator<AiStreamEvent> {
-  const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, allowedTools } = input
+  const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, allowedTools, retire } = input
   const initial = messages.length
   const failures = new Map<string, Failure>()
   const attempts = new Map<string, number>()
   const unavailableArchives = new Map<string, Fields>()
   const tailRecovery = new Map<string, string>()
+  const completedDrafts = new Map<string, Fields>()
+  const draftReads = new Set<string>()
   let callsMade = 0
   let outputRetry = false
+  let redundantRounds = 0
 
   const failure = (key: string, tool: string, title: string, error: Operation) => {
     failures.set(key, { tool, title, error })
@@ -127,24 +131,37 @@ export async function* runTools(input: {
           }
         }
         const result = workspace.readPage(args)
+        const draft = run.changes.find(change => change.id === args.id && completedDrafts.has(change.id))
+        const signature = JSON.stringify(args)
+        const repeatedDraftRead = Boolean(draft && draftReads.has(signature));
+        if (draft) draftReads.add(signature)
         const kind = args.kind === "archive" ? "chapter" : args.kind
         if (result.missing) {
           step.detail = args.kind === "archive" ? "该章尚无故事档案" : "未找到此资料"
           if (args.kind === "archive") step.targets = [{ kind, id: String(result.chapterId), title: String(result.title) }]
         } else {
           step.targets = [{ kind, id: String(result.chapterId ?? args.id), title: String(result.title ?? result.name ?? ENTITY_LABEL[kind]) }]
-          if ("contentOffset" in result && String(result.content).length > 0) {
+          if (result.manuscriptOmitted) {
+            step.detail = result.empty ? "已核对目标为空章" : "已核对章节信息，未返回正文"
+          } else if ("contentOffset" in result && String(result.content).length > 0) {
             const start = Number(result.contentOffset)
             const total = Number(result.contentTotal)
-            step.detail = result.truncated ? "已读取第 {start}–{end} 字符，共 {total} 字符，后续尚未读取" : "已读取第 {start}–{end} 字符，共 {total} 字符"
+            step.detail = result.truncated
+              ? Number(result.nextOffset) < start
+                ? "已读取第 {start}–{end} 字符，共 {total} 字符，前面还有未读内容"
+                : "已读取第 {start}–{end} 字符，共 {total} 字符，后续尚未读取"
+              : "已读取第 {start}–{end} 字符，共 {total} 字符"
             step.detailValues = { start: start + 1, end: Number(result.contentEnd), total }
+            if (args.kind === "chapter" && (!args.field || args.field === "content") && stripHtml(String(result.content))) step.manuscriptChars = Number(result.contentEnd) - start
+          } else if (args.kind === "chapter" && result.contentTotal === 0) {
+            step.detail = "已核对目标为空章"
           } else if (Array.isArray(result.fields) && !("contentOffset" in result)) {
             step.detail = "仅返回资料字段目录"
           } else if (args.kind === "archive" && !("contentOffset" in result)) {
             step.detail = "已读取该章故事档案"
           }
         }
-        return result
+        return repeatedDraftRead ? { ...result, repeatedDraftRead: true } : result
       }
       if (call.name === "write") {
         const args = writeSchema.parse(raw)
@@ -160,7 +177,7 @@ export async function* runTools(input: {
             if ((attempts.get(itemKey) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
             const item = itemSchema.parse(value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
-            const change = stageFields(item, args.reason, run, workspace, prior)
+            const change = stageFields(item, args.reason, run, workspace, prior, retire)
             step.targets ??= []
             if (!step.targets.some(entry => entry.changeId === change.id)) step.targets.push(target(change))
             recovered(itemKey)
@@ -300,6 +317,15 @@ export async function* runTools(input: {
         if (args.mode === "patch") patch = args
         const requestedTitle = args.mode === "rewrite" ? args.title : undefined
         key = `edit_prose:${args.id ?? requestedTitle ?? run.chapterId ?? ""}`
+        const staged = run.changes.find(change => change.kind === "chapter" && change.state === "pending" &&
+          !isChapterOperation(change) && (args.id ? change.id === args.id || change.targetId === args.id
+            : !change.targetId && change.title === requestedTitle))
+        const completed = staged && completedDrafts.get(staged.id)
+        if (completed) {
+          step.targets = [target(staged)]
+          step.detail = "已有待审稿件，已保留该版本"
+          return { ok: true, ...completed, alreadyPrepared: true }
+        }
         assertReason(args.reason, key)
         if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
         title = requestedTitle ?? String(args.id && workspace.observed.get(`chapter:${args.id}`)?.title || "")
@@ -316,7 +342,14 @@ export async function* runTools(input: {
           return { ok: true, changeId: change.id, title, state: "pending", groupedWithChapterBatch: true }
         }
         const result = yield* edit(args)
+        if (result.unchanged) {
+          step.detail = "内容已符合要求，无需修改"
+          recovered(key)
+          recovered("edit_prose:arguments")
+          return { ok: true, ...result }
+        }
         const change = run.changes.find(change => change.id === result.changeId)!
+        if (result.usedManuscriptTail) step.usedManuscriptTail = true
         step.targets = [target(change)]
         step.detail = "候选已准备，等待确认"
         recovered(key)
@@ -329,6 +362,8 @@ export async function* runTools(input: {
           failures.set(`edit_prose:${change.id}`, { tool: call.name, title: change.title, error: { code: "BELOW_TARGET", message } })
           result.notice = message
           result.retry = { mode: args.mode, id: change.id, words: result.targetWords, minimumWords: result.minimumWords }
+        } else if ((args.mode === "append" || args.mode === "rewrite") && !stripHtml(String(change.before?.content ?? ""))) {
+          completedDrafts.set(change.id, result)
         }
         if (!args.organizeNotes) return { ok: true, ...result }
         const notes = yield* organize(change.id)
@@ -361,7 +396,7 @@ export async function* runTools(input: {
         step.detail = hint ? "段内修改未匹配，已找到可核对的重复章尾" : "段内修改没有匹配到唯一的原文"
         const error = { code: "PATCH_NOT_LOCATED", message: step.detail }
         const result = failure(key, call.name, title, error)
-        if (!hint) return { ...result, patchScope: "single_paragraph_exact_excerpt" }
+        if (!hint) return { ...result, patchScope: "single_paragraph_exact_excerpt_or_full_paragraph_for_insertion" }
         const { removedText, ...match } = hint
         const tail = stripHtml(removedText)
         if (patch.edits.every(edit => !edit.replacement.trim() && tail.includes(edit.original.trim().slice(0, 24)))) {
@@ -428,6 +463,7 @@ export async function* runTools(input: {
       run.progress ??= []
       run.progress.push({ id: uid("progress"), text: reply, stepIndex: run.steps.length })
     }
+    let redundantCalls = 0
     for (const call of calls) {
       signal?.throwIfAborted()
       callsMade++
@@ -436,6 +472,7 @@ export async function* runTools(input: {
       checkpoint()
       yield { type: "agent", run }
       let result = yield* execute(call, step)
+      if (result.alreadyPrepared || result.repeatedDraftRead) redundantCalls++
       if (step.status === "running") step.status = "complete"
       if (result.ok !== false && !writingTools.has(call.name) && JSON.stringify(result).length > TOOL_RECEIPT_LIMIT + 3000) {
         result = { ok: false, error: { code: "RESULT_TOO_LARGE", message: "目录结果过长，请减少 limit 或缩小检索范围。" } }
@@ -445,6 +482,11 @@ export async function* runTools(input: {
       checkpoint()
       yield { type: "agent", run }
       messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content: JSON.stringify(result) })
+    }
+    redundantRounds = redundantCalls === calls.length && !failures.size ? redundantRounds + 1 : 0
+    if (redundantRounds === 2) {
+      run.summary = ""
+      return
     }
   }
 

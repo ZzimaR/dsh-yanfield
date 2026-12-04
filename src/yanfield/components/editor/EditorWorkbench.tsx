@@ -38,7 +38,7 @@ import {
   updateAgentReview,
   type AgentReviewState,
 } from "@/lib/editor/agent-review";
-import { AGENT_REVIEW_READY, AGENT_UPDATED, isAgentCommitting } from "@/lib/ai/agent/client";
+import { AGENT_REVIEW_READY, AGENT_UPDATED, agentUpdateId, isAgentCommitting } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { EditorCanvas, type ChapterEditorPosition } from "./EditorCanvas";
 import { EditorHeader, type EditorTheme } from "./EditorHeader";
@@ -441,16 +441,18 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   /** 手动「在正文中审阅改动」与自动打开共用同一条打开序列。 */
   const openReview = React.useCallback(async (run: AgentRun, changeId: string, onlyIfPending: boolean) => {
+    if (run.status === "running") return;
     await flush();
     await actions.refresh();
     const latest = await apiGet<AgentRun>(`/api/ai/agent/${run.id}?novelId=${encodeURIComponent(novelId)}`);
+    if (latest.status === "running") return;
     const change = latest.changes.find(c => c.id === changeId);
     if (!change || !chapterReviewSections(change).length) return;
     if (onlyIfPending) {
       if (change.state !== "pending") return;
       if (change.targetId) {
         const chapter = await apiGet<Chapter>(`/api/chapters/${encodeURIComponent(change.targetId)}`);
-        if (chapter.content !== change.before?.content || chapter.updatedAt !== change.before?.updatedAt) return;
+        if (chapter.content !== change.before?.content) return;
       }
       if (reviewRef.current || isAgentCommitting(run.id)) return;
     }
@@ -529,9 +531,21 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         .catch(() => {})
         .finally(() => { openingReviewRef.current = false; });
     };
+    const remote = (event: StorageEvent) => {
+      const current = reviewRef.current;
+      if (!current || agentUpdateId(event) !== current.run.id) return;
+      const { id, novelId } = current.run;
+      void apiGet<AgentRun>(`/api/ai/agent/${id}?novelId=${encodeURIComponent(novelId)}`).then(value => {
+        const latest = reviewRef.current;
+        const next = updateAgentReview(latest, value);
+        if (next !== latest) setReview(next);
+      }).catch(() => {});
+    };
+    window.addEventListener("storage", remote);
     window.addEventListener(AGENT_UPDATED, updated);
     window.addEventListener(AGENT_REVIEW_READY, ready);
     return () => {
+      window.removeEventListener("storage", remote);
       window.removeEventListener(AGENT_UPDATED, updated);
       window.removeEventListener(AGENT_REVIEW_READY, ready);
     };

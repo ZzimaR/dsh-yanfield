@@ -2,6 +2,7 @@
 import * as React from "react";
 import { Check, CircleAlert, Loader2 } from "lucide-react";
 import type { AgentRun, AgentStep } from "@/lib/ai/agent/types";
+import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { Markdown } from "@/components/ui/kit";
 import { useT } from "@/lib/i18n";
 import { countWords } from "@/lib/ui/cn";
@@ -30,7 +31,7 @@ export function AgentProgress({run,compact=false,renderTargets}:{run:AgentRun;co
   if (!progress.length && (compact || !run.steps.length)) return null;
   return <div className="space-y-2 px-1 py-2" aria-label={tr("任务进展")}>
     {visibleSteps.map(({ step, index, repeated })=><React.Fragment key={step.id}>
-      {progress.filter(p=>p.stepIndex===index && (!compact || p.text.trim()!==run.summary.trim())).map(p=><Markdown key={p.id} text={p.text} className="break-words text-[12px] leading-[1.75] text-ink-3"/>)}
+      {progress.filter(p=>p.stepIndex===index && (!compact || p.text.trim()!==run.summary.trim())).map(p=><Markdown key={p.id} text={formatAgentReply(p.text, run)} className="break-words text-[12px] leading-[1.75] text-ink-3"/>)}
       {!compact && !repeated && important(step) ? <div className="border-l-2 border-accent/20 pl-3 text-[11px] text-ink-3">
         <div className="flex items-center gap-1.5">
           {step.status==="running"?<Loader2 className="size-3 shrink-0 animate-spin text-accent"/>:(step.status==="error"||step.status==="partial")?<CircleAlert className="size-3 shrink-0 text-danger"/>:<Check className="size-3 shrink-0 text-jade"/>}

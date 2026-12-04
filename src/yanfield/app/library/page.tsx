@@ -9,6 +9,7 @@ import { apiDelete, apiGet, apiPost, notifyDataChanged, useApi, useDataChanged }
 import { formatWords } from "@/lib/ui/cn";
 import { t, useT } from "@/lib/i18n";
 import type { Novel } from "@/lib/types";
+import { LibraryUpdateNotice } from "@/components/settings/PluginUpdates";
 import { LibraryToolbar } from "@/components/library/LibraryToolbar";
 import { NovelGrid, NovelGridSkeleton } from "@/components/library/NovelGrid";
 import { CreateNovelDialog } from "@/components/library/CreateNovelDialog";
@@ -194,6 +195,8 @@ export default function LibraryPage() {
             </Button>
           </div>
         </header>
+
+        <LibraryUpdateNotice />
 
         <div className="mt-6">
           <LibraryToolbar

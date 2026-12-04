@@ -50,8 +50,8 @@ import { ChatMessageView } from "./ChatMessageView";
 import { ContextDrawer } from "./ContextDrawer";
 import { useContextPreview } from "./ContextMeter";
 import { isChapterOperation, type AgentRequest, type AgentRun } from "@/lib/ai/agent/types";
-import { displayAgentReply } from "@/lib/ai/agent/reply";
-import { requestAutoReview } from "@/lib/ai/agent/client";
+import { formatAgentReply } from "@/lib/ai/agent/reply";
+import { broadcastRun, requestAutoReview } from "@/lib/ai/agent/client";
 import { ModelPicker } from "./ModelPicker";
 import { WelcomePanel } from "./WelcomePanel";
 import { MAX_SESSION_TABS, useAiChat } from "./use-ai-chat";
@@ -149,6 +149,21 @@ export interface AiPanelProps {
   /** 提供时显示关闭按钮；移动端自动全屏 */
   onClose?: () => void;
   className?: string;
+}
+
+interface ComposerDraft {
+  text: string;
+  continuation?: { runId: string; prefix: string };
+}
+
+function readComposerDraft(key: string): ComposerDraft | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    const value = raw ? JSON.parse(raw) as ComposerDraft : undefined;
+    return typeof value?.text === "string" ? value : undefined;
+  } catch {
+    return;
+  }
 }
 
 interface DiffState {
@@ -309,7 +324,7 @@ export function AiPanel({
   const codexAbortRef = React.useRef<AbortController | null>(null);
   const editAbortRef = React.useRef<AbortController | null>(null);
   const agentRunIdRef = React.useRef(0);
-  const continuation = React.useRef<{ tab: string; runId: string; prefix: string } | null>(null);
+  const continuations = React.useRef<Record<string, ComposerDraft["continuation"]>>({});
   const agentRunTabKeyRef = React.useRef<string | null>(null);
   React.useEffect(
     () => {
@@ -330,7 +345,21 @@ export function AiPanel({
   const [pendingAction, setPendingAction] = React.useState<PendingAction | null>(null);
   const [diffState, setDiffState] = React.useState<DiffState | null>(null);
 
-  const draft = drafts[activeKey] ?? "";
+  const draftStorageKey = chat.activeTab.sessionId ? `${draftsKey}:${chat.activeTab.sessionId}` : undefined;
+  const persistedDraft = draftStorageKey ? readComposerDraft(draftStorageKey) : undefined;
+  const draft = drafts[activeKey] ?? persistedDraft?.text ?? "";
+  React.useEffect(() => {
+    if (!draftStorageKey || drafts[activeKey] === undefined) return;
+    const continuation = continuations.current[activeKey] ?? readComposerDraft(draftStorageKey)?.continuation;
+    try {
+      if (draft) window.sessionStorage.setItem(draftStorageKey, JSON.stringify({
+        text: draft, continuation: continuation && draft.startsWith(continuation.prefix) ? continuation : undefined,
+      }));
+      else window.sessionStorage.removeItem(draftStorageKey);
+    } catch {
+      // Keep the current conversation draft in memory when storage is unavailable.
+    }
+  }, [activeKey, draft, drafts, draftStorageKey]);
 
   const setDraft = React.useCallback(
     (value: string) => setDrafts((prev) => ({ ...prev, [activeKey]: value })),
@@ -483,10 +512,11 @@ export function AiPanel({
       && bridge?.getChapterId?.() === requestContext.chapterId ? bridge.getSelectionRange?.() : undefined;
     const selectionReference = range ? { ...range, chapterTitle: chapterTitle ?? "" } : undefined;
     // Persist unsaved writing before the agent reads the chapter; a failed save leaves the input intact.
-    try { await bridge?.flush?.(); } catch {
+    try { await bridge?.flush?.(); } catch (error) {
       if (runId === agentRunIdRef.current) {
         sendingRef.current=false;
         setPreparing(false);
+        toast({ title: tr("保存失败"), description: error instanceof Error ? error.message : undefined, tone: "error" });
       }
       return;
     }
@@ -495,8 +525,9 @@ export function AiPanel({
     const history = historyMessages.filter(m=>m.status!=="streaming").slice(-10).map(m=>({role:m.role,content:m.content}));
     const previous = [...(retryMessage ? [retryMessage] : chat.activeTab.messages)].reverse().flatMap(m=>m.actions).find(a=>a.type==="agent-run");
     const lastRunId = previous && typeof previous.payload==="object" && previous.payload ? (previous.payload as {runId?:string}).runId : undefined;
-    const chosen = continuation.current;
-    const previousRunId = !retryMessage && chosen?.tab === originalKey && text.startsWith(chosen.prefix) ? chosen.runId : lastRunId;
+    const chosen = continuations.current[originalKey] ?? persistedDraft?.continuation;
+    const continuesCandidate = Boolean(!retryMessage && chosen && text.startsWith(chosen.prefix));
+    const previousRunId = continuesCandidate ? chosen?.runId : lastRunId;
     const references=requestContext.mentions;
     const attached=referenceSnapshots[originalKey];
     const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
@@ -511,9 +542,19 @@ export function AiPanel({
     const controller=new AbortController();
     editAbortRef.current=controller;
     agentRunTabKeyRef.current=originalKey;
-    if (continuation.current?.tab === originalKey && !retryMessage) continuation.current = null;
-    setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
+    if (!retryMessage) {
+      delete continuations.current[originalKey];
+      setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
+    }
     let currentRun:AgentRun|undefined;
+    let restoredRetry = false;
+    const restorePreviousReply = (saved?: AgentRun) => {
+      if (!retryMessage || restoredRetry) return;
+      restoredRetry = true;
+      if (saved) broadcastRun(saved);
+      chat.patchExchange(assistantId, { ...retryMessage, agentRun: saved ?? retryMessage.agentRun });
+      toast({ title: tr("重新生成未替换原回复"), description: currentRun?.error ? tr(currentRun.error) : undefined, tone: "default" });
+    };
     let agentThought: UIMessage["agentThought"];
     let agentReply = "";
     let action:AiAction|undefined;
@@ -527,7 +568,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
+      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -543,6 +584,8 @@ export function AiPanel({
             agentReply = "";
             chat.patchExchange(assistantId,{agentRun:event.run,agentThought,agentReply,content:event.run.summary||(event.run.status==="running"?tr("正在处理任务"):""),status:event.run.status==="running"?"streaming":event.run.status==="error"?"error":event.run.status==="aborted"?"aborted":"complete",error:event.run.error,usage:event.run.usage});
           }
+          if (event.type === "agent-retired") event.runs.forEach(broadcastRun);
+          if (event.type === "agent-retry-restored") restorePreviousReply(event.run);
           if (event.type === "agent-thinking" && currentRun) {
             const { phase, thought } = event;
             if (phase === "end") {
@@ -565,7 +608,7 @@ export function AiPanel({
             chat.patchExchange(assistantId,{agentRun:currentRun});
           }
           if(event.type==="error") chat.patchExchange(assistantId,{agentThought:undefined,agentReply:"",status:"error",error:event.message,content:currentRun?.summary||tr("任务未完成")});
-          if(event.type==="done") chat.patchExchange(assistantId,{usage:event.usage});
+          if(event.type==="done" && !restoredRetry) chat.patchExchange(assistantId,{usage:event.usage});
         },
       });
     } catch(e) {
@@ -589,6 +632,9 @@ export function AiPanel({
         } catch {}
       }
     } finally {
+      if (retryMessage && (controller.signal.aborted || currentRun?.status === "error" || currentRun?.status === "aborted" || !currentRun)) {
+        restorePreviousReply();
+      }
       if (currentRun?.changes.some(change => change.kind === "blueprint")) notifyDataChanged("blueprint-review");
       if (runId === agentRunIdRef.current) {
         sendingRef.current=false;
@@ -597,7 +643,7 @@ export function AiPanel({
         await chat.endExchange({persist:!sessionId});
       }
     }
-  },[bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,tr]);
+  },[bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,persistedDraft,setDraft,setMentions,toast,tr]);
   React.useEffect(()=>{
     const text=pendingAutoSendRef.current;
     if(!text||chat.streaming)return;
@@ -638,7 +684,7 @@ export function AiPanel({
     chat.closeSession(sessionId);
   }, [chat.closeSession, chat.tabs]);
   const handleContinue = React.useCallback((text: string, runId: string) => {
-    continuation.current = { tab: activeTabKeyRef.current, runId, prefix: text };
+    continuations.current[activeTabKeyRef.current] = { runId, prefix: text };
     setDrafts((prev) => ({ ...prev, [activeTabKeyRef.current]: text }));
     setFocusSignal((value) => value + 1);
   }, []);
@@ -646,7 +692,7 @@ export function AiPanel({
   const handleCopy = React.useCallback(
     async (message: UIMessage) => {
       try {
-        const content=message.actions.some(action=>action.type==="agent-run")?displayAgentReply(message.content):message.content;
+        const content = message.role === "assistant" ? formatAgentReply(message.content, message.agentRun) : message.content;
         await copyText([content, message.error].filter(Boolean).join("\n\n"));
         toast({ title: tr("已复制"), tone: "success" });
       } catch {

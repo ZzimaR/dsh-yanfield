@@ -1,3 +1,4 @@
+import { splitBlocks } from "@/lib/diff/blocks";
 import { stripHtml } from "@/lib/ui/cn";
 import type { SelectionReference } from "@/lib/editor/selection-reference";
 
@@ -5,9 +6,12 @@ export function escapeProse(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function writerPlainText(output: string): string {
+export function writerPlainText(output: string, title: string): string {
   const text = output.trim().replace(/^```(?:html|text)?\s*\n([\s\S]*?)\n```$/i, "$1").trim();
-  return /^<p(?:\s[^>]*)?>[\s\S]*<\/p>$/i.test(text) ? stripHtml(text) : text;
+  const prose = /^<p(?:\s[^>]*)?>[\s\S]*<\/p>$/i.test(text) ? stripHtml(text) : text;
+  const newline = prose.indexOf("\n");
+  return title && newline >= 0 && prose.slice(0, newline).trim().replace(/^#{1,6}\s+/, "") === title.trim()
+    ? prose.slice(newline + 1).trimStart() : prose;
 }
 
 /** Resolve a selection against the saved manuscript before asking the model to edit it. */
@@ -71,7 +75,7 @@ export function prepareProseEdit(html: string, original: string, range?: Selecti
 }
 
 export function applyProsePatches(html: string, patches: { from: number; to: number; value: string }[]): string {
-  let end = html.length;
+  let end = html.length + 1;
   for (const patch of patches.sort((a,b) => b.from - a.from)) {
     if (patch.to > end || (patch.from === end && patch.from === patch.to)) {
       throw new Error("局部修改范围重叠，请合并后重试");
@@ -82,9 +86,32 @@ export function applyProsePatches(html: string, patches: { from: number; to: num
   return html;
 }
 
+export interface ProseEdit {
+  original: string;
+  replacement: string;
+  placement?: "before" | "after";
+}
+
 /** Apply unique excerpts without changing unrelated manuscript markup. */
-export function editProse(html: string, edits: { original: string; replacement: string }[]): string {
+export function editProse(html: string, edits: ProseEdit[]): string {
   const patches = edits.flatMap(edit => {
+    if (/<\/?[a-z][^>]*>/i.test(edit.replacement)) throw new Error("正文小改只接受纯文本，请用段落插入添加新段");
+    if (edit.placement) {
+      const blocks = splitBlocks(html);
+      const matches = blocks.filter(block => /^<p(?:\s|>)/i.test(block.html) && block.text === edit.original);
+      if (matches.length !== 1) throw new Error("选区已变化或无法定位，请重新选择正文");
+      let offset = 0;
+      for (const block of blocks) {
+        offset = html.indexOf(block.html, offset);
+        if (block === matches[0]) break;
+        offset += block.html.length;
+      }
+      const at = offset + (edit.placement === "after" ? matches[0].html.length : 0);
+      const value = edit.replacement.split(/[\r\n\u2028\u2029]+/).map(line => line.trim()).filter(Boolean)
+        .map(line => `<p>${escapeProse(line)}</p>`).join("");
+      if (!value) throw new Error("内容没有变化");
+      return [{ from: at, to: at, value }];
+    }
     if (/[\r\n\u2028\u2029]/.test(edit.original) || /[\r\n\u2028\u2029]/.test(edit.replacement)) {
       throw new Error("修订未能保留原来的段落结构，请重试或缩小选区");
     }

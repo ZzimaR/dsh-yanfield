@@ -17,11 +17,12 @@ export const POST=handle(async request=>{
     novelId:z.string().min(1), chapterId:z.string().nullable().optional(), message:z.string().trim().min(1).max(60000),
     history:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(100000)})).max(50).optional(),
     snapshot:z.object({kind:z.enum(["world","character","location","foreshadow"]),id:z.string().nullable(),fields:z.record(z.string(),z.unknown())}).optional(),
-    retryRunId:z.string().optional(),previousRunId:z.string().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
+    retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     selectionReference:z.object({chapterTitle:z.string().max(1000),from:z.number().int().nonnegative(),to:z.number().int().positive(),startLine:z.number().int().positive(),endLine:z.number().int().positive()}).optional(),
     context:z.object({
+      outlineOnly:z.boolean(),
       contextBudget:z.number().int().min(0).max(MAX_CONTEXT_BUDGET),maxTokens:z.number().int().min(0).max(MAX_OUTPUT_TOKENS),
       includeNovelOutline:z.boolean(),includeVolumeOutline:z.boolean(),includeChapterBlueprint:z.boolean(),
       includeChapterSummaries:z.number().int().min(0).max(100),chapterSummaryMode:z.enum(["summary","tail"]),

@@ -1098,6 +1098,11 @@ export function addMessage(
   return msg;
 }
 
+export function getMessage(id: ID): ChatMessage | undefined {
+  const row = get<Row>("SELECT * FROM chat_messages WHERE id = ?", [id]);
+  return row && messageFromRow(row);
+}
+
 export function updateMessage(id: ID, data: Partial<ChatMessage>): ChatMessage {
   patch("chat_messages", id, { content: "content", actions: "actions", status: "status", usage: "usage", error: "error" }, data as Record<string, unknown>, ["actions", "usage"], false);
   const row = get<Row>("SELECT * FROM chat_messages WHERE id = ?", [id]);

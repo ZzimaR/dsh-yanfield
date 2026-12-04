@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { ExternalLink, Info, ShieldCheck, Sparkles } from "lucide-react";
+import { PluginUpdateStatus } from "./PluginUpdates";
 import { InkstoneMark } from "@/components/brand/InkstoneMark";
 import { Badge, Card } from "@/components/ui/kit";
-import { GITHUB_URL, DOCS_URL, ISSUES_URL, VERSION } from "@/components/landing/constants";
+import { GITHUB_URL, DOCS_URL, ISSUES_URL } from "@/components/landing/constants";
 import { BUILD_STAMP } from "@/lib/build-info";
 import { useT } from "@/lib/i18n";
 
@@ -40,7 +41,7 @@ export function AboutSection() {
           <InkstoneMark className="size-9" />
           <div>
             <p className="font-serif text-[15px] text-ink">{tr("砚田 Yanfield")}</p>
-            <p className="font-mono text-[10.5px] text-ink-3">{VERSION} · {tr("不可商用")}</p>
+            <p className="font-mono text-[10.5px] text-ink-3">{tr("不可商用")}</p>
           </div>
           <Badge tone="jade">{tr("源码公开")}</Badge>
           <Badge tone="gold">{tr("本地优先")}</Badge>
@@ -87,6 +88,7 @@ export function AboutSection() {
             <dd className="text-ink-2">{tr("PolyForm Noncommercial 1.0.0 · 可自己用、修改与分享，不可商用")}</dd>
           </div>
         </dl>
+        <PluginUpdateStatus />
       </Card>
 
       <Card className="p-4">

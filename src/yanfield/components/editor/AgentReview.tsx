@@ -6,14 +6,13 @@ import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
 import { chapterReviewSections, reviewUnits } from "@/lib/editor/agent-review";
 import { useEditorBridge } from "@/lib/editor/bridge";
-import { apiGet, apiPatch, notifyDataChanged } from "@/lib/client/api";
-import { AGENT_UPDATED, broadcastRun, commitAgent } from "@/lib/ai/agent/client";
+import { apiPatch, notifyDataChanged } from "@/lib/client/api";
+import { broadcastRun, commitAgent } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { useT } from "@/lib/i18n";
 
-export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeId:string;onClose:()=>void}) {
+export function AgentReview({run,changeId,onClose}:{run:AgentRun;changeId:string;onClose:()=>void}) {
   const tr=useT();
-  const [run,setRun]=React.useState(initial);
   const [choices,setChoices]=React.useState<Record<string,boolean>>({});
   const [busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
   const [position,setPosition]=React.useState<{ key: string; index: number }>();
@@ -21,14 +20,6 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   const busyRef=React.useRef(false);
   const bridge=useEditorBridge(),root=React.useRef<HTMLDivElement>(null);
   const toolbar = React.useRef<HTMLDivElement>(null);
-  React.useEffect(()=>{
-    let live=true;
-    const receive=(value:AgentRun)=>{if(live && value.id===initial.id)setRun(current=>value.updatedAt>=current.updatedAt?value:current);};
-    const onUpdate=(event:Event)=>receive((event as CustomEvent<AgentRun>).detail);
-    window.addEventListener(AGENT_UPDATED,onUpdate);
-    void apiGet<AgentRun>(`/api/ai/agent/${initial.id}?novelId=${encodeURIComponent(initial.novelId)}`).then(receive).catch(e=>{if(live)setError(e.message);});
-    return()=>{live=false;window.removeEventListener(AGENT_UPDATED,onUpdate);};
-  },[initial.id,initial.novelId]);
   const initialChange = run.changes.find(change => change.id === changeId);
   const initialPending = initialChange?.state === "pending";
   const scopes = React.useMemo(() => run.changes
@@ -84,12 +75,12 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
     }
   };
   const finish=async(mode:"reviewed"|"all"|"none")=>{
-    if(!change||busyRef.current||!pending)return;
+    if(!change||busyRef.current||!pending||run.status==="running")return;
     busyRef.current=true;setBusy(true);setError("");
     const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[choiceKey(unit.id)]===true)).flatMap(unit=>unit.ids);
     try {
       if (mode !== "none" && (wholeBatch || blocks.length)) {
-        const result=await commitAgent(run,{selections:[wholeBatch ? { id: change.id } : {id:change.id,blocks}]},bridge);
+        const result=await commitAgent(run,{selections:[mode === "all" ? { id: change.id } : {id:change.id,blocks}]},bridge);
         const saved=result.changes.find(c=>c.id===change.id);
         const id=scope?.chapterId || saved?.appliedId || saved?.targetId;
         if(id)window.dispatchEvent(new CustomEvent("yanfield:agent-navigate",{detail:{kind:"chapter",id}}));

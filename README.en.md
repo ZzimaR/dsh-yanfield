@@ -49,7 +49,7 @@ Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
 About 14 seconds, recorded in the Chinese interface with the light theme. Click the GIF for full size.
 
-Open the installed Yanfield plugin on the **Plugins** page and click **Update** if the button appears. If DSH reports that it cannot find `pnpm`, install pnpm and make sure it is on the `PATH` of the environment that launches DSH.
+When you open the Yanfield library, Harness checks whether a compatible update is available for the current installation. Select **Open plugin updates** to review and confirm it in the Harness plugin details. You can dismiss the notice for that release or check manually in Yanfield under **Settings → About**. If DSH reports that it cannot find `pnpm`, install pnpm and make sure it is on the `PATH` of the environment that launches DSH.
 
 ## First run
 

@@ -157,7 +157,6 @@ export function EditorHeader({
           </Tooltip>
           <span
             className="select-none px-1 text-[11.5px] tabular-nums text-ink-3"
-            title={tr("第 {n} / {total} 章", { n: chapterPosition, total: chapterTotal })}
           >
             {tr("第 {n} / {total} 章", { n: chapterPosition, total: chapterTotal })}
           </span>

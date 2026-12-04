@@ -146,6 +146,17 @@ export function ContextDrawer({
       }
     >
       <div className="flex flex-col gap-3 p-3">
+        <div className="space-y-1.5 rounded-md border border-line px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2 text-[12px] text-ink-2">
+            <span>{tr("仅使用章纲")}</span>
+            <Switch checked={Boolean(config.outlineOnly)} onChange={outlineOnly => onConfigChange({ ...config, outlineOnly })} aria-label={tr("仅使用章纲")} />
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink-3">
+            {config.outlineOnly
+              ? tr("只使用启用的作品总纲、卷纲和章纲。仍可核对章节信息及起草正文。")
+              : tr("前情摘要和选中片段控制自动附带的内容。助手仍可按任务读取正文，续写会参考章末。")}
+          </p>
+        </div>
         {/* 总览 */}
         <div className="rounded-md border border-line bg-surface-2 px-3 py-2.5">
           <div className="flex items-center justify-between gap-2 text-[12px]">
@@ -247,9 +258,10 @@ export function ContextDrawer({
         ) : (
           <div className="overflow-hidden rounded-md border border-line bg-surface">
             {rows.map((section) => {
+              const restricted = config.outlineOnly && !["work-info", "novel-outline", "volume-outline", "chapter-blueprint"].includes(section.id);
               const summary = isChapterSummarySection(section);
               const spec = summary ? CHAPTER_SUMMARY_TOGGLE : resolveContextToggle(section.id, section.label);
-              const enabled = spec ? spec.get(config) : false;
+              const enabled = !restricted && Boolean(spec?.get(config));
               return (
                 <div
                   key={section.id}
@@ -271,7 +283,7 @@ export function ContextDrawer({
                         </span>
                       </div>
 
-                      {section.text ? (
+                        {section.text && !restricted ? (
                         <details className="group mt-1">
                           <summary className="cursor-pointer select-none text-[10.5px] text-ink-4 transition-colors hover:text-ink-2 dark:text-ink-3 dark:hover:text-ink-2">
                             {tr("查看装配内容")}
@@ -316,6 +328,7 @@ export function ContextDrawer({
                       <Switch
                         aria-label={tr(section.label || section.id)}
                         checked={enabled}
+                        disabled={restricted}
                         onChange={(next) => onConfigChange({ ...config, ...spec.set(config, next) })}
                       />
                     </div> : null}

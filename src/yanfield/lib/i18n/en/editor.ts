@@ -226,6 +226,7 @@ export const editor: Record<string, TranslateValue> = {
   "有未保存的修改，可点击保存或按 Ctrl/Cmd+S": "Unsaved changes — click Save or press Ctrl/Cmd+S",
   "未保存": "Unsaved",
   "未修改": "No changes",
+  "在未分卷中新建章节": "New chapter in Unassigned",
   "未分卷": "Unassigned",
   "未分卷 {n} 章，其中 {filled} 章已有章纲": "Unassigned: {n} chapters, {filled} with an outline",
   "未命名作品": "Untitled book",

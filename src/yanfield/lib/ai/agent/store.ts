@@ -53,24 +53,30 @@ export function getRun(id: string): AgentRun {
   return JSON.parse(row.data) as AgentRun;
 }
 
-/** Publish a replacement and retire its old candidates in the same transaction. */
-export function supersedeRun(run: AgentRun, previous: AgentRun, retiredIds: string[]): void {
-  tx(() => {
-    const current = getRun(previous.id);
-    for (const id of retiredIds) {
-      const candidate = current.changes.find(change => change.id === id);
-      const expected = previous.changes.find(change => change.id === id);
-      if (candidate?.state !== "pending" || !sameFields(candidate, expected)) {
-        throw new ApiError("原候选已有更新，请重新打开后再继续修改",409);
-      }
-      candidate.state = "rejected";
+export function checkCandidateBases(previous: AgentRun, retiredIds: ReadonlySet<string>, retryId?: string): AgentRun {
+  const current = getRun(previous.id);
+  for (const id of retiredIds) {
+    const candidate = current.changes.find(change => change.id === id);
+    const expected = previous.changes.find(change => change.id === id);
+    const legacyParent = Boolean(retryId && candidate?.state === "rejected" && !candidate.supersededBy && expected?.supersededBy === retryId);
+    const matches = legacyParent ? sameFields({ ...candidate, supersededBy: retryId }, expected) : sameFields(candidate, expected);
+    if (!candidate || !(candidate.state === "pending" || legacyParent || (retryId && candidate.supersededBy === retryId)) || !matches) {
+      throw new ApiError("原候选已有更新，请重新打开后再继续修改", 409);
     }
-    saveRun(current);
-    saveRun(run);
-  });
-  for (const candidate of previous.changes) {
-    if (retiredIds.includes(candidate.id)) candidate.state = "rejected";
   }
+  return current;
+}
+
+/** Called inside the transaction that publishes the replacement. */
+export function retireCandidates(runId: string, previous: AgentRun, retiredIds: ReadonlySet<string>, retryId?: string): AgentRun {
+  const current = checkCandidateBases(previous, retiredIds, retryId);
+  for (const candidate of current.changes) {
+    if (!retiredIds.has(candidate.id)) continue;
+    candidate.state = "rejected";
+    candidate.supersededBy = runId;
+  }
+  saveRun(current);
+  return current;
 }
 export function listRuns(novelId: string): AgentRun[] {
   return all<{data:string}>("SELECT data FROM agent_runs WHERE novel_id=? ORDER BY created_at DESC LIMIT 30",[novelId]).map(r=>JSON.parse(r.data));
@@ -325,9 +331,14 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
         change.saved=change.before!; change.appliedId=target!; change.state="applied";
         continue;
       }
-      if (!sameFields(current,change.before)) throw new ApiError(`「${change.title}」在生成后已有修改，请核对后重新生成`,409);
       const keys = choice.fields ?? Object.keys(change.after);
       if (!keys.length || keys.some(k=>!Object.hasOwn(change.after,k))) throw new ApiError("所选字段无效",400);
+      // Ordinary prose proposals only depend on the fields they write. Chapter operations
+      // have their own checks for ordering and other directory dependencies.
+      const changed = change.kind === "chapter" && current && change.before
+        ? keys.some(key => !sameFields(current[key], change.before?.[key]))
+        : !sameFields(current,change.before);
+      if (changed) throw new ApiError("目标内容在生成后已被修改，请核对后重新生成",409);
       const patch: Fields = Object.fromEntries(keys.map(k=>[k,change.after[k]]));
       for (const evidence of change.evidence ?? []) {
         if (evidence.field && !Object.hasOwn(patch,evidence.field)) continue;

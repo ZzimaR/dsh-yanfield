@@ -26,6 +26,7 @@ import { cn, formatRelativeTime } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import type { UIMessage } from "./types";
 import { ACTION_LABEL, AGENT_TINT_CLASS, agentInitial, isBodyAction } from "./utils";
+import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { AgentRunCard } from "./AgentRunCard";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { UsageIndicator } from "./UsageIndicator";
@@ -119,10 +120,10 @@ export const ChatMessageView = React.memo(function ChatMessageView({
           {message.model?<span className="ml-auto max-w-[58%] truncate text-[10px] text-ink-3" title={message.provider?`${message.provider} / ${message.model}`:message.model}>{message.model}</span>:null}
         </div>
 
-        {!hasAgentRun && <ThinkingPreview text={message.reasoning ?? ""} active={isStreaming && !message.content} live={isStreaming} />}
+        {!hasAgentRun && <ThinkingPreview text={formatAgentReply(message.reasoning ?? "")} active={isStreaming && !message.content} live={isStreaming} />}
 
         {message.content && !hasAgentRun ? (
-          <Markdown text={message.content} className={cn("mt-1 text-[13px] leading-[1.9]", isStreaming && "ai-caret")} />
+          <Markdown text={formatAgentReply(message.content)} className={cn("mt-1 text-[13px] leading-[1.9]", isStreaming && "ai-caret")} />
         ) : null}
 
         {!hasAgentRun && !message.content && !isStreaming && message.status === "aborted" ? (
@@ -134,7 +135,7 @@ export const ChatMessageView = React.memo(function ChatMessageView({
             <div className="flex items-start gap-2 text-danger">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words font-medium">
-                {message.errorTitle || message.error}
+                {formatAgentReply(message.errorTitle || message.error, message.agentRun)}
               </span>
               {canRetry ? (
                 <button

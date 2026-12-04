@@ -284,7 +284,7 @@ export function ChapterTree({
         return { title: tr("重命名卷"), label: tr("卷名"), placeholder: "", initialValue: prompt.volume.title };
       case "create-chapter":
         return {
-          title: prompt.volume ? tr("在“{title}”新建章节", { title: prompt.volume.title }) : tr("新建章节"),
+          title: prompt.volume ? tr("在“{title}”新建章节", { title: prompt.volume.title }) : tr("在未分卷中新建章节"),
           label: tr("章节名"),
           placeholder: tr("如：第一章 · 风起"),
           initialValue: "",
