@@ -187,6 +187,7 @@ export interface CharacterKnownFact {
   sourceType: MemoryKnowledgeSourceType;
   confidence: MemoryKnowledgeConfidence;
   seqOrder: number;
+  evidenceExcerpt?: string | null;
 }
 
 export interface CharacterBlindSpot {
@@ -298,4 +299,37 @@ export interface BackupMemoryFileEntry {
 export interface BackupMemoryBookPayload {
   novelId: string;
   files: BackupMemoryFileEntry[];
+}
+
+export interface MemoryContextCapsule {
+  id: string;
+  layer: "L1" | "L2" | "L3" | "L4";
+  label: string;
+  tokens: number;
+  removable: boolean;
+  included: boolean;
+  trimmed: boolean;
+  excludedByUser: boolean;
+  reason?: string;
+}
+
+export interface MemoryContextOverflowWarning {
+  code: "L2_EXCEEDS_CAP";
+  severity: "critical";
+  usedTokens: number;
+  hardCapTokens: number;
+}
+
+export interface AssembledMemoryContext {
+  targetSeq: number;
+  contextWindow: number;
+  rawWindow20Percent: number;
+  hardCapTokens: number;
+  usedTokens: number;
+  usagePercent: number;
+  overflowWarning: MemoryContextOverflowWarning | null;
+  staleArcRanges: Array<{ startSeq: number; endSeq: number }>;
+  capsules: MemoryContextCapsule[];
+  systemConstraintBlock: string;
+  contextBlocksMarkdown: string;
 }

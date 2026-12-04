@@ -111,6 +111,10 @@ export interface AgentRequest {
   scenePackText?: string;
   /** 结构化热梗指令；模块关闭时 runAgent 会丢弃。 */
   memes?: MemeInjection;
+  /** 记忆胶囊剔除列表（透传给 L1–L4 确定性上下文装配器；L2 核心不可剔除）。 */
+  excludedTagIds?: string[];
+  /** 可选：显式指定的本章出场角色实体 ID 列表。 */
+  castEntityIds?: string[];
 }
 export const ENTITY_LABEL: Record<EntityKind, string> = {
   chapter: "正文", blueprint: "章纲", character: "角色", world: "设定", location: "地点", foreshadow: "伏笔", outline: "总纲", "volume-outline": "卷纲",

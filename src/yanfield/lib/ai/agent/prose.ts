@@ -124,7 +124,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         lockQuotes: chapterLocks.map((lock) => lock.quote),
         budgetChars: settings.memes.promptBudget,
       }) : { text: "" }
-      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),locks:chapterLocks.map(lock=>lock.quote),memeText:memePrompt.text,preset: preset ? {
+      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:novel.forbiddenWords,styleAssets:styleAssetsPrompt(repo.getSettings()),materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),locks:chapterLocks.map(lock=>lock.quote),memeText:memePrompt.text,memoryConstraintBlock:workspace.memoryContext?.systemConstraintBlock,memoryContextMarkdown:workspace.memoryContext?.contextBlocksMarkdown,preset: preset ? {
         system: renderTemplate(preset.systemPrompt, presetVars),
         user: renderTemplate(preset.userTemplate, presetVars),
       } : undefined})

@@ -1,16 +1,18 @@
 import * as repo from "@/lib/repo"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
+import { hasBookMemoryDb } from "@/lib/memory/db"
+import { searchMemoryChapters } from "@/lib/memory/repo"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
 import { visibleEntity } from "./store"
 import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
-import type { ContextConfig, Novel } from "@/lib/types"
+import type { AssembledMemoryContext, ContextConfig, Novel } from "@/lib/types"
 import type { z } from "zod"
 import type { readSchema, searchSchema } from "./tools"
 
-export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun) {
+export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun, memoryContext?: AssembledMemoryContext) {
   const chapters = flattenChapters(novel.id, false)
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
@@ -120,6 +122,30 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         ? { ...row, archiveStatus: archives?.get(row.id) ?? "missing" }
         : row
     })
+    // 已启用记忆引擎的作品：历史正文关键词反查统一对接 P0-1 searchMemoryChapters（FTS5 trigram / LIKE ESCAPE）
+    if (kind === "chapter" && query?.trim() && hasBookMemoryDb(novel.id)) {
+      const memoryHits = searchMemoryChapters(novel.id, query.trim(), limit)
+      const seenIds = new Set(items.map((item) => item.id))
+      for (const hit of memoryHits) {
+        if (seenIds.has(hit.chapterId)) continue
+        seenIds.add(hit.chapterId)
+        const ref = chapters.find((entry) => entry.chapter.id === hit.chapterId)
+        items.push({
+          id: hit.chapterId,
+          title: hit.title,
+          aliases: [],
+          matchedBy: hit.matchMode === "fts5" ? "memory-fts5" : "memory-like",
+          ...(ref ? { volumeId: ref.chapter.volumeId, orderIndex: ref.chapter.orderIndex, words: ref.chapter.wordCount } : {}),
+          summaryPreview: hit.snippet.slice(0, 180),
+        })
+      }
+      return {
+        items: items.slice(0, limit),
+        total: Math.max(matches.length, items.length),
+        match,
+        nextOffset: offset + limit < matches.length ? offset + limit : null,
+      }
+    }
     return { items, total: matches.length, match, nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
@@ -183,7 +209,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards, memoryContext }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

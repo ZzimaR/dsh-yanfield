@@ -161,7 +161,7 @@ export function queryCharacterEpistemic(
 ): CharacterEpistemicView {
   const knownRows = db
     .prepare(`
-      SELECT f.id, f.summary, ke.source_type, ke.confidence, c.seq_order
+      SELECT f.id, f.summary, ke.source_type, ke.confidence, c.seq_order, ke.evidence_excerpt
       FROM knowledge_edges ke
       JOIN facts f ON f.id = ke.fact_id
       JOIN chapters c ON c.id = ke.chapter_id
@@ -178,6 +178,7 @@ export function queryCharacterEpistemic(
     source_type: MemoryKnowledgeSourceType;
     confidence: MemoryKnowledgeConfidence;
     seq_order: number;
+    evidence_excerpt: string | null;
   }>;
 
   const knownFacts: CharacterKnownFact[] = knownRows.map((row) => ({
@@ -186,11 +187,12 @@ export function queryCharacterEpistemic(
     sourceType: row.source_type,
     confidence: row.confidence,
     seqOrder: Number(row.seq_order),
+    evidenceExcerpt: row.evidence_excerpt ?? null,
   }));
 
   const misinformedRows = db
     .prepare(`
-      SELECT f.id, f.summary, ke.source_type, ke.confidence, c.seq_order
+      SELECT f.id, f.summary, ke.source_type, ke.confidence, c.seq_order, ke.evidence_excerpt
       FROM knowledge_edges ke
       JOIN facts f ON f.id = ke.fact_id
       JOIN chapters c ON c.id = ke.chapter_id
@@ -217,6 +219,7 @@ export function queryCharacterEpistemic(
     source_type: MemoryKnowledgeSourceType;
     confidence: MemoryKnowledgeConfidence;
     seq_order: number;
+    evidence_excerpt: string | null;
   }>;
 
   const misinformedFacts: CharacterKnownFact[] = misinformedRows.map((row) => ({
@@ -225,6 +228,7 @@ export function queryCharacterEpistemic(
     sourceType: row.source_type,
     confidence: row.confidence,
     seqOrder: Number(row.seq_order),
+    evidenceExcerpt: row.evidence_excerpt ?? null,
   }));
 
   const blindRows = db

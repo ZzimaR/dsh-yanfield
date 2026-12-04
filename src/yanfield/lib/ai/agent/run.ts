@@ -20,6 +20,9 @@ import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { openWorkspace } from "./workspace"
 import { retrieveRag } from "@/lib/ai/rag-status"
 import { mcpReferencePrompt } from "@/lib/mcp/manager"
+import { hasBookMemoryDb } from "@/lib/memory/db"
+import { buildDeterministicMemoryContext } from "@/lib/memory/context-builder"
+import { resolveAgentContextBudget } from "./context"
 
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
   const novel=repo.getNovel(request.novelId)
@@ -39,13 +42,32 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const model = target.provider.models.find(item => item.id === target.model)
   const window = model?.contextWindow ?? 0
   const reserve = config.maxTokens || model?.maxOutputTokens || 8000
-  const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
-  const rag = await retrieveRag({
-    novelId: novel.id,
-    query: request.message,
-    chapterId: request.chapterId,
-    enabled: repo.getSettings().rag.enabled,
-  })
+  const memoryEnabled = hasBookMemoryDb(novel.id)
+  const budget = resolveAgentContextBudget(novel.id, window, config.contextBudget, reserve)
+  let memoryContext: ReturnType<typeof buildDeterministicMemoryContext> | undefined
+  if (memoryEnabled) {
+    const bp = request.chapterId ? repo.getBlueprint(request.chapterId, false) : undefined
+    const outlineHintText = bp
+      ? [bp.goal, bp.conflict, bp.pov, bp.notes, ...bp.plotPoints, ...bp.hooks, ...bp.scenes.map((s) => `${s.title} ${s.summary}`)].filter(Boolean).join("\n")
+      : ""
+    memoryContext = buildDeterministicMemoryContext({
+      novelId: novel.id,
+      chapterId: request.chapterId ?? null,
+      contextWindow: window > 0 ? window : undefined,
+      castEntityIds: request.castEntityIds,
+      excludedTagIds: request.excludedTagIds,
+      outlineHintText,
+    })
+  }
+  // 主记忆通路彻底移除自动向量 RAG；仅未启用记忆引擎的旧作品保留既有 RAG 兼容。
+  const rag = memoryEnabled
+    ? { text: "", status: undefined, warning: undefined }
+    : await retrieveRag({
+        novelId: novel.id,
+        query: request.message,
+        chapterId: request.chapterId,
+        enabled: repo.getSettings().rag.enabled,
+      })
   const ragText = rag.text
   const started = Date.now()
   const run: AgentRun = {
@@ -99,8 +121,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : "当前模型不支持原生工具调用，已降级为单轮回复；不会自动改动书稿。\n\n"
       const chapter = request.chapterId ? repo.getChapter(request.chapterId) : undefined
       const messages: AiMessage[] = [
-        { role: "system", content: `You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review.\n${styleAssetsPrompt(repo.getSettings())}` },
-        { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}${ragText ? `\n${ragText}\n` : ""}\n作者请求：${request.message}` },
+        { role: "system", content: `${memoryContext ? `${memoryContext.systemConstraintBlock}\n\n` : ""}You are a writing assistant. This model has no tools: answer in one pass, be concrete, and never claim to have read or changed files. If the author asks for an edit, provide the proposed text inline for review.\n${styleAssetsPrompt(repo.getSettings())}` },
+        { role: "user", content: `作品：${novel.title}\n${chapter ? `当前章节：${chapter.title}\n` : ""}${selection ? `选中文字：${selection}\n` : ""}${memoryContext?.contextBlocksMarkdown ? `\n${memoryContext.contextBlocksMarkdown}\n` : ""}${ragText ? `\n${ragText}\n` : ""}\n作者请求：${request.message}` },
         ...(request.scenePackText ? [{ role: "user" as const, content: `[SCENE PACK — REFERENCE ONLY]\n${request.scenePackText}` }] : []),
       ]
       for await (const chunk of complete(messages, { temperature: 0.6 })) {
@@ -111,8 +133,9 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       run.status = "complete"
     } else {
-      const workspace = openWorkspace(novel, request, config, run, priorRun)
+      const workspace = openWorkspace(novel, request, config, run, priorRun, memoryContext)
       if (ragText) workspace.materials.set("semantic-retrieval", { text: ragText })
+      if (memoryContext?.contextBlocksMarkdown) workspace.materials.set("deterministic-memory", { text: memoryContext.contextBlocksMarkdown })
       if (request.scenePackText) workspace.materials.set("scene-pack", { text: request.scenePackText })
       const chapterTool = requestedChapterTool(request.message)
       const mcpPrompt = chapterTool ? "" : mcpReferencePrompt()
@@ -122,11 +145,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       const selectedToolInstruction = chapterTool
         ? `\n本轮作者在输入开头指定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) + (mcpPrompt || "") }
+      const memorySystemPrefix = memoryContext ? `${memoryContext.systemConstraintBlock}\n\n` : ""
+      const system: AiMessage = { role: "system", content: memorySystemPrefix + AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) + (mcpPrompt || "") }
       const context = {
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending")
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
+        deterministicMemoryContext: memoryContext?.contextBlocksMarkdown || undefined,
         semanticContext: ragText || undefined,
         current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, selection,
           mentions: request.mentions, snapshot: request.snapshot, scenePackText: request.scenePackText, writingPreset: request.writingPreset },
