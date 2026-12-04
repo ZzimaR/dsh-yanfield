@@ -32,6 +32,8 @@ SITE_URL=https://zzimar.github.io/dsh-yanfield/ npm run build:site
 
 画廊使用 `docs/screenshots/` 里的真实截图，清单在 `site/shots.mjs`（中文界面：`workspace.png`、`workspace-dark.png`、`library.png`；英文界面：`en-editor.png`、`en-editor-dark.png`、`en-library.png`）。界面改动后用当前版本重新截一张 1440×900 的图，覆盖同名文件再构建即可。清单里的文件都是必需的：缺失或不是 PNG 时构建会失败。首屏是用 HTML 绘制的示意图，页面上已标明不是截图。
 
+安装区使用同目录下的 `install-in-dsh.gif`。浏览器开启「减少动态效果」时显示静态帧 `install-in-dsh.png`。
+
 ## 部署到 GitHub Pages
 
 工作流在 `main` 上改动站点相关文件时运行，也可手动触发。它会构建、运行 `check:site`、上传 `site-dist/` 并部署；整体只有 `contents: read`，只有部署任务才有 `pages: write` 与 `id-token: write`。

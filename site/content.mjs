@@ -221,9 +221,11 @@ export const pages = {
       steps: [
         ["搜索砚田", "在 DSH 中打开 <strong>插件 → 发现</strong>，搜索 <strong>砚田</strong> 或 <code>dsh-yanfield</code>。"],
         ["确认安装", "打开砚田的条目，点击 <strong>安装</strong>，确认来源为 npm 包 <code>dsh-yanfield</code>。"],
-        ["重启并打开", "完全重启 Harness，从左侧导航打开 <strong>砚田</strong>。版本可在 <strong>砚田 → 设置 → 关于</strong> 查看。"],
+        ["启用并打开", "安装后如果出现 <strong>立即启用</strong>，点击它，再从左侧导航打开 <strong>砚田</strong>。如果 DSH 提示重启，完全退出后重新打开。"],
       ],
       discover: "如果没有 <strong>发现</strong> 标签，在 <strong>插件 → 实验性插件</strong> 中启用 <strong>自定义插件索引</strong>。如果现有索引源搜不到砚田，在 <strong>发现</strong> 中点 <strong>添加索引源</strong>，填入 Awesome DSH Plugin 的索引地址 <code>{marketIndex}</code>。",
+      demoAlt: "砚田安装实录：启用发现、添加索引源、搜索 dsh-yanfield、确认安装并打开浅色书架",
+      demoCaption: "安装实录 · 约 23 秒 · 中文浅色界面。点击动图可看原图。",
       update: "有新版本时，在 <strong>插件 → 已安装</strong> 中打开砚田并点击 <strong>更新</strong>。",
       pnpm: "如果 DSH 报找不到 <code>pnpm</code>，请安装 pnpm，并确认启动 DSH 的环境能在 <code>PATH</code> 上找到它。",
       wip: "砚田仍在打磨中，界面与行为会继续调整。遇到问题欢迎到 <a href=\"{issues}\">Issues</a> 反馈。",
@@ -248,7 +250,7 @@ export const pages = {
       kicker: "常见问题",
       title: "你可能想先问",
       items: [
-        ["砚田是独立应用吗？", "不是。它是 DeepSeek Harness 的插件，装好并重启 Harness 后，侧栏会出现「砚田」入口。"],
+        ["砚田在哪里打开？", "砚田是 DeepSeek Harness 的插件。安装和启用后，从 Harness 左侧导航打开「砚田」。"],
         ["需要再填一个 API Key 吗？", "不需要为砚田单独填。模型来自 Harness 里已经配置的服务（DSH 账号、官方 API Key 或自定义模型），在砚田里直接选用。"],
         ["AI 会不经我同意就改稿吗？", "不会。正文改动以候选稿的形式逐段展示，你保留或还原后点「确认审阅结果」，才会写入保留的段落；资料改动在任务卡里逐项确认。"],
         ["我的书稿存在哪里？", "本机 SQLite 数据库，默认在 <code>$DSH_HOME/yanfield/yanfield.db</code>。可以在设置里导出备份；卸载插件不会删除它。"],
@@ -442,9 +444,11 @@ export const pages = {
       steps: [
         ["Search for Yanfield", "In DSH, open <strong>Plugins → Discover</strong> and search for <strong>Yanfield</strong> or <code>dsh-yanfield</code>."],
         ["Confirm installation", "Open the Yanfield listing, click <strong>Install</strong>, and confirm that the source is the <code>dsh-yanfield</code> npm package."],
-        ["Restart and open", "Restart Harness completely and open <strong>Yanfield</strong> from the left sidebar. Find the version under <strong>Yanfield → Settings → About</strong>."],
+        ["Enable and open", "Click <strong>Enable now</strong> if prompted, then open <strong>Yanfield</strong> from the left sidebar. If DSH prompts you to restart, quit Harness completely and reopen it."],
       ],
       discover: "If <strong>Discover</strong> is missing, turn on <strong>Custom plugin indexes</strong> under <strong>Plugins → Experimental plugins</strong>. If your sources do not list Yanfield, choose <strong>Add index source</strong> in <strong>Discover</strong> and enter the Awesome DSH Plugin index URL <code>{marketIndex}</code>.",
+      demoAlt: "Yanfield installation walkthrough: enable Discover, add an index source, search for dsh-yanfield, confirm installation, and open the shelf",
+      demoCaption: "Installation walkthrough · 23 seconds · Chinese interface, light theme. Click the image for full size.",
       update: "When a newer version is available, open Yanfield under <strong>Plugins → Installed</strong> and click <strong>Update</strong>.",
       pnpm: "If DSH reports that it cannot find <code>pnpm</code>, install pnpm and make sure it is on the <code>PATH</code> of the environment that launches DSH.",
       wip: "Yanfield is still being polished; UI and behavior will keep changing. Bugs and ideas are welcome in <a href=\"{issues}\">Issues</a>.",
@@ -469,7 +473,7 @@ export const pages = {
       kicker: "FAQ",
       title: "Questions you might have first",
       items: [
-        ["Is Yanfield a standalone app?", "No. It is a DeepSeek Harness plugin. After you install it and restart Harness, a Yanfield entry appears in the sidebar."],
+        ["Where do I open Yanfield?", "Yanfield is a DeepSeek Harness plugin. After installing and enabling it, open Yanfield from the left sidebar."],
         ["Do I need another API key?", "Not for Yanfield itself. Models come from the services already configured in Harness (DSH account, official API key or a custom model), and you pick one inside Yanfield."],
         ["Will the AI change my text without asking?", "No. Prose changes appear as a candidate draft, paragraph by paragraph. Only after you keep or revert them and click Confirm review are the kept paragraphs written; note changes are confirmed item by item in the task card."],
         ["Where is my manuscript stored?", "In a local SQLite database, by default <code>$DSH_HOME/yanfield/yanfield.db</code>. You can export backups in Settings; removing the plugin does not delete it."],

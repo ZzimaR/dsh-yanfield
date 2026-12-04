@@ -66,7 +66,7 @@ for (const [name, html, lang] of [["index.html", zh, "zh"], ["en/index.html", en
   for (const m of html.matchAll(/href="#([^"]+)"/g)) if (!own.has(m[1])) fail(`${name}: href="#${m[1]}" has no target`)
   for (const m of html.matchAll(/aria-controls="([^"]+)"/g)) if (!own.has(m[1])) fail(`${name}: aria-controls="${m[1]}" has no target`)
   const base = path.dirname(path.join(dist, name))
-  for (const m of html.matchAll(/(?:src|href)="([^"#?]+)(?:\?[^"]*)?"/g)) {
+  for (const m of html.matchAll(/(?:src|srcset|href)="([^"#?]+)(?:\?[^"]*)?"/g)) {
     const url = m[1]
     if (/^(https?:|mailto:|data:)/.test(url) || url === "./") continue
     try {

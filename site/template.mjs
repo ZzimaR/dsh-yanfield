@@ -99,10 +99,19 @@ function review(c) {
   <p class="fine">${r.manuscriptNote}</p></div>`
 }
 
-function install(c) {
+function install(c, rel) {
   const i = c.install
+  const demo = `${rel}assets/shots/install-in-dsh`
   const steps = i.steps.map(([t, d], n) => `<li><span class="step-no" aria-hidden="true">${n + 1}</span><div><h3>${t}</h3><p>${d}</p></div></li>`).join("")
-  return `<div class="install rv"><ol class="steps">${steps}</ol><p class="fine">${fill(i.discover, links)}</p><p class="fine">${i.update} ${i.pnpm}</p><p class="fine">${fill(i.wip, links)}</p></div>`
+  return `<div class="install rv"><ol class="steps">${steps}</ol>
+    <figure class="shot">
+      <a href="${demo}.gif"><picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="${demo}.png">
+        <img src="${demo}.gif" width="1440" height="900" loading="lazy" decoding="async" alt="${esc(i.demoAlt)}">
+      </picture></a>
+      <figcaption>${i.demoCaption}</figcaption>
+    </figure>
+    <p class="fine">${fill(i.discover, links)}</p><p class="fine">${i.update} ${i.pnpm}</p><p class="fine">${fill(i.wip, links)}</p></div>`
 }
 
 export function renderPage(lang, ctx) {
@@ -241,7 +250,7 @@ export function renderPage(lang, ctx) {
 
 <section class="sec" id="install"><div class="wrap sec-grid">
   ${head(c, c.install.no, c.install.kicker, c.install.title, c.install.lede)}
-  <div class="sec-body">${install(c)}</div>
+  <div class="sec-body">${install(c, rel)}</div>
 </div></section>
 
 <section class="sec sec-tint" id="data"><div class="wrap sec-grid">

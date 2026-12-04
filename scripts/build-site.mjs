@@ -84,6 +84,9 @@ for (const [lang, byId] of Object.entries(shotConfig)) {
 
 await copyFile(path.join(root, "icon.svg"), path.join(out, "assets/icon.svg"))
 await copyFile(path.join(root, "docs/screenshots/market-icon.png"), path.join(out, "assets/icon-192.png"))
+for (const file of ["install-in-dsh.gif", "install-in-dsh.png"]) {
+  await copyFile(path.join(root, "docs/screenshots", file), path.join(out, "assets/shots", file))
+}
 await writeFile(path.join(out, "assets/site.css"), css)
 await writeFile(path.join(out, "assets/site.js"), js)
 

@@ -43,7 +43,11 @@ Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
 1. In DSH, open **Plugins → Discover** and search for **Yanfield** or `dsh-yanfield`.
 2. Select Yanfield, click **Install**, and confirm that the source is the `dsh-yanfield` npm package.
-3. Restart Harness completely and open **Yanfield** from the left sidebar. Find the version and build time under **Yanfield → Settings → About**.
+3. Click **Enable now** if prompted, then open **Yanfield** from the left sidebar. If DSH prompts you to restart, quit Harness completely and reopen it. Find the version and build time under **Yanfield → Settings → About**.
+
+[![Yanfield installation walkthrough: enable Discover, add an index source, search for dsh-yanfield, confirm installation, and open the shelf](docs/screenshots/install-in-dsh.gif)](docs/screenshots/install-in-dsh.gif)
+
+About 23 seconds, recorded in the Chinese interface with the light theme. Click the GIF for full size.
 
 If **Discover** is missing, turn on **Custom plugin indexes** under **Plugins → Experimental plugins**. If your sources do not list Yanfield, choose **Add index source** in **Discover** and enter the Awesome DSH Plugin index URL:
 

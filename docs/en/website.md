@@ -32,6 +32,8 @@ SITE_URL=https://zzimar.github.io/dsh-yanfield/ npm run build:site
 
 The gallery uses real captures from `docs/screenshots/`, listed in `site/shots.mjs` (Chinese UI: `workspace.png`, `workspace-dark.png`, `library.png`; English UI: `en-editor.png`, `en-editor-dark.png`, `en-library.png`). Replace a file with a fresh 1440×900 capture of the current build and rebuild. Every listed file is required: the build fails if one is missing or is not a PNG. The hero is an HTML illustration, labeled as such, not a screenshot.
 
+The installation section uses `install-in-dsh.gif` from the same directory. Browsers set to reduce motion display the still frame `install-in-dsh.png`.
+
 ## Deploying to GitHub Pages
 
 The workflow runs on pushes to `main` that touch the site files, and on manual dispatch. It builds, runs `check:site`, uploads `site-dist/`, and deploys with `contents: read` plus `pages: write` / `id-token: write` on the deploy job only.
