@@ -5,7 +5,16 @@
  * 领域类型一律复用 lib/types.ts，保证与后端接口同源。
  */
 import type { CodexItem } from "@/lib/ai/codex";
-import type { AgentDef, AgentId, AiAction, AiUsage, ChatMessage, ContextConfig, MemeInjection } from "@/lib/types";
+import type {
+  AgentDef,
+  AgentId,
+  AiAction,
+  AiUsage,
+  AssembledMemoryContext,
+  ChatMessage,
+  ContextConfig,
+  MemeInjection,
+} from "@/lib/types";
 
 /** 面板输入模式：对话 / 起草 / 技能（技能=一键填入能力提示词模板） */
 export type PanelMode = "chat" | "draft" | "skill";
@@ -106,6 +115,8 @@ export interface ContextPreview {
   budget: number;
   /** 预算外被丢弃的分节 id */
   dropped?: string[];
+  /** P1-1 确定性记忆引擎上下文装配结果（未初始化记忆引擎的旧作品为 null/undefined） */
+  memoryContext?: AssembledMemoryContext | null;
 }
 
 /** 发送聊天时的完整入参（由面板组装） */

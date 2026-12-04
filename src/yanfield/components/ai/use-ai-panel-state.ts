@@ -121,7 +121,16 @@ export function useAiPanelState({
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
   const [task, setTask] = React.useState<HandOffTaskState | null>(null);
+  const [excludedTagIds, setExcludedTagIds] = React.useState<string[]>([]);
   const pendingAutoSendRef = React.useRef<string | null>(null);
+
+  const excludeTag = React.useCallback((tagId: string) => {
+    setExcludedTagIds((prev) => (prev.includes(tagId) ? prev : [...prev, tagId]));
+  }, []);
+
+  const restoreExcludedTags = React.useCallback(() => {
+    setExcludedTagIds([]);
+  }, []);
 
   const draft = drafts[activeKey] ?? "";
   const setDraft = React.useCallback(
@@ -242,6 +251,10 @@ export function useAiPanelState({
     setFocusSignal,
     task,
     setTask,
+    excludedTagIds,
+    setExcludedTagIds,
+    excludeTag,
+    restoreExcludedTags,
     pendingAutoSendRef,
     handlePickSkill,
     scrollRef,

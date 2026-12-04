@@ -26,13 +26,15 @@ import {
 } from "@/components/ui/kit";
 import { cn, formatWords } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
-import { CHAPTER_STATUS_LABEL, type Chapter } from "@/lib/types";
+import { CHAPTER_STATUS_LABEL, type Chapter, type MemoryChapterState } from "@/lib/types";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
 import { volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { STATUS_DOT_CLASS } from "./StatusMenu";
 import { PromptDialog } from "./PromptDialog";
 import { ImportDialog } from "@/components/import/ImportDialog";
 import { useT } from "@/lib/i18n";
+
+export type ChapterMemoryStateMap = Record<string, { state: MemoryChapterState; dirtyReason?: string | null }>;
 
 interface ChapterTreeProps {
   novelId: string;
@@ -43,6 +45,8 @@ interface ChapterTreeProps {
   currentVolumeId?: string | null;
   actions: TreeActions;
   onSelectChapter: (chapterId: string) => void;
+  memoryStates?: ChapterMemoryStateMap;
+  onOpenMemoryReview?: (chapterId: string) => void;
 }
 
 type PromptState =
@@ -98,6 +102,8 @@ export function ChapterTree({
   currentVolumeId = null,
   actions,
   onSelectChapter,
+  memoryStates,
+  onOpenMemoryReview,
 }: ChapterTreeProps) {
   const tr = useT();
   const [collapsed, setCollapsed] = useLocalStorageState<Record<string, boolean>>(
@@ -415,6 +421,51 @@ export function ChapterTree({
             {chapter.title || tr("未命名章节")}
           </span>
         </button>
+        {(() => {
+          const mem = memoryStates?.[chapter.id];
+          if (!mem) return null;
+          if (mem.state === "pending_review") {
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenMemoryReview) onOpenMemoryReview(chapter.id);
+                  else onSelectChapter(chapter.id);
+                }}
+                title={tr("有待审阅的记忆状态提案，点击查看")}
+                className="shrink-0 rounded-full border border-accent/35 bg-accent-soft px-1.5 py-0.5 text-[9.5px] font-medium leading-none text-accent transition-colors hover:bg-accent/20"
+              >
+                {tr("待审")}
+              </button>
+            );
+          }
+          if (mem.state === "extracting") {
+            return (
+              <span
+                title={tr("正在抽取本章记忆状态…")}
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                aria-label={tr("正在抽取本章记忆状态…")}
+              />
+            );
+          }
+          if (mem.state === "dirty") {
+            const reasonTitle =
+              mem.dirtyReason === "upstream_cascade"
+                ? tr("上游实体状态已变更，建议重新抽取")
+                : mem.dirtyReason === "chapter_reordered"
+                  ? tr("章节顺序已变动，建议重新抽取")
+                  : tr("正文已修改，待抽取状态");
+            return (
+              <span
+                title={reasonTitle}
+                className="size-1.5 shrink-0 rounded-full bg-gold"
+                aria-label={reasonTitle}
+              />
+            );
+          }
+          return null;
+        })()}
         <span className="shrink-0 pl-0.5 pr-1 text-[10.5px] tabular-nums text-ink-4">
           {chapter.wordCount > 0 ? formatWords(chapter.wordCount) : ""}
         </span>

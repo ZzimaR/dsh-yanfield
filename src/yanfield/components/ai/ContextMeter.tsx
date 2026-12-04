@@ -22,6 +22,8 @@ export interface UseContextPreviewOptions {
   config: ContextConfig;
   getSelection?: () => string;
   mentions?: MentionRef[];
+  excludedTagIds?: string[];
+  contextWindow?: number;
   enabled?: boolean;
 }
 
@@ -38,6 +40,8 @@ export function useContextPreview({
   config,
   getSelection,
   mentions = [],
+  excludedTagIds = [],
+  contextWindow,
   enabled = true,
 }: UseContextPreviewOptions): UseContextPreviewResult {
   const [data, setData] = React.useState<ContextPreview | null>(null);
@@ -46,40 +50,46 @@ export function useContextPreview({
   const [tick, setTick] = React.useState(0);
   const configKey = React.useMemo(() => JSON.stringify(config), [config]);
   const mentionsKey = React.useMemo(() => JSON.stringify(mentions), [mentions]);
+  const excludedKey = React.useMemo(() => JSON.stringify(excludedTagIds), [excludedTagIds]);
 
   React.useEffect(() => {
     if (!enabled || !novelId) return;
     let alive = true;
-    setLoading(true);
-    setError(null);
-    const selection = getSelection?.().trim();
-    setData(null);
-    // 注意：服务端请求字段是 context（不是 config）；响应结构与 UI 结构不同，统一归一化
-    apiPost<unknown>("/api/ai/context", {
-      novelId,
-      chapterId: chapterId ?? null,
-      context: config,
-      selection: selection || undefined,
-      mentions,
-    })
-      .then((result) => {
-        if (alive) setData(normalizeContextPreview(result));
+    const timer = window.setTimeout(() => {
+      if (!alive) return;
+      setLoading(true);
+      setError(null);
+      const selection = getSelection?.().trim();
+      // 注意：服务端请求字段是 context（不是 config）；响应结构与 UI 结构不同，统一归一化
+      apiPost<unknown>("/api/ai/context", {
+        novelId,
+        chapterId: chapterId ?? null,
+        context: config,
+        selection: selection || undefined,
+        mentions,
+        excludedTagIds: excludedTagIds.length > 0 ? excludedTagIds : undefined,
+        contextWindow: typeof contextWindow === "number" && contextWindow > 0 ? contextWindow : undefined,
       })
-      .catch((err: unknown) => {
-        if (alive) {
-          setData(null);
-          setError(err instanceof Error ? err.message : t("上下文预览不可用"));
-        }
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
+        .then((result) => {
+          if (alive) setData(normalizeContextPreview(result));
+        })
+        .catch((err: unknown) => {
+          if (alive) {
+            setData(null);
+            setError(err instanceof Error ? err.message : t("上下文预览不可用"));
+          }
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    }, excludedTagIds.length > 0 ? 150 : 0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-    // config 通过序列化 key 参与依赖，避免对象引用变化导致重复请求
+    // config / excludedTagIds 通过序列化 key 参与依赖，避免对象引用变化导致重复请求
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [novelId, chapterId, configKey, mentions, mentionsKey, getSelection, enabled, tick]);
+  }, [novelId, chapterId, configKey, mentions, mentionsKey, excludedKey, contextWindow, getSelection, enabled, tick]);
 
   const refresh = React.useCallback(() => setTick((prev) => prev + 1), []);
   return { data, loading, error, refresh };

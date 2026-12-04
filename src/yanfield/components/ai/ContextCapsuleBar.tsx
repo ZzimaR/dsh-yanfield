@@ -1,0 +1,195 @@
+"use client";
+
+import * as React from "react";
+import { AlertTriangle, ChevronDown, ChevronUp, Lock, RotateCcw, Sparkles, X } from "lucide-react";
+import { useT } from "@/lib/i18n";
+import type { AssembledMemoryContext, MemoryContextCapsule } from "@/lib/types";
+import { cn } from "@/lib/ui/cn";
+import { formatTokens } from "./utils";
+
+export interface ContextCapsuleBarProps {
+  memoryContext: AssembledMemoryContext | null | undefined;
+  excludedTagIds: string[];
+  onExcludeTag: (tagId: string) => void;
+  onRestoreAll: () => void;
+  onOpenDrawer?: () => void;
+  onExtractChapter?: () => void;
+  extracting?: boolean;
+  canExtract?: boolean;
+  loading?: boolean;
+  className?: string;
+}
+
+const COMPACT_CAPSULE_LIMIT = 6;
+
+const LAYER_BADGE_CLASS: Record<MemoryContextCapsule["layer"], string> = {
+  L2: "bg-accent-soft text-accent border-accent/25",
+  L4: "bg-gold/15 text-gold border-gold/30",
+  L3: "bg-surface-2 text-ink-2 border-line",
+  L1: "bg-surface-2 text-ink-3 border-line/80",
+};
+
+/**
+ * 写前准备态：L1–L4 确定性上下文胶囊栏与双封顶预算条（收敛于 AiPanel 顶部）。
+ */
+export function ContextCapsuleBar({
+  memoryContext,
+  excludedTagIds,
+  onExcludeTag,
+  onRestoreAll,
+  onOpenDrawer,
+  onExtractChapter,
+  extracting = false,
+  canExtract = false,
+  loading = false,
+  className,
+}: ContextCapsuleBarProps) {
+  const tr = useT();
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [expandedAll, setExpandedAll] = React.useState(false);
+
+  if (!memoryContext) return null;
+
+  const { usedTokens, hardCapTokens, overflowWarning, capsules } = memoryContext;
+  const isOverflow = overflowWarning?.code === "L2_EXCEEDS_CAP";
+  const usagePercent = hardCapTokens > 0 ? Math.round((usedTokens / hardCapTokens) * 100) : 0;
+  const barWidth = Math.min(100, Math.max(0, usagePercent));
+  const barTone = isOverflow || usagePercent >= 90 ? "bg-danger" : usagePercent >= 65 ? "bg-gold" : "bg-jade";
+
+  const activeCapsules = capsules.filter((c) => c.included);
+  const visibleCapsules = expandedAll ? activeCapsules : activeCapsules.slice(0, COMPACT_CAPSULE_LIMIT);
+  const hiddenCount = Math.max(0, activeCapsules.length - visibleCapsules.length);
+
+  return (
+    <div
+      data-yf-context-capsule-bar
+      className={cn(
+        "shrink-0 border-b border-line bg-surface px-2.5 py-1.5 text-[11px] text-ink-2",
+        className,
+      )}
+    >
+      {/* 顶行：预算进度条 + 抽取按钮 + 折叠切换 */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onOpenDrawer}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          title={tr("查看上下文分节明细")}
+        >
+          <span className="shrink-0 font-medium text-ink-2">{tr("记忆上下文")}</span>
+          <div className="h-1.5 min-w-[40px] flex-1 overflow-hidden rounded-full bg-surface-2">
+            <div className={cn("h-full rounded-full transition-all duration-200", barTone)} style={{ width: `${barWidth}%` }} />
+          </div>
+          <span
+            className={cn(
+              "shrink-0 tabular-nums text-[10.5px]",
+              isOverflow ? "font-semibold text-danger" : "text-ink-3",
+            )}
+          >
+            {formatTokens(usedTokens)} / {formatTokens(hardCapTokens)} ({usagePercent}%)
+          </span>
+        </button>
+
+        {canExtract && onExtractChapter ? (
+          <button
+            type="button"
+            disabled={extracting}
+            onClick={onExtractChapter}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-2 transition-colors hover:border-accent/40 hover:text-accent disabled:opacity-50",
+            )}
+            title={tr("从本章正文抽取结构化状态变更")}
+          >
+            <Sparkles className={cn("size-3", extracting && "animate-pulse text-accent")} />
+            <span className="hidden sm:inline">{extracting ? tr("抽取中…") : tr("抽取本章状态")}</span>
+          </button>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-label={collapsed ? tr("展开记忆胶囊栏") : tr("收起记忆胶囊栏")}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          {collapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+        </button>
+      </div>
+
+      {/* L2 超限护栏告警 */}
+      {isOverflow ? (
+        <div
+          role="alert"
+          className="mt-1.5 flex items-start gap-1.5 rounded border border-danger/35 bg-danger/10 px-2 py-1 text-[10.5px] text-danger"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span className="min-w-0 break-words">
+            {tr("当前窗口过小，必选 L2 核心快照已超限（已强制保留未截断）")}
+          </span>
+        </div>
+      ) : null}
+
+      {/* 分层胶囊区 */}
+      {!collapsed ? (
+        <div className={cn("mt-1.5 flex flex-wrap items-center gap-1", loading && "opacity-70")}>
+          {visibleCapsules.map((capsule) => (
+            <span
+              key={capsule.id}
+              title={`${capsule.layer} · ${capsule.label} (${capsule.tokens} tokens)`}
+              className={cn(
+                "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] leading-tight",
+                LAYER_BADGE_CLASS[capsule.layer],
+              )}
+            >
+              {!capsule.removable ? (
+                <Lock className="size-2.5 shrink-0 opacity-80" aria-label={tr("必选核心记忆")} />
+              ) : null}
+              <span className="shrink-0 font-mono text-[9.5px] opacity-75">{capsule.layer}</span>
+              <span className="max-w-[140px] truncate">{capsule.label}</span>
+              <span className="shrink-0 tabular-nums opacity-70">{formatTokens(capsule.tokens)}</span>
+              {capsule.removable ? (
+                <button
+                  type="button"
+                  onClick={() => onExcludeTag(capsule.id)}
+                  aria-label={tr("剔除上下文项")}
+                  title={tr("从本次对话上下文中临时剔除")}
+                  className="ml-0.5 inline-flex size-3.5 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface hover:text-danger"
+                >
+                  <X className="size-2.5" />
+                </button>
+              ) : null}
+            </span>
+          ))}
+
+          {hiddenCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setExpandedAll(true)}
+              className="inline-flex items-center rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[10.5px] text-ink-3 transition-colors hover:text-ink"
+            >
+              +{hiddenCount}
+            </button>
+          ) : expandedAll && activeCapsules.length > COMPACT_CAPSULE_LIMIT ? (
+            <button
+              type="button"
+              onClick={() => setExpandedAll(false)}
+              className="inline-flex items-center rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[10.5px] text-ink-3 transition-colors hover:text-ink"
+            >
+              {tr("收起")}
+            </button>
+          ) : null}
+
+          {excludedTagIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={onRestoreAll}
+              className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent-soft px-2 py-0.5 text-[10.5px] text-accent transition-colors hover:bg-accent-soft/80"
+            >
+              <RotateCcw className="size-2.5" />
+              <span>{tr("恢复已剔除项")} ({excludedTagIds.length})</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

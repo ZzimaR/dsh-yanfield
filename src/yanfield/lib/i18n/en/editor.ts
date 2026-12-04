@@ -549,4 +549,10 @@ export const editor: Record<string, TranslateValue> = {
   "伏笔「{title}」的回收早于埋设": "Foreshadow “{title}” pays off before it is planted",
   "伏笔「{title}」已回收但未指定回收章节": "Foreshadow “{title}” is marked paid without a payoff chapter",
   "伏笔「{title}」正在推进但未指定埋设章节": "Foreshadow “{title}” is advancing without a planted chapter",
+  "有待审阅的记忆状态提案，点击查看": "Pending memory diff proposal; click to review",
+  "待审": "Review",
+  "正在抽取本章记忆状态…": "Extracting chapter memory state…",
+  "上游实体状态已变更，建议重新抽取": "Upstream entity state changed; re-extraction recommended",
+  "章节顺序已变动，建议重新抽取": "Chapter order changed; re-extraction recommended",
+  "正文已修改，待抽取状态": "Content edited; pending extraction",
 }

@@ -6,11 +6,12 @@
  * 独立渲染约定：只依赖 lib 层与 components/ui/kit，不 import components/editor。
  */
 import * as React from "react";
+import { X } from "lucide-react";
 import { localizedAgentName } from "@/lib/ai/agent-display";
 import { requestAutoReview } from "@/lib/ai/agent/client";
 import { displayAgentReply } from "@/lib/ai/agent/reply";
 import { isChapterOperation, type AgentRequest, type AgentRun } from "@/lib/ai/agent/types";
-import { apiGet, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
+import { apiGet, apiPost, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { textToInsertHtml, useEditorBridge } from "@/lib/editor/bridge";
 import { useT } from "@/lib/i18n";
 import type { AgentId, AiAction, AppSettings, ChatSession, DashboardStats, ProviderConfig } from "@/lib/types";
@@ -25,7 +26,9 @@ import { AiPanelMessages } from "./AiPanelMessages";
 import { AiPanelOverlays } from "./AiPanelOverlays";
 import { BalanceIndicator } from "./BalanceIndicator";
 import { ChatComposer } from "./ChatComposer";
+import { ContextCapsuleBar } from "./ContextCapsuleBar";
 import { useContextPreview } from "./ContextMeter";
+import { MemoryDiffReviewCard, type ChapterDiffReviewResponse } from "./MemoryDiffReviewCard";
 import { describeModelTarget } from "./model-info";
 import { ModelPicker } from "./ModelPicker";
 import { type DiffState, isRecord, readAgentRequestContext } from "./request-context";
@@ -96,6 +99,8 @@ export function AiPanel({
     setSettingsData,
   });
 
+  const target = React.useMemo(() => describeModelTarget(settings, providers?.items, "chat"), [settings, providers]);
+
   const getContextSelection = React.useCallback(() => bridge?.getSelectionText().trim() ?? "", [bridge]);
   const preview = useContextPreview({
     novelId,
@@ -103,7 +108,68 @@ export function AiPanel({
     config: panel.contextConfig,
     getSelection: getContextSelection,
     mentions: panel.mentions,
+    excludedTagIds: panel.excludedTagIds,
+    contextWindow: target?.contextWindow ?? undefined,
   });
+
+  // 切书或切章时清空临时剔除胶囊与归档提示
+  React.useEffect(() => {
+    panel.restoreExcludedTags();
+  }, [novelId, chapterId, panel.restoreExcludedTags]);
+
+  const [diffReviewData, setDiffReviewData] = React.useState<ChapterDiffReviewResponse | null>(null);
+  const [extractingMemory, setExtractingMemory] = React.useState(false);
+  const [arcHint, setArcHint] = React.useState<{ needed: boolean; startSeq: number; endSeq: number } | null>(null);
+
+  const refreshMemoryDiff = React.useCallback(async () => {
+    if (!novelId || !chapterId) {
+      setDiffReviewData(null);
+      return;
+    }
+    try {
+      const res = await apiGet<ChapterDiffReviewResponse>(
+        `/api/memory/diffs/${encodeURIComponent(chapterId)}?novelId=${encodeURIComponent(novelId)}`,
+      );
+      setDiffReviewData(res?.diff ? res : null);
+    } catch {
+      setDiffReviewData(null);
+    }
+  }, [novelId, chapterId]);
+
+  React.useEffect(() => {
+    void refreshMemoryDiff();
+  }, [refreshMemoryDiff]);
+
+  useDataChanged(() => {
+    void refreshMemoryDiff();
+    preview.refresh();
+  }, ["memory", "chapters"]);
+
+  const handleExtractChapter = React.useCallback(async () => {
+    if (!novelId || !chapterId || extractingMemory) return;
+    setExtractingMemory(true);
+    try {
+      await bridge?.flush?.();
+      const res = await apiPost<{ skipped?: boolean; state?: string }>("/api/memory/extract", {
+        novelId,
+        chapterId,
+        trigger: "manual",
+      });
+      notifyDataChanged("memory");
+      if (!res?.skipped) {
+        toast({ title: tr("本章状态已抽取，请审阅后确认入账"), tone: "success" });
+        await refreshMemoryDiff();
+      }
+    } catch (error) {
+      toast({
+        title: tr("抽取本章状态失败"),
+        description: error instanceof Error ? error.message : String(error),
+        tone: "error",
+      });
+    } finally {
+      setExtractingMemory(false);
+    }
+  }, [novelId, chapterId, extractingMemory, bridge, refreshMemoryDiff, toast, tr]);
 
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [contextOpen, setContextOpen] = React.useState(false);
@@ -158,7 +224,6 @@ export function AiPanel({
     return () => cancelAnimationFrame(frame);
   }, [chat.activeTab.messages, panel.followingRef, panel.scrollToLatest, panel.setHasNewProgress]);
 
-  const target = React.useMemo(() => describeModelTarget(settings, providers?.items, "chat"), [settings, providers]);
   const noProvider = Boolean(settings) && providers !== undefined && (!target || !target.ready);
   const activeProvider = React.useMemo(
     () => providers?.items.find((provider) => provider.id === target?.providerId) ?? null,
@@ -271,6 +336,7 @@ export function AiPanel({
         selectionReference,
         mentions: references,
         context: requestContext.context,
+        excludedTagIds: panel.excludedTagIds.length > 0 ? panel.excludedTagIds : undefined,
         writingPreset,
       }, {
         signal: controller.signal,
@@ -511,6 +577,58 @@ export function AiPanel({
         <div className="shrink-0 border-b border-line px-2.5 py-1.5">
           <AgentPicker value={chat.activeTab.agentId} onChange={chat.setAgent} agents={agents} className="w-full" />
         </div>
+      ) : null}
+
+      <ContextCapsuleBar
+        memoryContext={preview.data?.memoryContext}
+        excludedTagIds={panel.excludedTagIds}
+        onExcludeTag={panel.excludeTag}
+        onRestoreAll={panel.restoreExcludedTags}
+        onOpenDrawer={openContextPreview}
+        onExtractChapter={() => void handleExtractChapter()}
+        extracting={extractingMemory}
+        canExtract={Boolean(chapterId)}
+        loading={preview.loading}
+      />
+
+      {arcHint?.needed ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-accent-soft/60 px-3 py-1.5 text-[11px] text-accent">
+          <span className="min-w-0 truncate">
+            {tr("第 {start}–{end} 章已全部核验，可归档为 10 章单元摘要", {
+              start: arcHint.startSeq,
+              end: arcHint.endSeq,
+            })}
+          </span>
+          <button
+            type="button"
+            onClick={() => setArcHint(null)}
+            aria-label={tr("关闭提示")}
+            className="shrink-0 rounded p-0.5 text-accent/80 hover:bg-surface/60 hover:text-accent"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ) : null}
+
+      {chapterId && diffReviewData?.diff ? (
+        <MemoryDiffReviewCard
+          novelId={novelId}
+          chapterId={chapterId}
+          reviewData={diffReviewData}
+          extracting={extractingMemory}
+          onReExtract={() => void handleExtractChapter()}
+          onConfirmed={(nextArcHint) => {
+            setDiffReviewData(null);
+            if (nextArcHint?.needed) setArcHint(nextArcHint);
+            notifyDataChanged("memory");
+            preview.refresh();
+          }}
+          onRejected={() => {
+            setDiffReviewData(null);
+            notifyDataChanged("memory");
+            preview.refresh();
+          }}
+        />
       ) : null}
 
       <AiPanelMessages
