@@ -39,26 +39,19 @@ Yanfield is a **DeepSeek Harness plugin**, not a standalone app. After installat
 
 ## Install
 
-Requires DeepSeek Harness `>=0.2.1-rc.5`. Choose the command for your profile to install the prebuilt package from [npm](https://www.npmjs.com/package/dsh-yanfield).
+Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
-```bash
-# Web
-dsh plugin --profile web add dsh-yanfield
+1. In DSH, open **Plugins → Discover** and search for **Yanfield** or `dsh-yanfield`.
+2. Select Yanfield, click **Install**, and confirm that the source is the `dsh-yanfield` npm package.
+3. Restart Harness completely and open **Yanfield** from the left sidebar. Find the version and build time under **Yanfield → Settings → About**.
 
-# Desktop
-dsh plugin --profile desktop add dsh-yanfield
+If **Discover** is missing, turn on **Custom plugin indexes** under **Plugins → Experimental plugins**. If your sources do not list Yanfield, choose **Add index source** in **Discover** and enter the Awesome DSH Plugin index URL:
+
+```text
+https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json
 ```
 
-Then **quit Harness completely and start it again** — a page refresh is not enough, because the plugin ships host-side code.
-
-For offline installation, download `dsh-yanfield.tgz` from [GitHub Releases](https://github.com/ZzimaR/dsh-yanfield/releases/latest) and run `dsh plugin --profile <profile> add "<local archive path>"`.
-
-How to confirm it worked:
-
-1. a **Yanfield** entry appears in the left sidebar;
-2. Check the version and build time in `Yanfield → Settings → About`. The build time comes from the bundle.
-
-To update, run `dsh plugin --profile <profile> add dsh-yanfield@latest` in the same profile and restart Harness. To roll back, replace `@latest` with the desired version, such as `@0.1.1`. This also switches an existing GitHub install to npm.
+To update, open Yanfield under **Plugins → Installed** and click **Update** when a newer version is available. If DSH reports that it cannot find `pnpm`, install pnpm and make sure it is on the `PATH` of the environment that launches DSH.
 
 ## First run
 
@@ -196,7 +189,7 @@ docs/       features, AI and cost, architecture, development, FAQ
 
 See [development](docs/en/development.md) for the build chain and local testing, [architecture](docs/en/architecture.md) for the data model, [features](docs/en/features.md) for the full list, [AI and cost](docs/en/ai-and-cost.md) for model details, and [FAQ](docs/en/faq.md) for troubleshooting.
 
-The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: `npm run build:site` builds it, `npm run check:site` checks it, `npm run preview:site` previews it locally, and GitHub Pages deploys it from `main`. See [website](docs/en/website.md) for details and the domain cutover steps.
+The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: `npm run build:site` builds it, `npm run check:site` checks it, `npm run preview:site` previews it locally, and GitHub Pages deploys it from `main`. See [website](docs/en/website.md) for build and deployment details.
 
 中文文档：[README.md](README.md) · [docs/](docs/features.md)
 
@@ -205,10 +198,6 @@ The website ([yanfield.com](https://yanfield.com)) is a static site in `site/`: 
 - **v0.2.0 (current)**: writing desk, notes system, chapter version history, AI review, and cost visibility;
 - **Next**: EPUB export and more detailed writing statistics;
 - **Later**: knowledge-graph view, model comparison, collaborative review.
-
-## Credits
-
-The interface and domain logic come from [Yanfield](https://github.com/ZzimaR/Yanfield). This DeepSeek Harness plugin edition uses the model services and light or dark theme configured in Harness.
 
 ## License
 

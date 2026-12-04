@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { commands, pages } from "../site/content.mjs"
+import { links, pages } from "../site/content.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const dist = path.join(root, "site-dist")
@@ -88,10 +88,14 @@ for (const [name, html, lang] of [["index.html", zh, "zh"], ["en/index.html", en
   for (const m of html.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)) {
     if (!m[1].replace(/<[^>]+>/g, "").trim() && !/aria-label=/.test(m[0])) fail(`${name}: icon-only button without aria-label`)
   }
-  for (const cmd of Object.values(commands)) if (!html.includes(cmd)) fail(`${name}: missing install command "${cmd}"`)
+  const install = html.match(/<section class="sec" id="install">([\s\S]*?)<\/section>/)?.[1] ?? ""
+  const browse = lang === "zh" ? "插件 → 发现" : "Plugins → Discover"
+  if (!install.includes(browse) || !install.includes("<code>dsh-yanfield</code>") || !install.includes(links.marketIndex)) {
+    fail(`${name}: missing plugin market install instructions`)
+  }
   if (!html.includes("0.2.1-rc.5")) fail(`${name}: missing minimum DSH version`)
   if (/open[- ]source/i.test(html.replace(/not an unrestricted open-source license/i, "")) && lang === "en") fail(`${name}: "open source" wording`)
-  if (/github\.com\/ZzimaR\/yanfield(?![\w-])/.test(html.replace(/<a href="https:\/\/github\.com\/ZzimaR\/yanfield"[^>]*>/g, ""))) fail(`${name}: legacy repo linked outside the history link`)
+  if (/github\.com\/ZzimaR\/yanfield(?![\w.-])/i.test(html)) fail(`${name}: links to the retired standalone repository`)
 }
 if (zh && en) {
   for (const re of [/<details>/g, /role="tab"/g, /class="para"|data-para/g, /<section\b/g, /<li\b/g, /<tr\b/g]) {

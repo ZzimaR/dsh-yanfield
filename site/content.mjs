@@ -7,7 +7,7 @@ export const links = {
   releases: "https://github.com/ZzimaR/dsh-yanfield/releases/latest",
   npm: "https://www.npmjs.com/package/dsh-yanfield",
   license: "https://github.com/ZzimaR/dsh-yanfield/blob/main/LICENSE",
-  legacy: "https://github.com/ZzimaR/yanfield",
+  marketIndex: "https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json",
   docs: {
     zh: {
       features: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/features.md",
@@ -20,11 +20,6 @@ export const links = {
       faq: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/faq.md",
     },
   },
-}
-
-export const commands = {
-  web: "dsh plugin --profile web add dsh-yanfield",
-  desktop: "dsh plugin --profile desktop add dsh-yanfield",
 }
 
 export const sampleBook = {
@@ -221,20 +216,16 @@ export const pages = {
     install: {
       no: "05",
       kicker: "安装",
-      title: "一条命令，重启一次",
-      lede: "需要 DeepSeek Harness <code>&gt;=0.2.1-rc.5</code>。按你启动的 profile 选择命令，安装 npm 上的预构建包。",
-      tabsLabel: "选择 profile",
-      tabs: { web: "Web 版", desktop: "桌面版" },
-      copy: "复制命令",
-      copied: "已复制",
-      copyFailed: "复制失败：请手动选中命令，再按 Ctrl / ⌘ + C。",
+      title: "从插件市场安装",
+      lede: "需要 DeepSeek Harness <code>&gt;=0.2.1-rc.5</code>。",
       steps: [
-        ["安装", "在终端运行上面的命令。"],
-        ["完全重启 Harness", "完全退出再重新打开。只刷新页面不够，因为插件包含宿主侧代码。"],
-        ["确认", "左侧导航出现「砚田」；在 砚田 → 设置 → 关于 里核对版本。"],
+        ["搜索砚田", "在 DSH 中打开 <strong>插件 → 发现</strong>，搜索 <strong>砚田</strong> 或 <code>dsh-yanfield</code>。"],
+        ["确认安装", "打开砚田的条目，点击 <strong>安装</strong>，确认来源为 npm 包 <code>dsh-yanfield</code>。"],
+        ["重启并打开", "完全重启 Harness，从左侧导航打开 <strong>砚田</strong>。版本可在 <strong>砚田 → 设置 → 关于</strong> 查看。"],
       ],
-      update:
-        "更新：用同一个 profile 运行 <code>dsh plugin --profile &lt;profile&gt; add dsh-yanfield@latest</code> 并重启 Harness。离线安装可从 <a href=\"{releases}\">GitHub Releases</a> 下载安装包。",
+      discover: "如果没有 <strong>发现</strong> 标签，在 <strong>插件 → 实验性插件</strong> 中启用 <strong>自定义插件索引</strong>。如果现有索引源搜不到砚田，在 <strong>发现</strong> 中点 <strong>添加索引源</strong>，填入 Awesome DSH Plugin 的索引地址 <code>{marketIndex}</code>。",
+      update: "有新版本时，在 <strong>插件 → 已安装</strong> 中打开砚田并点击 <strong>更新</strong>。",
+      pnpm: "如果 DSH 报找不到 <code>pnpm</code>，请安装 pnpm，并确认启动 DSH 的环境能在 <code>PATH</code> 上找到它。",
       wip: "砚田仍在打磨中，界面与行为会继续调整。遇到问题欢迎到 <a href=\"{issues}\">Issues</a> 反馈。",
     },
     data: {
@@ -263,7 +254,6 @@ export const pages = {
         ["我的书稿存在哪里？", "本机 SQLite 数据库，默认在 <code>$DSH_HOME/yanfield/yanfield.db</code>。可以在设置里导出备份；卸载插件不会删除它。"],
         ["能用英文写作吗？", "能。界面跟随 DSH 的语言设置，中英文都完整；AI 用你写作的语言回复。内置的示例作品是中文的，新建作品即可用英文写。"],
         ["可以商用吗？", "不可以。许可是 PolyForm Noncommercial 1.0.0，禁止商业使用；用它写出的小说归作者所有。"],
-        ["以前那个独立的砚田呢？", "项目现在以 DSH 插件的形式继续。早先的独立版仓库仅作历史参考：<a href=\"{legacy}\">ZzimaR/yanfield</a>。"],
       ],
     },
     footer: {
@@ -272,7 +262,6 @@ export const pages = {
       groups: [
         { title: "项目", links: [["GitHub 仓库", "repo"], ["发布版本", "releases"], ["npm 包", "npm"], ["反馈问题", "issues"]] },
         { title: "文档", links: [["功能说明", "docs.features"], ["AI 与费用", "docs.ai"], ["常见问题", "docs.faq"], ["许可", "license"]] },
-        { title: "历史", links: [["早期独立版仓库（仅供参考）", "legacy"]] },
       ],
       top: "回到顶部",
     },
@@ -448,20 +437,16 @@ export const pages = {
     install: {
       no: "05",
       kicker: "Install",
-      title: "One command, one restart",
-      lede: "Requires DeepSeek Harness <code>&gt;=0.2.1-rc.5</code>. Choose the command for your profile to install the prebuilt package from npm.",
-      tabsLabel: "Choose a profile",
-      tabs: { web: "Web", desktop: "Desktop" },
-      copy: "Copy command",
-      copied: "Copied",
-      copyFailed: "Copy failed: select the command and press Ctrl / ⌘ + C.",
+      title: "Install from the DSH plugin market",
+      lede: "Requires DeepSeek Harness <code>&gt;=0.2.1-rc.5</code>.",
       steps: [
-        ["Install", "Run the command above in a terminal."],
-        ["Restart Harness completely", "Quit Harness completely and start it again. A page refresh is not enough, because the plugin ships host-side code."],
-        ["Confirm", "A Yanfield entry appears in the left sidebar; check the version in Yanfield → Settings → About."],
+        ["Search for Yanfield", "In DSH, open <strong>Plugins → Discover</strong> and search for <strong>Yanfield</strong> or <code>dsh-yanfield</code>."],
+        ["Confirm installation", "Open the Yanfield listing, click <strong>Install</strong>, and confirm that the source is the <code>dsh-yanfield</code> npm package."],
+        ["Restart and open", "Restart Harness completely and open <strong>Yanfield</strong> from the left sidebar. Find the version under <strong>Yanfield → Settings → About</strong>."],
       ],
-      update:
-        "To update, run <code>dsh plugin --profile &lt;profile&gt; add dsh-yanfield@latest</code> in the same profile and restart Harness. For offline installs, download the package from <a href=\"{releases}\">GitHub Releases</a>.",
+      discover: "If <strong>Discover</strong> is missing, turn on <strong>Custom plugin indexes</strong> under <strong>Plugins → Experimental plugins</strong>. If your sources do not list Yanfield, choose <strong>Add index source</strong> in <strong>Discover</strong> and enter the Awesome DSH Plugin index URL <code>{marketIndex}</code>.",
+      update: "When a newer version is available, open Yanfield under <strong>Plugins → Installed</strong> and click <strong>Update</strong>.",
+      pnpm: "If DSH reports that it cannot find <code>pnpm</code>, install pnpm and make sure it is on the <code>PATH</code> of the environment that launches DSH.",
       wip: "Yanfield is still being polished; UI and behavior will keep changing. Bugs and ideas are welcome in <a href=\"{issues}\">Issues</a>.",
     },
     data: {
@@ -490,7 +475,6 @@ export const pages = {
         ["Where is my manuscript stored?", "In a local SQLite database, by default <code>$DSH_HOME/yanfield/yanfield.db</code>. You can export backups in Settings; removing the plugin does not delete it."],
         ["Can I write in English?", "Yes. The interface follows the Harness language setting in English and Chinese, and the AI replies in the language you write in. The bundled sample books are Chinese demos; create a new book to write in English."],
         ["Can I use it commercially?", "No. The license is PolyForm Noncommercial 1.0.0, which does not allow commercial use. Novels written with it belong to their author."],
-        ["What happened to the earlier standalone Yanfield?", "The project now continues as a DSH plugin. The earlier standalone repository is kept only as history: <a href=\"{legacy}\">ZzimaR/yanfield</a>."],
       ],
     },
     footer: {
@@ -499,7 +483,6 @@ export const pages = {
       groups: [
         { title: "Project", links: [["GitHub repository", "repo"], ["Releases", "releases"], ["npm package", "npm"], ["Report an issue", "issues"]] },
         { title: "Docs", links: [["Features", "docs.features"], ["AI and cost", "docs.ai"], ["FAQ", "docs.faq"], ["License", "license"]] },
-        { title: "History", links: [["Earlier standalone repository (reference only)", "legacy"]] },
       ],
       top: "Back to top",
     },

@@ -174,58 +174,6 @@
     render()
   }
 
-  // copy install command, with an explicit error state
-  var status2 = $("[data-copy-status]")
-  function fallbackCopy(text, node) {
-    var ok = false
-    var ta = document.createElement("textarea")
-    ta.value = text
-    ta.setAttribute("readonly", "")
-    ta.style.position = "fixed"
-    ta.style.opacity = "0"
-    document.body.appendChild(ta)
-    try {
-      ta.select()
-      ok = document.execCommand("copy")
-    } catch (e) {
-      ok = false
-    } finally {
-      document.body.removeChild(ta)
-    }
-    if (!ok && node) {
-      var r = document.createRange()
-      r.selectNodeContents(node)
-      var sel = window.getSelection()
-      sel.removeAllRanges()
-      sel.addRange(r)
-    }
-    return ok
-  }
-  $$("[data-copy]").forEach(function (btn) {
-    var timer
-    btn.addEventListener("click", function () {
-      var text = btn.dataset.text
-      var node = document.getElementById(btn.dataset.copy)
-      function done(ok) {
-        clearTimeout(timer)
-        status2.classList.toggle("is-error", !ok)
-        status2.textContent = ok ? btn.dataset.lDone : btn.dataset.lFail
-        btn.dataset.state = ok ? "done" : "error"
-        btn.textContent = ok ? btn.dataset.lDone : btn.dataset.lCopy
-        timer = setTimeout(function () {
-          btn.removeAttribute("data-state")
-          btn.textContent = btn.dataset.lCopy
-          if (ok) status2.textContent = ""
-        }, 2400)
-      }
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(text).then(function () { done(true) }, function () { done(fallbackCopy(text, node)) })
-      } else {
-        done(fallbackCopy(text, node))
-      }
-    })
-  })
-
   // subtle pointer parallax on the hero layers
   var art = $("[data-parallax]")
   if (art && window.matchMedia("(hover: hover) and (min-width: 1001px)").matches && !reduce.matches) {

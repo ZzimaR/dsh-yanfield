@@ -1,4 +1,4 @@
-import { commands, demoParas, links, pages, sampleBook, shotIds } from "./content.mjs"
+import { demoParas, links, pages, sampleBook, shotIds } from "./content.mjs"
 
 const esc = (value) =>
   String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -101,16 +101,8 @@ function review(c) {
 
 function install(c) {
   const i = c.install
-  const block = (id) => `<div class="cmd"><code id="cmd-${id}"><span class="prompt" aria-hidden="true">$</span> ${esc(commands[id])}</code><button type="button" class="copy js-only" data-copy="cmd-${id}" data-text="${esc(commands[id])}" data-l-copy="${esc(i.copy)}" data-l-done="${esc(i.copied)}" data-l-fail="${esc(i.copyFailed)}">${i.copy}</button></div>`
-  const ids = ["web", "desktop"]
-  const tabs = ids
-    .map((id, n) => `<button type="button" role="tab" id="tab-cmd-${id}" aria-controls="panel-cmd-${id}" aria-selected="${n === 0}" tabindex="${n === 0 ? 0 : -1}" data-tab="${id}">${i.tabs[id]}</button>`)
-    .join("")
-  const panels = ids
-    .map((id) => `<div class="tabpanel" role="tabpanel" id="panel-cmd-${id}" aria-labelledby="tab-cmd-${id}" data-panel="${id}"><p class="cmd-label nojs-only">${i.tabs[id]}</p>${block(id)}</div>`)
-    .join("")
   const steps = i.steps.map(([t, d], n) => `<li><span class="step-no" aria-hidden="true">${n + 1}</span><div><h3>${t}</h3><p>${d}</p></div></li>`).join("")
-  return `<div class="install rv"><div data-tabs class="cmdtabs"><div class="tablist js-only" role="tablist" aria-label="${esc(i.tabsLabel)}">${tabs}</div>${panels}<p class="copy-status" data-copy-status role="status" aria-live="polite"></p></div><ol class="steps">${steps}</ol><p class="fine">${fill(i.update, links)}</p><p class="fine">${fill(i.wip, links)}</p></div>`
+  return `<div class="install rv"><ol class="steps">${steps}</ol><p class="fine">${fill(i.discover, links)}</p><p class="fine">${i.update} ${i.pnpm}</p><p class="fine">${fill(i.wip, links)}</p></div>`
 }
 
 export function renderPage(lang, ctx) {

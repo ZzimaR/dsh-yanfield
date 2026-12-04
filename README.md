@@ -40,26 +40,19 @@
 
 ## 安装
 
-需要 DeepSeek Harness `>=0.2.1-rc.5`。按你启动的 profile 选择下面一条命令，安装 [npm](https://www.npmjs.com/package/dsh-yanfield) 上的预构建包。
+需要 DeepSeek Harness `>=0.2.1-rc.5`。
 
-```bash
-# Web 版
-dsh plugin --profile web add dsh-yanfield
+1. 在 DSH 中打开 **插件 → 发现**，搜索 **砚田** 或 `dsh-yanfield`。
+2. 选中砚田，点击 **安装**，确认来源为 npm 包 `dsh-yanfield`。
+3. 完全重启 Harness，从左侧导航打开 **砚田**。版本与构建时间可在 **砚田 → 设置 → 关于** 查看。
 
-# 桌面版
-dsh plugin --profile desktop add dsh-yanfield
+如果没有 **发现** 标签，在 **插件 → 实验性插件** 中启用 **自定义插件索引**。如果现有索引源搜不到砚田，在 **发现** 中点 **添加索引源**，填入 Awesome DSH Plugin 的索引地址：
+
+```text
+https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json
 ```
 
-安装完成后**完全退出 Harness 再重新打开**（只刷新页面不够：插件含宿主侧代码，需要重启进程）。
-
-如果需要离线安装，可以从 [GitHub Releases](https://github.com/ZzimaR/dsh-yanfield/releases/latest) 下载 `dsh-yanfield.tgz`，再运行 `dsh plugin --profile <profile> add "<本地安装包路径>"`。
-
-确认装好：
-
-1. 左侧导航出现「砚田」；
-2. 打开 `砚田 → 设置 → 关于`，核对版本和构建时间。构建时间是产物生成时间。
-
-更新时用同一个 profile 执行 `dsh plugin --profile <profile> add dsh-yanfield@latest`，然后重启 Harness。回退可把 `@latest` 换成目标版本，例如 `@0.1.1`。之前用 GitHub 地址安装的用户也可以用这个命令切到 npm。
+更新时在 **插件 → 已安装** 中打开砚田，有新版本时点 **更新**。如果 DSH 报找不到 `pnpm`，请安装 pnpm，并确认启动 DSH 的环境能在 `PATH` 上找到它。
 
 ## 第一次使用
 
@@ -198,7 +191,7 @@ docs/       功能、AI 与费用、架构、开发、常见问题
 
 从本地源码安装到隔离 profile 的步骤见 [本地联调](docs/development.md#五本地联调)。架构与数据模型见 [架构说明](docs/architecture.md)，功能清单见 [功能说明](docs/features.md)，AI 接入和费用见 [AI 与费用](docs/ai-and-cost.md)，排障见 [常见问题](docs/faq.md)。
 
-官网（[yanfield.com](https://yanfield.com)）是 `site/` 下的纯静态站点：`npm run build:site` 构建，`npm run check:site` 检查，`npm run preview:site` 本地预览，推送到 `main` 后由 GitHub Pages 部署。细节与域名迁移步骤见 [官网](docs/website.md)。
+官网（[yanfield.com](https://yanfield.com)）是 `site/` 下的纯静态站点：`npm run build:site` 构建，`npm run check:site` 检查，`npm run preview:site` 本地预览，推送到 `main` 后由 GitHub Pages 部署。构建和部署细节见 [官网](docs/website.md)。
 
 English docs: [README.en.md](README.en.md) · [docs/en/](docs/en/features.md)
 
@@ -207,10 +200,6 @@ English docs: [README.en.md](README.en.md) · [docs/en/](docs/en/features.md)
 - **v0.2.0（当前）**：三栏写作台、资料系统、章节版本历史、AI 审阅与费用可视化；
 - **下一步**：EPUB 导出、更细的写作统计；
 - **更远**：知识图谱视图、多模型对比、协作审阅。
-
-## 致谢
-
-界面与领域逻辑来自 [砚田 Yanfield](https://github.com/ZzimaR/Yanfield)。本仓库是它的 DeepSeek Harness 插件化版本，复用 Harness 的模型服务和明暗主题。
 
 ## 许可
 
