@@ -135,7 +135,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
         current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, selection,
-          mentions: request.mentions, snapshot: request.snapshot, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
+          numberedChapterTarget: workspace.numberedChapterTarget, mentions: request.mentions, snapshot: request.snapshot,
+          continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
       const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -

@@ -2,7 +2,7 @@ import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
-import { directoryNumberQuery } from "./chapter-insertion"
+import { directoryNumberQuery, localChapterReference } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
@@ -16,11 +16,20 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   const chapters = flattenChapters(novel.id, false)
   const volumes = repo.listVolumes(novel.id)
   const volumeNumbers = new Map(volumes.map((volume, index) => [volume.id, index + 1]))
-  const chapterNumbers = new Map(chapters.map(({ chapter, index }) => [chapter.id, index]))
-  function chapterDirectoryEntry(entry: typeof chapters[number]) {
-    const { id, title, volumeId } = entry.chapter
-    return { id, title, volumeId, chapterNumber: entry.index, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
-  }
+  const volumeChapterCounts = new Map<string, number>()
+  const directory = chapters.map(({ chapter, index }) => {
+    const { id, title, volumeId } = chapter
+    const chapterInVolume = volumeId ? (volumeChapterCounts.get(volumeId) ?? 0) + 1 : null
+    if (volumeId && chapterInVolume !== null) volumeChapterCounts.set(volumeId, chapterInVolume)
+    return { id, title, volumeId, chapterNumber: index, chapterInVolume, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
+  })
+  const chapterPositions = new Map(directory.map(entry => [entry.id, entry]))
+  const explicit = localChapterReference(request.message)
+  const numberedChapterTarget = explicit &&
+    !/第[^，。；\n]{0,18}章|本章|当前章|\b(?:chapter\s+\d+|this chapter)\b/i.test(request.message.normalize("NFKC").replace(explicit.text, ""))
+    ? directory.find(item => item.volumeNumber === explicit.volume && item.chapterInVolume === explicit.chapter)
+      ?? { missing: true as const, volumeNumber: explicit.volume, chapterInVolume: explicit.chapter }
+    : undefined
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
@@ -103,8 +112,8 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         book: { id: novel.id, title: novel.title, ...(config.outlineOnly ? {} : { synopsis: novel.synopsis.slice(0, 500), pov: novel.pov }) },
         volumes: volumes.slice(offset, offset + limit).map(({ id, title }) => ({ id, title, volumeNumber: volumeNumbers.get(id) })),
         nextOffset: offset + limit < volumes.length ? offset + limit : null,
-        chapterCount: chapters.length, currentChapter: current && chapterDirectoryEntry(current),
-        nextChapter: next && chapterDirectoryEntry(next),
+        chapterCount: chapters.length, currentChapter: current && chapterPositions.get(current.chapter.id),
+        nextChapter: next && chapterPositions.get(next.chapter.id),
       }
     }
     if (config.outlineOnly) permitted(kind);
@@ -120,16 +129,18 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const aliases = "aliases" in row ? row.aliases : []
       const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
       const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
-      const chapterNumber = chapterNumbers.get(row.id)
-      const volumeNumber = "volumeId" in row && row.volumeId ? volumeNumbers.get(row.volumeId) ?? null : null
+      const position = chapterPositions.get(row.id)
       if (numberQuery) {
-        if ((numberQuery.chapter !== undefined && numberQuery.chapter !== chapterNumber) ||
-          (numberQuery.volume !== undefined && numberQuery.volume !== volumeNumber)) return []
+        if (numberQuery.volume !== undefined && numberQuery.volume !== position?.volumeNumber) return []
+        if (numberQuery.chapter !== undefined &&
+          !(numberQuery.scope !== "volume" && numberQuery.chapter === position?.chapterNumber) &&
+          !(numberQuery.scope !== "book" && numberQuery.chapter === position?.chapterInVolume)) return []
       } else if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
         id: row.id, title, aliases: aliases.slice(0, 5),
         ...(term ? { matchedBy: numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
-        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber, volumeNumber, words: row.wordCount } : {}),
+        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber: position?.chapterNumber,
+          volumeNumber: position?.volumeNumber, chapterInVolume: position?.chapterInVolume, words: row.wordCount } : {}),
         ...(!config.outlineOnly && summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })
@@ -139,7 +150,9 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         ? { ...row, archiveStatus: archives?.get(row.id) ?? "missing" }
         : row
     })
-    return { items, total: matches.length, match, nextOffset: offset + limit < matches.length ? offset + limit : null }
+    const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.length > 1
+    return { items, total: matches.length, match, ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
+      nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
   function readPage({ kind, id, offset, limit, field }: z.infer<typeof readSchema>): Fields {
@@ -213,7 +226,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { outlineTitle, chapterIndex, chapters, numberedChapterTarget, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

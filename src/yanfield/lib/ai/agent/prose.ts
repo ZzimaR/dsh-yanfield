@@ -34,6 +34,10 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const copiedPrior = draft && previous?.changes.includes(draft)
     const candidate = copiedPrior ? { ...structuredClone(draft), id: uid("change"), state: "pending" as const, supersededBy: undefined } : draft
     const actualId = candidate?.targetId ?? (candidate ? null : id ?? null)
+    const numberedTarget = workspace.numberedChapterTarget
+    if (actualId && numberedTarget && (!("id" in numberedTarget) || actualId !== numberedTarget.id)) {
+      throw new Error("请按指定的卷内章号选择正文")
+    }
     const seen = id ? workspace.observed.get(`chapter:${id}`) : undefined
     if (draft && !seen) throw new Error("修改前请先读取目标对象")
 
