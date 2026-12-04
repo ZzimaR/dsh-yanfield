@@ -225,13 +225,16 @@ export function createVolume(
   input: Partial<Pick<Volume, "title" | "summary" | "orderIndex">> = {},
 ): Volume {
   const now = nowIso();
-  const count = n(get<{ c: number }>("SELECT COUNT(*) AS c FROM volumes WHERE novel_id = ?", [novelId])?.c);
+  const existing = get<{ count: number; nextIndex: number }>(
+    "SELECT COUNT(*) AS count, COALESCE(MAX(order_index), -1) + 1 AS nextIndex FROM volumes WHERE novel_id = ?",
+    [novelId],
+  );
   const vol: Volume = {
     id: uid("vol"),
     novelId,
-    title: input.title?.trim() || `第 ${count + 1} 卷`,
+    title: input.title?.trim() || `第 ${n(existing?.count) + 1} 卷`,
     summary: input.summary ?? "",
-    orderIndex: input.orderIndex ?? count,
+    orderIndex: input.orderIndex ?? n(existing?.nextIndex),
     createdAt: now,
     updatedAt: now,
   };

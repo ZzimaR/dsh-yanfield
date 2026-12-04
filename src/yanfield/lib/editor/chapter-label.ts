@@ -8,6 +8,13 @@ export function chapterName(title: string): string {
   ).trim()
 }
 
+export function suggestedChapterName(title: string): string | undefined {
+  const name = chapterName(title)
+  if (name !== title.trim()) return name || undefined
+  // Connected text stays visible until the author chooses the suggested name.
+  return /^第[0-9０-９〇零一二三四五六七八九十百千万两]+[章回节](\p{Script=Han}.*)$/u.exec(name)?.[1]
+}
+
 export function chapterLabel(title: string, position: number | undefined, tr: Translate): string {
   const name = chapterName(title)
   if (position === undefined) return name || tr("未命名章节")

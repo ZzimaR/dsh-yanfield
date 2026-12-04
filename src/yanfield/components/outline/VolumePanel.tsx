@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, GripVertical, Layers, MoreHorizontal, Pencil, Plus,
 import { Badge, Button, ConfirmDialog, Dialog, Dropdown, EmptyState, IconButton, Input, useToast } from "@/components/ui/kit";
 import { apiDelete, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
+import { suggestedVolumeName, volumeName } from "@/lib/editor/volume-label";
 import type { Volume, VolumeOutline } from "@/lib/types";
 import { cn } from "@/lib/ui/cn";
 import { AiAssistSheet } from "./ai-assist";
@@ -78,6 +79,7 @@ export function VolumePanel({
   const [creating, setCreating] = React.useState(false);
   const [rename, setRename] = React.useState<Volume | null>(null);
   const [renameTitle, setRenameTitle] = React.useState("");
+  const renameSuggestion = rename && renameTitle === rename.title ? suggestedVolumeName(renameTitle) : undefined;
   const [renaming, setRenaming] = React.useState(false);
   const [removing, setRemoving] = React.useState<Volume | null>(null);
   const [removeBusy, setRemoveBusy] = React.useState(false);
@@ -294,7 +296,7 @@ export function VolumePanel({
                       <span className={cn("shrink-0 text-[12px] tabular-nums", active ? "text-accent" : "text-ink-3")}>
                         {tr("第 {index} 卷", { index: index + 1 })}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{volume.title}</span>
+                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">{volumeName(volume.title)}</span>
                       <span className="shrink-0 text-[12px] text-ink-3">{tr("{count} 章", { count: chapterCount(volume.id) })}</span>
                     </div>
                     {volume.summary ? (
@@ -361,7 +363,7 @@ export function VolumePanel({
         open={createOpen}
         onClose={() => !creating && setCreateOpen(false)}
         title={tr("新建分卷")}
-        description={tr("分卷是长篇的节奏单位：一卷一个阶段目标，章数按实际需要写。")}
+        description={tr("只填卷名，卷号会按目录顺序自动更新。")}
         footer={
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={creating} onClick={() => setCreateOpen(false)}>
@@ -377,7 +379,7 @@ export function VolumePanel({
           autoFocus
           label={tr("卷名")}
           value={newTitle}
-          placeholder={tr("例如：第一卷 · 退潮")}
+          placeholder={tr("如：落雪")}
           onChange={(event) => setNewTitle(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") void createVolume();
@@ -389,6 +391,7 @@ export function VolumePanel({
         open={rename !== null}
         onClose={() => !renaming && setRename(null)}
         title={tr("重命名分卷")}
+        description={tr("只填卷名，卷号会按目录顺序自动更新。")}
         footer={
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={renaming} onClick={() => setRename(null)}>
@@ -404,12 +407,17 @@ export function VolumePanel({
           autoFocus
           label={tr("卷名")}
           value={renameTitle}
-          placeholder={tr("例如：第一卷 · 退潮")}
+          placeholder={tr("如：落雪")}
           onChange={(event) => setRenameTitle(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") void submitRename();
           }}
         />
+        {renameSuggestion ? (
+          <Button type="button" variant="ghost" size="sm" className="mt-2 h-auto max-w-full whitespace-normal text-left" onClick={() => setRenameTitle(renameSuggestion)}>
+            {tr("使用卷名「{title}」", { title: renameSuggestion })}
+          </Button>
+        ) : null}
       </Dialog>
 
       <ConfirmDialog
@@ -536,7 +544,7 @@ function VolumeOutlineEditor({
         )
       ) : (
         <>
-          <Input label={tr("卷名")} value={title} onChange={(event) => setTitle(event.target.value)} placeholder={tr("第一卷 · …")} />
+          <Input label={tr("卷名")} value={title} onChange={(event) => setTitle(event.target.value)} placeholder={tr("如：落雪")} />
           <AiTextField
             label="本卷目标"
             field="本卷目标"

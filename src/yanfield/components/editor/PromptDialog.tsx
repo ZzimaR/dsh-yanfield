@@ -11,7 +11,7 @@ interface PromptDialogProps {
   label?: string;
   placeholder?: string;
   initialValue?: string;
-  suggestedChapterName?: string;
+  nameSuggestion?: { value: string; label: string };
   confirmText?: string;
   onClose: () => void;
   /** 返回 false 表示不关闭（校验失败或请求失败） */
@@ -26,7 +26,7 @@ export function PromptDialog({
   label,
   placeholder,
   initialValue = "",
-  suggestedChapterName,
+  nameSuggestion,
   confirmText,
   onClose,
   onSubmit,
@@ -88,9 +88,9 @@ export function PromptDialog({
           placeholder={placeholder}
           onChange={(event) => setValue(event.target.value)}
         />
-        {suggestedChapterName && value === initialValue ? (
-          <Button type="button" variant="ghost" size="sm" className="mt-2 h-auto max-w-full whitespace-normal text-left" onClick={() => setValue(suggestedChapterName)}>
-            {tr("使用章名「{title}」", { title: suggestedChapterName })}
+        {nameSuggestion && value === initialValue ? (
+          <Button type="button" variant="ghost" size="sm" className="mt-2 h-auto max-w-full whitespace-normal text-left" onClick={() => setValue(nameSuggestion.value)}>
+            {nameSuggestion.label}
           </Button>
         ) : null}
       </form>

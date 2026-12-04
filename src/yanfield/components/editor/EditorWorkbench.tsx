@@ -10,6 +10,7 @@ import { AiTaskBar } from "@/components/ai/AiTaskBar";
 import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
 import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
@@ -779,7 +780,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const wordCount = activeDraft?.wordCount ?? chapter?.wordCount ?? 0;
   const status = activeDraft?.status ?? chapter?.status ?? "draft";
   const reviewVolume = reviewTarget?.insertion?.volumeId ?? chapters.find(item => item.id === reviewTarget?.chapterId)?.volumeId;
-  const reviewVolumeTitle = tree?.volumes.find(item => item.id === reviewVolume)?.title ?? null;
+  const volumeIndex = tree?.volumes.findIndex(item => item.id === (reviewTarget ? reviewVolume : volume?.id)) ?? -1;
+  const headerVolume = tree?.volumes[volumeIndex];
 
   /* 内联栏只在对应断点渲染；窄屏一律走抽屉，避免挤压正文 */
   const leftInlineVisible = isDesktop && leftOpen && !immersive;
@@ -812,7 +814,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           <EditorHeader
             novelId={novelId}
             novel={tree?.novel ?? null}
-            volumeTitle={reviewTarget ? reviewVolumeTitle : volume?.title ?? null}
+            volumeTitle={headerVolume ? volumeLabel(headerVolume.title, volumeIndex + 1, tr) : null}
             title={reviewTarget ? chapterLabel(reviewTarget.title, reviewPosition, tr) : chapterId ? chapterLabel(title, titlePosition, tr) : ""}
             reviewing={Boolean(reviewTarget)}
             saveState={activeRecovery ? "dirty" : saveState}

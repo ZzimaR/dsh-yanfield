@@ -21,6 +21,7 @@ import {
   Skeleton,
 } from "@/components/ui/kit";
 import { useApi, useDataChanged } from "@/lib/client/api";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { toItems, toOne } from "@/lib/editor/normalize";
 import { cn } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
@@ -570,7 +571,7 @@ export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshT
             />
           ) : (
             <div className="space-y-4">
-              {(descending ? [...volumes].reverse() : volumes).map((volume) => {
+              {(descending ? [...volumes].reverse() : volumes).map((volume, index) => {
                 const list = groups.byVolume.get(volume.id) ?? [];
                 const ordered = descending ? [...list].reverse() : list;
                 const expanded = !collapsedVolumes.has(volume.id);
@@ -594,7 +595,7 @@ export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshT
                           <ChevronRight className="size-3 shrink-0 text-ink-4" />
                         )}
                         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-2">
-                          {volume.title}
+                          {volumeLabel(volume.title, descending ? volumes.length - index : index + 1, tr)}
                         </span>
                         <span
                           className="shrink-0 text-[10.5px] tabular-nums text-ink-4"

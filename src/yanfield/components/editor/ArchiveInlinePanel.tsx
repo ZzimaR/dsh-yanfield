@@ -11,6 +11,7 @@ import * as React from "react";
 import { Archive, AlertTriangle, FolderOpen, Info, Sparkles, Square } from "lucide-react";
 import { Button, EmptyState, Progress, Skeleton, useToast } from "@/components/ui/kit";
 import { notifyDataChanged, useApi, useDataChanged } from "@/lib/client/api";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { toItems } from "@/lib/editor/normalize";
 import {
   ARCHIVE_STATUS_LABEL,
@@ -146,9 +147,9 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
       return chapters.length > 0 ? [{ key: "__all", title: "", chapters }] : [];
     }
     const ordered = [...volumes].sort((a, b) => a.orderIndex - b.orderIndex);
-    const groups = ordered.map<VolumeGroup>((volume) => ({
+    const groups = ordered.map<VolumeGroup>((volume, index) => ({
       key: volume.id,
-      title: volume.title || tr("未命名卷"),
+      title: volumeLabel(volume.title, index + 1, tr),
       chapters: [],
     }));
     const byId = new Map(groups.map((group) => [group.key, group]));

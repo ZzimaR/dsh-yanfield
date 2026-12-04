@@ -7,6 +7,7 @@ import { ArrowLeft, Archive, Download, Pencil, Target } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import { Badge, Button, Card, Progress, Skeleton } from "@/components/ui/kit";
 import { useApi, useDataChanged } from "@/lib/client/api";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import {
   NOVEL_STATUS_LABEL,
   type ChapterSummary,
@@ -60,7 +61,7 @@ export default function NovelOverviewPage() {
       void treeApi.refresh();
       void archivesApi.refresh();
     },
-    ["novels", "chapters", "archives"],
+    ["novels", "chapters", "archives", "volumes"],
   );
 
   const novel = novelApi.data ?? treeApi.data?.novel;
@@ -69,8 +70,9 @@ export default function NovelOverviewPage() {
 
   const chapterEntries = React.useMemo<ChapterEntry[]>(() => {
     const entries: ChapterEntry[] = [];
-    volumes.forEach((volume) => {
-      volume.chapters.forEach((chapter) => entries.push({ chapter, volumeTitle: volume.title }));
+    volumes.forEach((volume, index) => {
+      const volumeTitle = volumeLabel(volume.title, index + 1, tr);
+      volume.chapters.forEach((chapter) => entries.push({ chapter, volumeTitle }));
     });
     looseChapters.forEach((chapter) => entries.push({ chapter, volumeTitle: tr("未分卷") }));
     return entries.sort((a, b) => b.chapter.updatedAt.localeCompare(a.chapter.updatedAt));
