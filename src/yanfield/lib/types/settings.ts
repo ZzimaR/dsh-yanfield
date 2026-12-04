@@ -58,6 +58,10 @@ export interface AppSettings {
   goldenSnippets: GoldenSnippet[];
   /** 热梗模块（默认关闭）。 */
   memes: MemeConfig;
+  /** 离章自动触发记忆抽取（默认 false；即使开启也受 150 字净改动阈值节流）。 */
+  memoryAutoExtractOnLeave?: boolean;
+  /** 记忆自动抽取最小净改动字符阈值（默认 150，范围 50..2000）。 */
+  memoryAutoExtractMinCharDelta?: number;
 }
 
 export interface DashboardStats {

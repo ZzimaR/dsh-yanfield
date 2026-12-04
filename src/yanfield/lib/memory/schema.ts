@@ -116,3 +116,143 @@ export function parseEntityOpsJson(raw: string): MemoryEntityOp[] {
   }
   return parsed.data;
 }
+
+/* ============================================================================
+ * P1-2 后台异步抽取专用 Zod v4 严格契约（兼容既有 P0-1 入账协议）
+ * ============================================================================ */
+
+export const NEW_FACT_REF_RE = /^NEW_FACT_[1-9]\d*$/;
+
+export const proposedNewFactSchema = z.object({
+  temp_key: z.string().regex(NEW_FACT_REF_RE),
+  summary: z.string().trim().min(4).max(120),
+  is_secret: z.boolean(),
+});
+
+export const extractionEntityOpSchema = z.object({
+  op: z.enum(["set", "unset", "add_item", "remove_item"]),
+  entity_id: z.string().min(1),
+  field: z.string().trim().min(1).max(64),
+  old_value: z.unknown().optional(),
+  new_value: z.unknown().optional(),
+  evidence: z.string().trim().min(1).max(200),
+});
+
+export const extractionKnowledgeEdgeSchema = z.object({
+  character_id: z.string().min(1),
+  fact_ref: z.string().min(1),
+  source_type: z.enum(["initial", "witnessed", "heard", "deduced", "document"]),
+  confidence: z.enum(["certain", "suspected", "misinformed"]),
+  source_entity_id: z.string().min(1).nullable().optional(),
+  evidence_excerpt: z.string().trim().min(1).max(200),
+});
+
+export const extractionHookOpSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("plant"),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().trim().min(2).max(200),
+    expected_payoff_seq: z.number().int().positive().nullable().optional(),
+    priority: z.enum(["low", "normal", "high"]).optional().default("normal"),
+    entity_ids: z.array(z.string().min(1)).default([]),
+  }),
+  z.object({
+    op: z.literal("trigger"),
+    hook_id: z.string().min(1),
+    evidence: z.string().trim().min(1).max(200),
+  }),
+  z.object({
+    op: z.literal("close"),
+    hook_id: z.string().min(1),
+    evidence: z.string().trim().min(1).max(200),
+  }),
+  z.object({
+    op: z.literal("abandon"),
+    hook_id: z.string().min(1),
+    evidence: z.string().trim().min(1).max(200),
+  }),
+]);
+
+export const extractionDiffProposalSchema = z.object({
+  time_cursor_delta: z.string().trim().max(80).nullable().optional().default(null),
+  touched_entity_ids: z.array(z.string().min(1)).default([]),
+  entity_ops: z.array(extractionEntityOpSchema).default([]),
+  new_facts: z.array(proposedNewFactSchema).default([]),
+  knowledge_edges: z.array(extractionKnowledgeEdgeSchema).default([]),
+  hook_ops: z.array(extractionHookOpSchema).default([]),
+  proposed_summary_200: z.string().trim().min(20).max(280),
+});
+
+export type ProposedNewFact = z.infer<typeof proposedNewFactSchema>;
+export type ExtractionEntityOp = z.infer<typeof extractionEntityOpSchema>;
+export type ExtractionKnowledgeEdge = z.infer<typeof extractionKnowledgeEdgeSchema>;
+export type ExtractionHookOp = z.infer<typeof extractionHookOpSchema>;
+export type ExtractionDiffProposal = z.infer<typeof extractionDiffProposalSchema>;
+
+export function parseExtractionDiffProposal(input: unknown): ExtractionDiffProposal {
+  const parsed = extractionDiffProposalSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const loc = issue?.path?.length ? issue.path.join(".") : "root";
+    throw new Error(`Invalid extraction diff proposal at ${loc}: ${issue?.message ?? "validation failed"}`);
+  }
+  return parsed.data;
+}
+
+/** 将 P1-2 抽取 op 映射为 P0-1 状态机入账使用的 MemoryEntityOp。 */
+export function toMemoryEntityOp(op: ExtractionEntityOp): MemoryEntityOp {
+  switch (op.op) {
+    case "set":
+      return {
+        op: "set",
+        entity_id: op.entity_id,
+        field: op.field,
+        old: op.old_value,
+        new: op.new_value,
+        evidence: op.evidence,
+      };
+    case "unset":
+      return {
+        op: "delete",
+        entity_id: op.entity_id,
+        field: op.field,
+        old: op.old_value,
+        evidence: op.evidence,
+      };
+    case "add_item":
+      return {
+        op: "append",
+        entity_id: op.entity_id,
+        field: op.field,
+        value: op.new_value ?? op.old_value,
+        evidence: op.evidence,
+      };
+    case "remove_item":
+      return {
+        op: "remove",
+        entity_id: op.entity_id,
+        field: op.field,
+        value: op.old_value ?? op.new_value,
+        evidence: op.evidence,
+      };
+  }
+}
+
+/** 将 P1-2 抽取 hook_op 映射为 P0-1 状态机入账使用的 ProposedHookOpInput。 */
+export function toProposedHookOpInput(hookOp: ExtractionHookOp): ProposedHookOpInput {
+  if (hookOp.op === "plant") {
+    return {
+      op: "plant",
+      title: hookOp.title,
+      description: hookOp.description,
+      expected_payoff_seq: hookOp.expected_payoff_seq ?? null,
+      priority: hookOp.priority,
+      entity_ids: hookOp.entity_ids,
+    };
+  }
+  return {
+    op: hookOp.op,
+    hook_id: hookOp.hook_id,
+    description: hookOp.evidence,
+  };
+}

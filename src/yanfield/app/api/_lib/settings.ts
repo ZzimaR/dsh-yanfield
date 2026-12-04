@@ -31,6 +31,8 @@ const SIMPLE_FIELDS: FieldSpec = {
   motionEnabled: "bool",
   dailyWordGoal: "num",
   standaloneSetupCompleted: "bool",
+  memoryAutoExtractOnLeave: "bool",
+  memoryAutoExtractMinCharDelta: "num",
 };
 
 const THEMES = ["light", "dark", "system"] as const;
@@ -271,6 +273,9 @@ export function buildSettingsPatch(current: AppSettings, body: Json): Partial<Ap
   }
   if (patch.autoSaveDelayMs !== undefined) patch.autoSaveDelayMs = clampInt(patch.autoSaveDelayMs, 200, 10000);
   if (patch.dailyWordGoal !== undefined) patch.dailyWordGoal = clampInt(patch.dailyWordGoal, 0, 100000);
+  if (patch.memoryAutoExtractMinCharDelta !== undefined) {
+    patch.memoryAutoExtractMinCharDelta = clampInt(patch.memoryAutoExtractMinCharDelta, 50, 2000);
+  }
   if (patch.editorFontWeight !== undefined) {
     const allowed = [300, 400, 500, 600];
     patch.editorFontWeight = allowed.reduce((best, value) =>
