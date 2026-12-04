@@ -2,6 +2,7 @@ import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
+import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
@@ -13,6 +14,13 @@ import type { readSchema, searchSchema } from "./tools"
 
 export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun) {
   const chapters = flattenChapters(novel.id, false)
+  const volumes = repo.listVolumes(novel.id)
+  const volumeNumbers = new Map(volumes.map((volume, index) => [volume.id, index + 1]))
+  const chapterNumbers = new Map(chapters.map(({ chapter, index }) => [chapter.id, index]))
+  function chapterDirectoryEntry(entry: typeof chapters[number]) {
+    const { id, title, volumeId } = entry.chapter
+    return { id, title, volumeId, chapterNumber: entry.index, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
+  }
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
@@ -89,20 +97,20 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
 
   function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
     if (!kind) {
-      const volumes = repo.listVolumes(novel.id)
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
       const next = current && chapters.find(entry => entry.index === current.index + 1)
       return {
         book: { id: novel.id, title: novel.title, ...(config.outlineOnly ? {} : { synopsis: novel.synopsis.slice(0, 500), pov: novel.pov }) },
-        volumes: volumes.slice(offset, offset + limit).map(({ id, title }) => ({ id, title })),
+        volumes: volumes.slice(offset, offset + limit).map(({ id, title }) => ({ id, title, volumeNumber: volumeNumbers.get(id) })),
         nextOffset: offset + limit < volumes.length ? offset + limit : null,
-        chapterCount: chapters.length, currentChapter: current && { id: current.chapter.id, title: current.chapter.title, volumeId: current.chapter.volumeId },
-        nextChapter: next && { id: next.chapter.id, title: next.chapter.title, volumeId: next.chapter.volumeId },
+        chapterCount: chapters.length, currentChapter: current && chapterDirectoryEntry(current),
+        nextChapter: next && chapterDirectoryEntry(next),
       }
     }
     if (config.outlineOnly) permitted(kind);
     const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
     const term = normalize(query ?? "")
+    const numberQuery = kind === "chapter" && query ? directoryNumberQuery(query) : undefined
     const rows = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
     const archives = kind === "chapter" && config.includeArchives && chapterIndex !== null
       ? new Map(repo.listArchives(novel.id).map(archive => [archive.chapterId, archive.status]))
@@ -112,11 +120,16 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const aliases = "aliases" in row ? row.aliases : []
       const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
       const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
-      if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
+      const chapterNumber = chapterNumbers.get(row.id)
+      const volumeNumber = "volumeId" in row && row.volumeId ? volumeNumbers.get(row.volumeId) ?? null : null
+      if (numberQuery) {
+        if ((numberQuery.chapter !== undefined && numberQuery.chapter !== chapterNumber) ||
+          (numberQuery.volume !== undefined && numberQuery.volume !== volumeNumber)) return []
+      } else if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
         id: row.id, title, aliases: aliases.slice(0, 5),
-        ...(term ? { matchedBy: titleMatch ? "title-or-alias" : "summary" } : {}),
-        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, words: row.wordCount } : {}),
+        ...(term ? { matchedBy: numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
+        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber, volumeNumber, words: row.wordCount } : {}),
         ...(!config.outlineOnly && summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })

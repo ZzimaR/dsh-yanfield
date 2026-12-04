@@ -814,6 +814,46 @@ try {
   ], insertContext)
   assert.equal((await applyInsertion(explicit, explicit.changes)).status, 200)
   assert.deepEqual((await order()).map(([title]) => title), [leftNeighbor.title, "Interlude", rightNeighbor.title, lastChapter.title])
+  const movedVolume = (await api("POST", "/volumes", { novelId: insertBook.id, title: "第八卷 前记" })).data
+  const prelude = (await api("POST", "/chapters", {
+    novelId: insertBook.id, volumeId: movedVolume.id, title: "前记", content: "<p>Prologue.</p>",
+  })).data
+  assert.equal((await api("PATCH", `/volumes/${movedVolume.id}`, { orderIndex: 0 })).status, 200)
+
+  const byNumber = await agentRun("按新目录修改第二卷第四章的第一句话。", [
+    tool("search", { kind: "chapter", query: "第三章" }),
+    (messages) => {
+      const { items } = chapterReceipt(messages)
+      assert.equal(items.length, 1)
+      assert.equal(items[0].title, "Interlude")
+      assert.equal(items[0].chapterNumber, 3)
+      assert.equal(items[0].volumeNumber, 2)
+      return tool("search", { kind: "chapter", query: "第 1 卷 · 第 4 章" })
+    },
+    (messages) => {
+      assert.equal(chapterReceipt(messages).total, 0)
+      return tool("search", { kind: "chapter", query: "Volume 2, Chapter 4" })
+    },
+    (messages) => {
+      const { items } = chapterReceipt(messages)
+      assert.equal(items.length, 1)
+      assert.equal(items[0].id, rightNeighbor.id)
+      assert.equal(items[0].chapterNumber, 4)
+      assert.equal(items[0].volumeNumber, 2)
+      return tool("read", { kind: "chapter", id: items[0].id })
+    },
+    (messages) => {
+      const source = chapterReceipt(messages)
+      assert.equal(source.id, rightNeighbor.id)
+      assert.equal(source.content, rightNeighbor.content)
+      return proseChange(source.id, "Old opening.", "Revised by number.")
+    },
+    reply,
+  ], { novelId: insertBook.id, chapterId: prelude.id })
+  assert.equal(byNumber.changes[0].targetId, rightNeighbor.id)
+  assert.equal((await applyInsertion(byNumber, byNumber.changes)).status, 200)
+  assert.equal((await api("GET", `/chapters/${rightNeighbor.id}`)).data.content, "<p>Revised by number.</p>")
+  assert.equal((await api("GET", `/chapters/${lastChapter.id}`)).data.content, lastChapter.content)
   await api("DELETE", `/novels/${insertBook.id}`)
   const replyCard = (await api("POST", "/characters", { novelId, name: "Fen at the ferry" })).data
   const namedSources = await agentRun("Find the chapter and character card.", [

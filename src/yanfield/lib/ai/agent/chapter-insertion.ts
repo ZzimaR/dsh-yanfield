@@ -6,7 +6,7 @@ import { chapterPositions, reindexChapters } from "./chapter-directory"
 const digits = "零一二三四五六七八九"
 const units: Record<string, number> = { 十: 10, 百: 100, 千: 1000 }
 
-function chapterNumber(value: string): number {
+function directoryNumber(value: string): number {
   if (/^[0-9]+$/.test(value)) return Number(value)
   const numeral = (char: string) => char === "两" ? 2 : char === "〇" ? 0 : digits.indexOf(char)
   if (!/[十百千]/.test(value)) return Number([...value].map(numeral).join(""))
@@ -23,21 +23,33 @@ function chapterNumber(value: string): number {
   return total + digit
 }
 
+export function directoryNumberQuery(query: string): { chapter?: number; volume?: number } | undefined {
+  const value = query.normalize("NFKC").trim()
+  const chinese = /^(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷)?\s*(?:(?:的|[:·,])?\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)?$/.exec(value)
+  if (chinese?.[1] || chinese?.[2]) {
+    return { volume: chinese[1] ? directoryNumber(chinese[1]) : undefined, chapter: chinese[2] ? directoryNumber(chinese[2]) : undefined }
+  }
+  const english = /^(?:volume\s+(\d+))?(?:\s*[,·:–-]?\s*chapter\s+(\d+))?$/i.exec(value)
+  if (english?.[1] || english?.[2]) {
+    return { volume: english[1] === undefined ? undefined : Number(english[1]), chapter: english[2] === undefined ? undefined : Number(english[2]) }
+  }
+}
+
 export function placementFromRequest(message: string, chapterId: string | null, chapterIds: string[]) {
   const text = message.normalize("NFKC")
   const between = /(?:在|于)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:和|与|、)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:之)?间/.exec(text)
   const betweenEnglish = /\bbetween\s+chapters?\s+(\d+)\s+and\s+(?:chapter\s+)?(\d+)\b/i.exec(text)
   const range = between ?? betweenEnglish
   if (range) {
-    const first = chapterNumber(range[1])
-    const second = chapterNumber(range[2])
+    const first = directoryNumber(range[1])
+    const second = directoryNumber(range[2])
     return { required: true, anchorId: second === first + 1 ? chapterIds[second - 1] : undefined,
       placement: "before" as const, equivalentAfter: chapterIds[first - 1] }
   }
   const chinese = /(?:在|于)\s*(本章|当前章(?:节)?|第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)\s*(?:之|的)?([前后])/.exec(text)
   const english = /\b(before|after)\s+(?:chapter\s+(\d+)\b|(this|the current)\s+chapter\b)/i.exec(text)
   if (chinese) {
-    return { required: true, anchorId: chinese[2] ? chapterIds[chapterNumber(chinese[2]) - 1] : chapterId, placement: chinese[3] === "前" ? "before" as const : "after" as const }
+    return { required: true, anchorId: chinese[2] ? chapterIds[directoryNumber(chinese[2]) - 1] : chapterId, placement: chinese[3] === "前" ? "before" as const : "after" as const }
   }
   if (english) {
     return { required: true, anchorId: english[2] ? chapterIds[Number(english[2]) - 1] : chapterId, placement: english[1].toLowerCase() === "before" ? "before" as const : "after" as const }
