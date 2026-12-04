@@ -236,6 +236,7 @@ export const server: Record<string, TranslateValue> = {
   "只有正文支持逐块审阅": "Only body text can be reviewed block by block",
   "仅章纲模式下无法读取或修改此类资料": "Outline-only mode restricts access to this material.",
   "仅章纲模式只支持起草新章或追加正文": "Outline-only mode supports drafting new chapters and appending prose.",
+  "请按指定的卷内章号选择正文": "Select the manuscript chapter using the requested position within the volume.",
   "原候选已不可继续修改，请打开最新候选": "The original proposal can no longer be edited. Open the latest proposal.",
   "请基于原候选继续修改": "Continue editing from the original proposal.",
   "该回复已有更新，请重新打开会话后再重试": "This reply has changed. Reopen the conversation before retrying.",

@@ -23,16 +23,32 @@ function directoryNumber(value: string): number {
   return total + digit
 }
 
-export function directoryNumberQuery(query: string): { chapter?: number; volume?: number } | undefined {
+const localChinese = /第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷\s*(?:里的?|内的?|中的?)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章/
+const localEnglish = /\bchapter\s+(\d+)\s+in\s+volume\s+(\d+)\b/i
+
+export function directoryNumberQuery(query: string): { chapter?: number; volume?: number; scope?: "book" | "volume" | "either" } | undefined {
   const value = query.normalize("NFKC").trim()
-  const chinese = /^(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷)?\s*(?:(?:的|[:·,])?\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)?$/.exec(value)
-  if (chinese?.[1] || chinese?.[2]) {
-    return { volume: chinese[1] ? directoryNumber(chinese[1]) : undefined, chapter: chinese[2] ? directoryNumber(chinese[2]) : undefined }
+  const local = localChapterReference(value)
+  if (local?.text === value) return { chapter: local.chapter, volume: local.volume, scope: "volume" }
+  const chinese = /^(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷)?\s*(?:(?:的|[:·,])?\s*(全书)?\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)?$/.exec(value)
+  if (chinese?.[1] || chinese?.[3]) {
+    return { volume: chinese[1] ? directoryNumber(chinese[1]) : undefined, chapter: chinese[3] ? directoryNumber(chinese[3]) : undefined,
+      scope: chinese[1] && !chinese[2] ? "either" : "book" }
   }
-  const english = /^(?:volume\s+(\d+))?(?:\s*[,·:–-]?\s*chapter\s+(\d+))?$/i.exec(value)
-  if (english?.[1] || english?.[2]) {
-    return { volume: english[1] === undefined ? undefined : Number(english[1]), chapter: english[2] === undefined ? undefined : Number(english[2]) }
+  const english = /^(?:volume\s+(\d+))?(?:\s*[,·:–-]?\s*(?:(global|local)\s+)?chapter\s+(\d+))?$/i.exec(value)
+  if (english?.[1] || english?.[3]) {
+    const scope = english[2]?.toLowerCase()
+    return { volume: english[1] === undefined ? undefined : Number(english[1]), chapter: english[3] === undefined ? undefined : Number(english[3]),
+      scope: english[1] ? scope === "local" ? "volume" : scope === "global" ? "book" : "either" : "book" }
   }
+}
+
+export function localChapterReference(message: string) {
+  const text = message.normalize("NFKC")
+  const chinese = localChinese.exec(text)
+  if (chinese) return { text: chinese[0], volume: directoryNumber(chinese[1]), chapter: directoryNumber(chinese[2]) }
+  const english = localEnglish.exec(text)
+  if (english) return { text: english[0], volume: Number(english[2]), chapter: Number(english[1]) }
 }
 
 export function placementFromRequest(message: string, chapterId: string | null, chapterIds: string[]) {
