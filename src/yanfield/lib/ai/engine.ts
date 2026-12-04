@@ -55,6 +55,7 @@ import {
   type ArchivePayload,
 } from "@/lib/ai/archive-extract";
 import { ApiError } from "@/lib/api-utils";
+import { tx } from "@/lib/db";
 import { estimateTokens, uid } from "@/lib/ui/cn";
 import { appendTaskConstraint, resolveTaskAuthorText } from "@/lib/ai/assist-brief";
 import { assembleContext, isAiVisibleAtChapter, type AssembledContext } from "@/lib/ai/context";
@@ -700,7 +701,7 @@ export async function* runTaskStream(params: TaskRunParams): AsyncGenerator<AiSt
 
 function getBlueprintGoal(chapterId: string): string {
   try {
-    return getBlueprint(chapterId).goal;
+    return getBlueprint(chapterId, false).goal;
   } catch {
     return "";
   }
@@ -778,8 +779,6 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
   const startedAt = Date.now();
   const chapter = getChapter(params.chapterId);
   if (!chapter || chapter.novelId !== params.novelId) throw new ApiError("章节不存在", 404);
-  const target = resolveTarget("chat");
-  yield { type: "meta", runId: uid("run"), feature: "archive-extract", provider: target.provider.name, model: target.model };
   const existing = getArchiveByChapter(chapter.id);
   const manual = existing?.generatedBy === "manual" ? existing : null;
 
@@ -788,7 +787,17 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     yield { type: "error", message: "本章还没有正文，无法抽取档案。", code: "empty" };
     return;
   }
-
+  const target = resolveTarget("chat");
+  const model = target.provider.models.find(item => item.id === target.model);
+  if (target.provider.kind !== "demo" && !model?.contextWindow && plain.length > 12_000 && Array.from(plain).length > 12_000) {
+    yield {
+      type: "error",
+      message: "当前模型的上下文容量未知，无法提取超过 12,000 个字符的章节。请更换模型或拆分本章。",
+      code: "source_length",
+    };
+    return;
+  }
+  yield { type: "meta", runId: uid("run"), feature: "archive-extract", provider: target.provider.name, model: target.model };
   const fallbackSummary = plain.replace(/\s+/g, " ").slice(0, 160);
   let payload: ArchivePayload;
   let accumulated = "";
@@ -829,12 +838,10 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     const presets = listPresets(params.novelId);
     const preset = resolvePreset("archive-extract", presets);
     const config = mergeContextConfig({ includeChapterBlueprint: true, includeArchives: true });
-    const context = assembleContext({
-      novelId: params.novelId,
-      chapterId: chapter.id,
-      config,
-    });
-    const declaredMax = target.provider.models.find((item) => item.id === target.model)?.maxOutputTokens;
+    const windowBudget = model?.contextWindow ? Math.floor(model.contextWindow * 0.9) : Infinity;
+    const contextBudget = config.contextBudget || Infinity;
+    const manuscript = `【本章正文】\n${plain}`;
+    const manualText = manual ? manualArchiveBlock(manual) : "";
     let parsed: unknown = null;
     for (let attempt = 0; ; attempt += 1) {
       const system = [
@@ -843,16 +850,31 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
         manual ? MANUAL_ARCHIVE_RULES : "",
         "只输出 JSON，不要输出 Markdown 代码块以外的任何文字。",
       ].filter(Boolean).join("\n\n");
-      const user = [
-        `【已有事实】\n${context.text}`,
-        manual ? manualArchiveBlock(manual) : "",
-        `【本章正文】\n${plain.slice(0, 12000)}`,
-      ].filter(Boolean).join("\n\n");
-      const messages: AiMessage[] = [
+      const maxTokens = archiveOutputBudget(model?.maxOutputTokens, attempt, config.maxTokens);
+      const promptBudget = Math.min(windowBudget - maxTokens, contextBudget);
+      const baseMessages: AiMessage[] = [
         { role: "system", content: system },
-        { role: "user", content: user },
+        { role: "user", content: [manualText, manuscript].filter(Boolean).join("\n\n") },
       ];
-      estimatedPrompt = estimateTokens(messages.map((item) => item.content).join("\n"));
+      if (contextTokens(baseMessages) > promptBudget) {
+        yield {
+          type: "error",
+          message: "完整正文超出当前提取可用的上下文预算。请提高预算、更换模型或拆分本章。",
+          code: "source_length",
+        };
+        return;
+      }
+      const remaining = promptBudget - contextTokens(baseMessages) - estimateTokens("【已有事实】\n\n\n");
+      const facts = remaining > 0 ? assembleContext({
+        novelId: params.novelId,
+        chapterId: chapter.id,
+        config: { ...config, contextBudget: Number.isFinite(remaining) ? remaining : 0 },
+      }).text : "";
+      const withFacts: AiMessage[] = facts ? [baseMessages[0], {
+        role: "user", content: `【已有事实】\n${facts}\n\n${baseMessages[1].content}`,
+      }] : baseMessages;
+      const messages = contextTokens(withFacts) <= promptBudget ? withFacts : baseMessages;
+      estimatedPrompt = contextTokens(messages);
       accumulated = "";
       reported = { prompt: 0, completion: 0 };
       try {
@@ -863,7 +885,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
           disableThinking: true,
           messages,
           temperature: 0.2,
-          maxTokens: archiveOutputBudget(declaredMax, attempt, config.maxTokens),
+          maxTokens,
           signal: params.signal,
         })) {
           if (absorbUsage(chunk, reported)) continue;
@@ -900,24 +922,31 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     newConflicts = merged.newConflicts;
   }
 
-  const archive = upsertArchive({
-    novelId: params.novelId,
-    chapterId: chapter.id,
-    chapterTitle: chapter.title,
-    chapterSummary: payload.chapterSummary,
-    characterStates: payload.characterStates,
-    settingStates: payload.settingStates,
-    ledger: payload.ledger,
-    timeline: payload.timeline,
-    foreshadows: payload.foreshadows,
-    conflicts: payload.conflicts,
-    status: "fresh",
-    sourceWordCount: chapter.wordCount,
-    // 保持 manual，下次重新提取仍会保护作者的校订
-    generatedBy: manual ? "manual" : "ai",
-    model: target.model,
+  if (params.signal?.aborted) return;
+  const archive = tx(() => {
+    const current = getChapter(chapter.id);
+    const currentArchive = getArchiveByChapter(chapter.id);
+    if (!current || current.novelId !== params.novelId || current.updatedAt !== chapter.updatedAt ||
+        currentArchive?.id !== existing?.id || currentArchive?.updatedAt !== existing?.updatedAt ||
+        currentArchive?.status !== existing?.status || currentArchive?.orderIndex !== existing?.orderIndex) return;
+    return upsertArchive({
+      novelId: params.novelId,
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+      chapterSummary: payload.chapterSummary,
+      characterStates: payload.characterStates,
+      settingStates: payload.settingStates,
+      ledger: payload.ledger,
+      timeline: payload.timeline,
+      foreshadows: payload.foreshadows,
+      conflicts: payload.conflicts,
+      status: "fresh",
+      sourceWordCount: chapter.wordCount,
+      // 保持 manual，下次重新提取仍会保护作者的校订
+      generatedBy: manual ? "manual" : "ai",
+      model: target.model,
+    });
   });
-
   const usage = settleUsage(estimatedPrompt, estimateTokens(accumulated), reported, Date.now() - startedAt);
   usage.promptTokens += spentPrompt;
   usage.completionTokens += spentCompletion;
@@ -949,10 +978,19 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
       cachedInputTokens:usage.cachedInputTokens,cacheReportedInputTokens:usage.cacheReportedInputTokens,
     completionTokens: usage.completionTokens,
     latencyMs: usage.latencyMs,
-    status: "ok",
+    status: archive ? "ok" : "error",
     responsePreview: accumulated.slice(0, 600),
   });
   recordAiTokens(usage.totalTokens);
+
+  if (!archive) {
+    yield {
+      type: "error",
+      message: "提取期间正文或档案发生了变化。请查看最新内容后重新提取。",
+      code: "archive_conflict",
+    };
+    return;
+  }
 
   yield { type: "action", action: makeAction("save-archive", "写入第" + archive.orderIndex + "章档案", { archive, preservedManual: Boolean(manual), newConflicts }, true) };
   yield { type: "done", usage };
@@ -962,7 +1000,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
 function buildDemoArchive(chapterId: string): Record<string, unknown> {
   const chapter = getChapter(chapterId);
   const novelId = chapter?.novelId ?? "";
-  const blueprint = chapter ? getBlueprint(chapter.id) : undefined;
+  const blueprint = chapter ? getBlueprint(chapter.id, false) : undefined;
   const characters = listCharacters(novelId).slice(0, 3);
   const world = listWorld(novelId).slice(0, 2);
   const foreshadows = listForeshadows(novelId).slice(0, 2);

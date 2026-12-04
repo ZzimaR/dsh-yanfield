@@ -3,7 +3,7 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
-import { insertionTitle, placementFromRequest } from "./chapter-insertion"
+import { insertionTitle, placementsFromRequest } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
 import { applyProsePatches, editProse, prepareProseEdit, writerPlainText } from "./prose-edit"
@@ -55,16 +55,18 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     let newTitle: string | undefined
     if (mode === "rewrite" && input.insert && id) throw new Error("插入位置仅用于新建章节")
     if (!id && mode === "rewrite") {
-      const position = placementFromRequest(request.message, run.chapterId, workspace.chapters.map(({ chapter }) => chapter.id))
-      const equivalent = input.insert && position.equivalentAfter &&
-        input.insert.anchorId === position.equivalentAfter && input.insert.placement === "after";
-      if (position.placement && (!position.anchorId || (input.insert && !equivalent &&
-          (input.insert.anchorId !== position.anchorId || input.insert.placement !== position.placement)))) {
-        throw new Error("请核对新章的插入位置")
-      }
-      const placement = position.placement && position.anchorId
-        ? { anchorId: position.anchorId, placement: position.placement } : input.insert
-      if (position.required && !placement) throw new Error("请核对新章的插入位置")
+      const { positions, required } = placementsFromRequest(request.message, run.chapterId, workspace.directory)
+      const explicit = input.insert
+      if (positions.length > 1 && !explicit) throw new Error("同轮有多个插入位置，请为每个新章指定位置")
+      const position = explicit
+        ? positions.find(item => item.anchorId && (
+            (item.anchorId === explicit.anchorId && item.placement === explicit.placement) ||
+            (item.equivalentAfter === explicit.anchorId && explicit.placement === "after")
+          ))
+        : positions[0]
+      if (positions.length && !position?.anchorId) throw new Error("请核对新章的插入位置")
+      const placement = position?.anchorId ? { anchorId: position.anchorId, placement: position.placement } : explicit
+      if (required && !placement) throw new Error("请核对新章的插入位置")
       if (placement) {
         const anchor = workspace.chapters.find(({ chapter }) => chapter.id === placement.anchorId)?.chapter
         if (!anchor || (input.volumeId !== undefined && input.volumeId !== anchor.volumeId)) throw new Error("请核对新章的插入位置")

@@ -10,6 +10,10 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "同轮有多个插入位置，请为每个新章指定位置": "This request has multiple insertion points. Specify the position of each new chapter.",
+  "当前模型的上下文容量未知，无法提取超过 12,000 个字符的章节。请更换模型或拆分本章。": "This model’s context window is unknown. To extract an archive from a chapter over 12,000 characters, switch models or split the chapter.",
+  "完整正文超出当前提取可用的上下文预算。请提高预算、更换模型或拆分本章。": "The full chapter exceeds the context budget available for archive extraction. Increase the budget, switch models, or split the chapter.",
+  "提取期间正文或档案发生了变化。请查看最新内容后重新提取。": "The manuscript or archive changed during extraction. Review the latest version and try again.",
   "段内修改未匹配，已找到可核对的重复章尾": "The inline edit did not match. A duplicated chapter ending is available for review.",
   "段内修改没有匹配到唯一的原文": "The inline edit did not match a unique excerpt.",
   "未找到可安全截去的重复章尾，请核对两章正文": "No duplicate ending could be safely removed. Review both chapters.",

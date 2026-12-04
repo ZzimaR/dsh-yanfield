@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { novelBackTarget } from "@/lib/app-nav";
 import type { Editor } from "@tiptap/react";
@@ -96,8 +97,31 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const panelWidth = useYanfieldPanelBounds()?.width ?? 0;
   const isDesktop = panelWidth >= 768;
   const isWide = panelWidth >= 1024;
-  const [drawerLeftOpen, setDrawerLeftOpen] = React.useState(false);
-  const [drawerRightOpen, setDrawerRightOpen] = React.useState(false);
+  const [openDrawer, setOpenDrawer] = React.useState<"left" | "right" | null>(null);
+  const drawerLeftOpen = openDrawer === "left";
+  const drawerRightOpen = openDrawer === "right";
+  const closeLeftDrawer = React.useCallback(() => setOpenDrawer(current => current === "left" ? null : current), []);
+  const closeRightDrawer = React.useCallback(() => setOpenDrawer(current => current === "right" ? null : current), []);
+  const showLeftDrawer = !isDesktop && drawerLeftOpen && !immersive;
+  const inlineLeftSlot = React.useRef<HTMLDivElement | null>(null);
+  const [leftPanelMount, setLeftPanelMount] = React.useState<HTMLDivElement | null>(null);
+  // Move the portal container between the sidebar and drawer without remounting its editors.
+  const attachInlineLeftSlot = React.useCallback((slot: HTMLDivElement | null) => {
+    inlineLeftSlot.current = slot;
+    if (!slot) return;
+    if (leftPanelMount) {
+      slot.append(leftPanelMount);
+      return;
+    }
+    const mount = slot.ownerDocument.createElement("div");
+    mount.className = "h-full min-h-0 w-full";
+    slot.append(mount);
+    setLeftPanelMount(mount);
+  }, [leftPanelMount]);
+  const attachDrawerLeftSlot = React.useCallback((slot: HTMLDivElement | null) => {
+    const parent = !isDesktop && slot ? slot : inlineLeftSlot.current;
+    if (parent && leftPanelMount && leftPanelMount.parentElement !== parent) parent.append(leftPanelMount);
+  }, [isDesktop, leftPanelMount]);
   const rightDrawerRef = React.useRef<HTMLElement>(null);
   const { present: rightDrawerPresent, ...rightDrawerMotion } = useOverlayMotion(!isWide && drawerRightOpen, rightDrawerRef);
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
@@ -187,7 +211,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (tab === "toc" || tab === "outline" || tab === "codex" || tab === "archives") {
       setTab(tab);
       if (isDesktop) setLeftOpen(true);
-      else setDrawerLeftOpen(true);
+      else setOpenDrawer("left");
     }
     const route = routeRef.current;
     const params = new URLSearchParams(route.searchString);
@@ -355,12 +379,12 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       }
       closeReviewOnChapterSelect.current();
       syncChapterRoute(nextId);
-      setDrawerLeftOpen(false);
+      closeLeftDrawer();
       return true;
     } catch {
       return false;
     }
-  }, [chapterId, flush, setChapterId, syncChapterRoute]);
+  }, [chapterId, flush, setChapterId, syncChapterRoute, closeLeftDrawer]);
 
   const initializedChapter = React.useRef(false);
   React.useEffect(() => {
@@ -471,9 +495,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       if (reviewRef.current || isAgentCommitting(run.id)) return;
     }
     seenReviewKeys.add(reviewKey(latest.id, changeId));
-    setDrawerRightOpen(false);
+    closeRightDrawer();
     setReview({ run: latest, changeId, editorChapterId });
-  }, [actions, flush, novelId, setReview]);
+  }, [actions, flush, novelId, setReview, closeRightDrawer]);
   const openReviewRef = React.useRef(openReview);
   React.useEffect(() => { openReviewRef.current = openReview; });
 
@@ -494,7 +518,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         stashPendingCodexCard(pending);
         setTab("codex");
         if (isDesktop) setLeftOpen(true);
-        else setDrawerLeftOpen(true);
+        else setOpenDrawer("left");
         window.setTimeout(() => window.dispatchEvent(new CustomEvent("yanfield:open-card", { detail: pending })), 0);
         return;
       }
@@ -594,20 +618,19 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   /** 左栏：桌面折叠/展开内联栏；窄屏切换抽屉 */
   const toggleLeft = React.useCallback(() => {
     if (isDesktop) setLeftOpen((prev) => !prev);
-    else setDrawerLeftOpen((prev) => !prev);
+    else setOpenDrawer(current => current === "left" ? null : "left");
   }, [isDesktop, setLeftOpen]);
   /** 右栏：宽屏折叠/展开内联 AI 栏；窄屏切换 AI 抽屉 */
   const toggleRight = React.useCallback(() => {
     if (isWide) setRightOpen((prev) => !prev);
-    else setDrawerRightOpen((prev) => !prev);
+    else setOpenDrawer(current => current === "right" ? null : "right");
   }, [isWide, setRightOpen]);
   const toggleImmersive = React.useCallback(() => {
     setImmersive((prev) => {
       const next = !prev;
       if (next) {
         setRightOpen(false);
-        setDrawerRightOpen(false);
-        setDrawerLeftOpen(false);
+        setOpenDrawer(null);
       }
       return next;
     });
@@ -626,7 +649,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     }
     pendingAiFocusRef.current = true;
     if (isWide) setRightOpen(true);
-    else setDrawerRightOpen(true);
+    else setOpenDrawer("right");
   }, [aiPanelVisible, isWide, setRightOpen]);
 
   React.useEffect(() => {
@@ -661,7 +684,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     (next: EditorLeftTab) => {
       setTab(next);
       if (isDesktop) setLeftOpen(true);
-      else setDrawerLeftOpen(true);
+      else setOpenDrawer("left");
     },
     [isDesktop, setTab, setLeftOpen],
   );
@@ -721,17 +744,17 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       },
       // Esc 退出沉浸 / 关闭抽屉（useHotkeys 的 key 是 event.key.toLowerCase()）
       esc: () => {
-        if (drawerRightOpen) setDrawerRightOpen(false);
-        else if (drawerLeftOpen) setDrawerLeftOpen(false);
+        if (!isWide && drawerRightOpen) closeRightDrawer();
+        else if (showLeftDrawer) closeLeftDrawer();
         else if (immersive) exitImmersive();
       },
       escape: () => {
-        if (drawerRightOpen) setDrawerRightOpen(false);
-        else if (drawerLeftOpen) setDrawerLeftOpen(false);
+        if (!isWide && drawerRightOpen) closeRightDrawer();
+        else if (showLeftDrawer) closeLeftDrawer();
         else if (immersive) exitImmersive();
       },
     },
-    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, drawerLeftOpen, drawerRightOpen, openLeftTab],
+    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, showLeftDrawer, isWide, drawerRightOpen, closeLeftDrawer, closeRightDrawer, openLeftTab],
   );
 
   /* ---------------- 离开页面提示 ---------------- */
@@ -755,7 +778,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     };
     const openAi = () => {
       if (isWide) setRightOpen(true);
-      else setDrawerRightOpen(true);
+      else setOpenDrawer("right");
     };
     window.addEventListener("yanfield:editor-panel", openPanel);
     window.addEventListener("yanfield:hand-off", openAi);
@@ -844,38 +867,21 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         )}
 
         <div className="relative flex min-h-0 flex-1">
-          {/* 左栏：目录 / 章纲 / 设定 / 档案（仅 ≥768 内联）。
-              桌面下始终挂载，折叠 / 沉浸只切显隐：各面板不卸载，页签、草稿与已拉取的数据都保留 */}
-          {isDesktop ? (
-            <>
-              <aside
-                style={{ width: Math.min(leftPanel.width, panelWidth * 0.28) }}
-                className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
-                aria-label={tr("目录、章纲、设定与档案")}
-                aria-hidden={leftInlineVisible ? undefined : true}
-              >
-                <LeftPanel
-                  novelId={novelId}
-                  tree={tree}
-                  loading={loading}
-                  currentChapterId={reviewTarget ? reviewTarget.chapterId : chapterId}
-                  currentVolumeId={reviewTarget ? reviewVolume ?? null : volume?.id ?? null}
-                  tab={tab}
-                  onTabChange={setTab}
-                  actions={directoryActions}
-                  onSelectChapter={selectChapter}
-                />
-              </aside>
-              {leftInlineVisible ? (
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={tr("拖拽调整左栏宽度")}
-                  onPointerDown={leftPanel.onPointerDown}
-                  className="w-1 shrink-0 cursor-col-resize border-r border-line bg-surface-2/40 transition-colors duration-150 hover:bg-accent-soft"
-                />
-              ) : null}
-            </>
+          <aside
+            style={{ width: Math.min(leftPanel.width, panelWidth * 0.28) }}
+            className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
+            aria-label={tr("目录、章纲、设定与档案")}
+          >
+            <div ref={attachInlineLeftSlot} className="min-h-0 w-full" />
+          </aside>
+          {leftInlineVisible ? (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={tr("拖拽调整左栏宽度")}
+              onPointerDown={leftPanel.onPointerDown}
+              className="w-1 shrink-0 cursor-col-resize border-r border-line bg-surface-2/40 transition-colors duration-150 hover:bg-accent-soft"
+            />
           ) : null}
 
           {/* 中栏：正文 */}
@@ -996,7 +1002,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
           {/* 右栏：AI 协作（仅 ≥1024 内联，窄屏走抽屉） */}
           {showRightInline ? <div role="separator" aria-orientation="vertical" aria-label={tr("拖拽调整右栏宽度")} onPointerDown={rightPanel.onPointerDown} className="w-1 shrink-0 cursor-col-resize border-l border-line bg-surface-2/40 hover:bg-accent-soft" /> : null}
-          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={()=>setDrawerRightOpen(false)} /> : null}
+          {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={closeRightDrawer} /> : null}
           {/* Keep one panel mounted across collapse, immersion and responsive layouts. */}
           <aside
             ref={rightDrawerRef}
@@ -1007,33 +1013,27 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             role={!isWide&&drawerRightOpen?"dialog":undefined}
             aria-modal={!isWide&&drawerRightOpen?true:undefined}
           >
-            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id??null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={()=>isWide?setRightOpen(false):setDrawerRightOpen(false)}/>
+            <EditorRightRail novelId={novelId} chapterId={chapterMeta?.id??null} chapterTitle={chapter ? title : chapterMeta?.title ?? null} onClose={()=>isWide?setRightOpen(false):closeRightDrawer()}/>
           </aside>
         </div>
 
-        {/* 窄屏：目录 / 章纲 / 设定 / 档案 抽屉 */}
-        <Sheet
-          open={!isDesktop && drawerLeftOpen && !immersive}
-          onClose={() => setDrawerLeftOpen(false)}
-          title={tr("目录与资料")}
-          width={356}
-          side="left"
-          layer="drawer"
-        >
-          <div className="flex h-full min-h-0 flex-col">
-            <LeftPanel
-              novelId={novelId}
-              tree={tree}
-              loading={loading}
-              currentChapterId={reviewTarget ? reviewTarget.chapterId : chapterId}
-              currentVolumeId={reviewTarget ? reviewVolume ?? null : volume?.id ?? null}
-              tab={tab}
-              onTabChange={setTab}
-              actions={directoryActions}
-              onSelectChapter={selectChapter}
-            />
-          </div>
+        <Sheet open={showLeftDrawer} onClose={closeLeftDrawer} title={tr("目录与资料")} width={356} side="left" layer="drawer">
+          <div ref={attachDrawerLeftSlot} className="flex h-full min-h-0 flex-col" />
         </Sheet>
+        {leftPanelMount ? createPortal(
+          <LeftPanel
+            novelId={novelId}
+            tree={tree}
+            loading={loading}
+            currentChapterId={reviewTarget ? reviewTarget.chapterId : chapterId}
+            currentVolumeId={reviewTarget ? reviewVolume ?? null : volume?.id ?? null}
+            tab={tab}
+            onTabChange={setTab}
+            actions={directoryActions}
+            onSelectChapter={selectChapter}
+          />,
+          leftPanelMount,
+        ) : null}
 
         <CommandPalette
           open={paletteOpen}

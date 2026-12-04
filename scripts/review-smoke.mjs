@@ -1,0 +1,144 @@
+import assert from "node:assert/strict"
+import { DatabaseSync } from "node:sqlite"
+
+export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool, reply, scriptedReplies }) {
+  // Directory and archive regressions use an isolated book within the temporary host.
+  const { id: reviewBook } = (await api("POST", "/novels", { title: "Directory and archive regression fixture" })).data
+  const reviewVolume = async title => (await api("POST", "/volumes", { novelId: reviewBook, title })).data.id
+  const firstVolume = await reviewVolume("First volume")
+  const secondVolume = await reviewVolume("Second volume")
+  const reviewChapter = async (volumeId, title, content = "<p>Original manuscript.</p>") =>
+    (await api("POST", "/chapters", { novelId: reviewBook, volumeId, title, content })).data
+  const [anchorOne, deletedOne, deletedTwo, anchorTwo] = await Promise.all(
+    ["Anchor A", "Delete A", "Delete B", "Anchor B"].map(title => reviewChapter(firstVolume, title)),
+  )
+  for (const removed of [deletedOne, deletedTwo]) assert.equal((await api("DELETE", `/chapters/${removed.id}`)).status, 200)
+  const appended = await reviewChapter(firstVolume, "Appended")
+  assert.equal(appended.orderIndex, anchorTwo.orderIndex + 1)
+  const fixtureOrder = async () => (await api("GET", `/novels/${reviewBook}/tree`)).data.volumes[0].chapters.map(item => item.title)
+  const initialFixtureOrder = [anchorOne.title, anchorTwo.title, appended.title]
+  assert.deepEqual(await fixtureOrder(), initialFixtureOrder)
+
+  const insertionContext = { novelId: reviewBook, chapterId: anchorOne.id }
+  const insertAt = (title, anchorId, placement = "after") => tool("edit_prose", {
+    mode: "rewrite", title, instruction: "Draft a short chapter.", insert: { anchorId, placement },
+  })
+  const applyFixture = (run, changes = run.changes) =>
+    api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, selections: changes.map(({ id }) => ({ id })) })
+  const undoFixture = run => api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, op: "undo" })
+  const multiPosition = await agentRun("在第一章后插入一章，第三章后再插入一章。", [
+    insertAt("Middle", anchorOne.id), "The bell rang.",
+    insertAt("Ending", appended.id), "The ocean was calm.", reply,
+  ], insertionContext)
+  assert.equal(multiPosition.changes.length, 2)
+  assert.equal((await applyFixture(multiPosition)).status, 200)
+  assert.deepEqual(await fixtureOrder(), [anchorOne.title, "Middle", anchorTwo.title, appended.title, "Ending"])
+  assert.equal((await undoFixture(multiPosition)).status, 200)
+
+  for (const placement of ["after", "before"]) {
+    const siblings = await agentRun(`Insert two chapters ${placement} chapter 1, in order.`, [
+      insertAt("First draft", anchorOne.id, placement), "The first bell rang.",
+      insertAt("Second draft", anchorOne.id, placement), "The second bell rang.", reply,
+    ], insertionContext)
+    assert.equal(siblings.changes.length, 2)
+    // Applying the second candidate first should still produce the reviewed order.
+    assert.equal((await applyFixture(siblings, [siblings.changes[1]])).status, 200)
+    assert.equal((await applyFixture(siblings, [siblings.changes[0]])).status, 200)
+    const at = placement === "after" ? 1 : 0
+    assert.deepEqual((await fixtureOrder()).slice(at, at + 2), ["First draft", "Second draft"])
+    assert.equal((await undoFixture(siblings)).status, 200)
+    assert.deepEqual(await fixtureOrder(), initialFixtureOrder)
+  }
+
+  const preview = chapterId => api("POST", "/ai/context", { novelId: reviewBook, chapterId,
+    context: { includeArchives: true, includeChapterBlueprint: true } })
+  const insertion = await agentRun("Insert a chapter after chapter 1.", [
+    insertAt("Preview fixture", anchorOne.id), "It was raining.", reply,
+  ], insertionContext)
+  const appliedInsertion = await applyFixture(insertion)
+  assert.equal(appliedInsertion.status, 200)
+  const insertedChapterId = appliedInsertion.data.changes[0].appliedId
+  assert.equal((await preview(insertedChapterId)).status, 200)
+  const inspectBlueprint = new DatabaseSync(dbPath)
+  try {
+    const storedBlueprint = () => inspectBlueprint.prepare("SELECT id FROM chapter_blueprints WHERE chapter_id = ?").get(insertedChapterId)
+    assert.equal(storedBlueprint(), undefined)
+    // Rows created by the old preview should not block undo either.
+    inspectBlueprint.prepare("INSERT INTO chapter_blueprints (id, chapter_id, novel_id, updated_at) VALUES (?, ?, ?, ?)")
+      .run("legacy-preview-blueprint", insertedChapterId, reviewBook, new Date().toISOString())
+    assert.equal((await undoFixture(insertion)).status, 200)
+    assert.equal(storedBlueprint(), undefined)
+  } finally {
+    inspectBlueprint.close()
+  }
+
+  const createArchive = (chapterId, chapterSummary) => api("POST", "/archives", {
+    novelId: reviewBook, chapterId, chapterSummary, generatedBy: "manual",
+  })
+  const readArchiveFixture = async chapterId => (await api("GET", `/archives?chapterId=${chapterId}`)).data.item
+  const extractArchiveFixture = async (chapterId, modelReply) => {
+    if (modelReply) scriptedReplies.push(modelReply)
+    const result = await call("POST", "/yanfield/api/ai/archives/extract", JSON.stringify({ novelId: reviewBook, chapterId }))
+    assert.equal(result.status, 200)
+    assert.equal(scriptedReplies.length, 0)
+    return result.body.split(/\r?\n/).filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)))
+  }
+  const archivePayload = JSON.stringify({ chapterSummary: "Model summary." })
+  const assertArchiveConflict = events => {
+    assert(events.some(event => event.type === "error" && event.code === "archive_conflict"))
+    assert(!events.some(event => event.type === "action"))
+  }
+  const laterChapterFixture = await reviewChapter(secondVolume, "Later volume chapter")
+  assert.equal((await createArchive(laterChapterFixture.id, "Future archive marker")).data.orderIndex, 4)
+  const legacyArchive = new DatabaseSync(dbPath)
+  try {
+    legacyArchive.prepare("UPDATE story_archives SET order_index = 1 WHERE chapter_id = ?").run(laterChapterFixture.id)
+  } finally {
+    legacyArchive.close()
+  }
+  assert.equal((await readArchiveFixture(laterChapterFixture.id)).orderIndex, 4)
+  assert.doesNotMatch((await preview(anchorTwo.id)).data.text, /Future archive marker/)
+  await extractArchiveFixture(anchorTwo.id, messages => {
+    assert.doesNotMatch(messages[1].content[0].text, /Future archive marker/)
+    return archivePayload
+  })
+  assert.equal((await preview(laterChapterFixture.id)).data.chapterIndex, 4)
+
+  assert.equal((await createArchive(anchorOne.id, "First author summary.")).status, 201)
+  assert((await extractArchiveFixture(anchorOne.id, archivePayload)).some(event => event.type === "action"))
+  assert.equal((await readArchiveFixture(anchorOne.id)).chapterSummary, "First author summary.")
+  assertArchiveConflict(await extractArchiveFixture(anchorOne.id, async () => {
+    assert.equal((await createArchive(anchorOne.id, "New author summary.")).status, 201)
+    return archivePayload
+  }))
+  assert.equal((await readArchiveFixture(anchorOne.id)).chapterSummary, "New author summary.")
+  assertArchiveConflict(await extractArchiveFixture(appended.id, async () => {
+    assert.equal((await createArchive(appended.id, "New manual archive.")).status, 201)
+    return archivePayload
+  }))
+  assert.equal((await readArchiveFixture(appended.id)).generatedBy, "manual")
+  assertArchiveConflict(await extractArchiveFixture(anchorTwo.id, async () => {
+    assert.equal((await api("PATCH", `/chapters/${anchorTwo.id}`, { content: "<p>New author prose.</p>" })).status, 200)
+    return archivePayload
+  }))
+  assert.equal((await readArchiveFixture(anchorTwo.id)).status, "stale")
+  assert.equal((await readArchiveFixture(anchorOne.id)).status, "fresh")
+  assert.equal((await readArchiveFixture(laterChapterFixture.id)).status, "stale")
+
+  const longArchiveChapter = await reviewChapter(secondVolume, "Long source", `<p>${"甲".repeat(12_000)} COMPLETE_TAIL_MARKER</p>`)
+  assert((await extractArchiveFixture(longArchiveChapter.id, messages => {
+    assert.match(messages[1].content[0].text, /COMPLETE_TAIL_MARKER/)
+    return archivePayload
+  })).some(event => event.type === "action"))
+  const completeArchive = await readArchiveFixture(longArchiveChapter.id)
+  assert.equal(completeArchive.sourceWordCount, longArchiveChapter.wordCount)
+  assert.equal(completeArchive.status, "fresh")
+  assert.equal((await api("PATCH", "/settings", { defaultContext: { contextBudget: 2000 } })).status, 200)
+  const tooLong = await extractArchiveFixture(longArchiveChapter.id)
+  assert(tooLong.some(event => event.type === "error" && event.code === "source_length"))
+  assert(!tooLong.some(event => event.type === "action"))
+  assert.deepEqual(await readArchiveFixture(longArchiveChapter.id), completeArchive)
+  assert.equal((await api("PATCH", "/settings", { defaultContext: { contextBudget: 12000 } })).status, 200)
+  assert.equal((await api("DELETE", `/novels/${reviewBook}`)).status, 200)
+  console.log("[dsh-yanfield] review regression smoke ok (directory, archive races and context, full source, insertion undo)")
+}

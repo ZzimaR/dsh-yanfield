@@ -51,6 +51,8 @@ export interface AgentChange {
   /** Omitted for create/update. Chapter deletion also records its directory position. */
   op?: "delete";
   chapterInsertion?: ChapterInsertion;
+  /** Older applied candidates used the anchor alone when checking undo. */
+  orderedInsertion?: true;
   chapterSplit?: ChapterSplit;
   chapterDirectory?: ChapterDirectoryAction;
   chapterPair?: ChapterPairAction;

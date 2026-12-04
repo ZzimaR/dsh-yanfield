@@ -6,6 +6,7 @@ import { Readable } from "node:stream"
 import assert from "node:assert/strict"
 import { DatabaseSync } from "node:sqlite"
 import { checkBackups } from "./backup-smoke.mjs"
+import { checkReviewRegressions } from "./review-smoke.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const dir = await mkdtemp(path.join(tmpdir(), "yanfield-dsh-"))
@@ -1575,6 +1576,8 @@ try {
   const diff = diffBlocks(original, revised)
   assert.equal(diff.items.length, 2)
   assert.equal(applyBlockDiff(original, diff, [diff.items[0].id]), richText + "<p>She paused.</p><p>End.</p>")
+
+  await checkReviewRegressions({ api, call, dbPath, agentRun, tool, reply, scriptedReplies })
 
   await checkBackups({
     call, api, dbPath, novelId, chapter, qaVolume, archive, session, attemptedAgain, scriptedReplies,

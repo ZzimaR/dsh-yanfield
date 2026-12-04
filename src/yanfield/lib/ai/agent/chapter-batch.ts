@@ -221,7 +221,7 @@ export function applyChapterBatch(run: AgentRun, change: AgentChange) {
   }
   change.appliedId = change.targetId!
   change.state = "applied"
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
 }
 
 export function undoChapterBatch(run: AgentRun, change: AgentChange) {
@@ -241,6 +241,6 @@ export function undoChapterBatch(run: AgentRun, change: AgentChange) {
       ...(after.summary !== undefined && { summary: before.summary }),
     })
   }
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
   change.state = "reverted"
 }

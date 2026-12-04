@@ -1,7 +1,7 @@
 import { ApiError } from "@/lib/api-utils"
 import * as repo from "@/lib/repo"
-import { parseChapterSequence } from "@/lib/editor/chapter-label"
-import type { AgentChange, ChapterInsertion } from "./types"
+import { insertionDraftOffset, parseChapterSequence } from "@/lib/editor/chapter-label"
+import type { AgentChange, AgentRun, ChapterInsertion } from "./types"
 import { chapterPositions, reindexChapters } from "./chapter-directory"
 
 const digits = "零一二三四五六七八九"
@@ -54,26 +54,50 @@ export function localChapterReference(message: string) {
   if (english) return { text: english[0], volume: Number(english[2]), chapter: Number(english[1]) }
 }
 
-export function placementFromRequest(message: string, chapterId: string | null, chapterIds: string[]) {
+type RequestedPlacement = {
+  anchorId?: string | null
+  placement: ChapterInsertion["placement"]
+  equivalentAfter?: string
+}
+
+export function placementsFromRequest(message: string, chapterId: string | null, directory: readonly {
+  id: string; chapterInVolume: number | null; volumeNumber: number | null
+}[]) {
   const text = message.normalize("NFKC")
-  const between = /(?:在|于)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:和|与|、)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:之)?间/.exec(text)
-  const betweenEnglish = /\bbetween\s+chapters?\s+(\d+)\s+and\s+(?:chapter\s+)?(\d+)\b/i.exec(text)
-  const range = between ?? betweenEnglish
-  if (range) {
-    const first = directoryNumber(range[1])
-    const second = directoryNumber(range[2])
-    return { required: true, anchorId: second === first + 1 ? chapterIds[second - 1] : undefined,
-      placement: "before" as const, equivalentAfter: chapterIds[first - 1] }
+  const anchor = (chapter: string | undefined, volume: string | undefined) => {
+    if (!chapter) return chapterId
+    const number = directoryNumber(chapter)
+    if (!volume) return directory[number - 1]?.id
+    const volumeNumber = directoryNumber(volume)
+    return directory.find(entry => entry.volumeNumber === volumeNumber && entry.chapterInVolume === number)?.id
   }
-  const chinese = /(?:在|于)\s*(本章|当前章(?:节)?|第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)\s*(?:之|的)?([前后])/.exec(text)
-  const english = /\b(before|after)\s+(?:chapter\s+(\d+)\b|(this|the current)\s+chapter\b)/i.exec(text)
-  if (chinese) {
-    return { required: true, anchorId: chinese[2] ? chapterIds[directoryNumber(chinese[2]) - 1] : chapterId, placement: chinese[3] === "前" ? "before" as const : "after" as const }
+  const positions: RequestedPlacement[] = []
+  const ranges = [
+    ...text.matchAll(/(?:在|于)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:和|与|、)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:之)?间/g),
+    ...text.matchAll(/\bbetween\s+chapters?\s+(\d+)\s+and\s+(?:chapter\s+)?(\d+)\b/gi),
+  ]
+  for (const [, left, right] of ranges) {
+    const first = directoryNumber(left)
+    const second = directoryNumber(right)
+    positions.push({
+      anchorId: second === first + 1 ? directory[second - 1]?.id : undefined,
+      placement: "before",
+      equivalentAfter: directory[first - 1]?.id,
+    })
   }
-  if (english) {
-    return { required: true, anchorId: english[2] ? chapterIds[Number(english[2]) - 1] : chapterId, placement: english[1].toLowerCase() === "before" ? "before" as const : "after" as const }
+  const chinese = text.matchAll(/(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷\s*(?:里的?|内的?|中的?|的)?\s*)?(?:本章|当前章(?:节)?|第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)\s*(?:之|的)?([前后])(?!续|半|期)/g)
+  for (const [, volume, chapter, side] of chinese) {
+    positions.push({ anchorId: anchor(chapter, volume), placement: side === "前" ? "before" : "after" })
   }
-  return { required: /插入.{0,12}(?:一章|新章|章节)|插一章|(?:章|章节)(?:之)?间.{0,12}(?:加|插|写)|\binsert\b[^.!?]{0,55}\bchapter\b/i.test(text) }
+  const english = text.matchAll(/\b(before|after)\s+(?:chapter\s+(\d+)\b(?:\s+in\s+volume\s+(\d+)\b)?|(this|the current)\s+chapter\b)/gi)
+  for (const [, side, chapter, volume] of english) {
+    positions.push({ anchorId: anchor(chapter, volume), placement: side.toLowerCase() === "before" ? "before" : "after" })
+  }
+  const distinct = [...new Map(positions.map(position => [JSON.stringify(position), position])).values()]
+  return {
+    positions: distinct,
+    required: distinct.length > 0 || /插入.{0,12}(?:一章|新章|章节)|插一章|(?:章|章节)(?:之)?间.{0,12}(?:加|插|写)|\binsert\b[^.!?]{0,55}\bchapter\b/i.test(text),
+  }
 }
 
 export function insertionTitle(title: string | undefined, fallback: string): string {
@@ -90,16 +114,23 @@ export function insertionPosition(novelId: string, insertion: ChapterInsertion, 
   return { siblings, index }
 }
 
-export function placeInsertedChapter(novelId: string, chapterId: string, insertion: ChapterInsertion) {
-  const { siblings, index } = insertionPosition(novelId, insertion, chapterId)
-  siblings.splice(index, 0, { id: chapterId, volumeId: insertion.volumeId, orderIndex: index })
-  reindexChapters(novelId, siblings)
+export function placeInsertedChapter(run: AgentRun, change: AgentChange, chapterId: string) {
+  const { siblings, index } = insertionPosition(run.novelId, change.chapterInsertion!, chapterId)
+  const offset = insertionDraftOffset(run.changes, change, orderedAppliedInsertion)
+  siblings.splice(index + offset, 0, { id: chapterId, volumeId: change.chapterInsertion!.volumeId, orderIndex: index + offset })
+  reindexChapters(run.novelId, siblings)
 }
 
-export function checkInsertionUndo(novelId: string, change: AgentChange) {
-  const { siblings, index } = insertionPosition(novelId, change.chapterInsertion!, change.appliedId)
-  const current = repo.getChapter(change.appliedId!)
-  const ordered = chapterPositions(novelId, new Set([change.chapterInsertion!.volumeId]))
-  if (ordered[index]?.id !== current?.id) throw new ApiError("章节或目录已有后续修改，不能覆盖撤回", 409)
+function orderedAppliedInsertion(change: AgentChange) {
+  return change.state === "applied" && change.orderedInsertion === true
+}
+
+export function checkInsertionUndo(run: AgentRun, change: AgentChange) {
+  const { siblings, index } = insertionPosition(run.novelId, change.chapterInsertion!, change.appliedId)
+  const offset = change.orderedInsertion ? insertionDraftOffset(run.changes, change, orderedAppliedInsertion) : 0
+  const ordered = chapterPositions(run.novelId, new Set([change.chapterInsertion!.volumeId]))
+  if (ordered[index + offset]?.id !== change.appliedId) {
+    throw new ApiError("章节或目录已有后续修改，不能覆盖撤回", 409)
+  }
   return siblings
 }
