@@ -5,6 +5,17 @@ import type { TranslateValue } from "../core"
  * key 是中文原文；英文缺失时回退到 key。
  */
 export const settings: Record<string, TranslateValue> = {
+  "砚田更新": "Yanfield updates",
+  "砚田有新版本 v{version}": "Yanfield v{version} is available",
+  "当前版本 v{version}": "Current version v{version}",
+  "更新 v{version}": "Update v{version}",
+  "前往插件更新": "Open plugin updates",
+  "查看发布记录": "View releases",
+  "关闭此版本的提示": "Dismiss this version’s notice",
+  "检查更新": "Check for updates",
+  "已是最新兼容版本": "You have the latest compatible version",
+  "可在 Harness 的插件页面管理当前安装": "Manage this installation from Plugins in Harness",
+  "暂时无法检查更新，请稍后重试": "Couldn’t check for updates. Try again later.",
   "备份与恢复": "Backup and restore",
   "备份整个书架和偏好设置，或只带走选定作品的正文、设定、资料和 AI 对话。": "Back up your entire library and preferences, or export selected books with their manuscripts, story notes, and AI conversations.",
   "导出备份": "Export backup",

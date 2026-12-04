@@ -18,6 +18,7 @@ import {
   Sun,
 } from "lucide-react";
 import { Dropdown, IconButton, Tooltip, type DropdownItem } from "@/components/ui/kit";
+import { EditorUpdateNotice } from "@/components/settings/PluginUpdates";
 import { openSettingsDialog } from "@/components/settings/open";
 import { cn } from "@/lib/ui/cn";
 import type { Novel } from "@/lib/types";
@@ -34,6 +35,7 @@ interface EditorHeaderProps {
   volumeTitle: string | null;
   /** 实时草稿标题（未保存也即时反映） */
   title: string;
+  reviewing?: boolean;
   saveState: SaveState;
   lastSavedAt: string | null;
   immersive: boolean;
@@ -68,6 +70,7 @@ export function EditorHeader({
   novel,
   volumeTitle,
   title,
+  reviewing = false,
   saveState,
   lastSavedAt,
   immersive,
@@ -123,21 +126,21 @@ export function EditorHeader({
             event.preventDefault();
             onOverview();
           }}
-          className="min-w-0 max-w-[150px] truncate font-medium text-ink transition-colors duration-150 hover:text-accent motion-reduce:transition-none"
+          className="min-w-0 max-w-[88px] truncate font-medium text-ink transition-colors duration-150 hover:text-accent motion-reduce:transition-none @min-[880px]/editor-header:max-w-[150px]"
           title={novel?.title ?? tr("未命名作品")}
         >
           {novel?.title ?? tr("未命名作品")}
         </Link>
         {volumeTitle ? (
           <>
-            <ChevronRight className="hidden size-3 shrink-0 text-ink-4 @min-[760px]/editor-header:block" aria-hidden />
-            <span className="hidden max-w-[110px] truncate text-ink-3 @min-[760px]/editor-header:block" title={volumeTitle}>
+            <ChevronRight className="hidden size-3 shrink-0 text-ink-4 @min-[880px]/editor-header:block" aria-hidden />
+            <span className="hidden max-w-[110px] truncate text-ink-3 @min-[880px]/editor-header:block" title={volumeTitle}>
               {volumeTitle}
             </span>
           </>
         ) : null}
         <ChevronRight className="size-3 shrink-0 text-ink-4" aria-hidden />
-        <span className="max-w-[200px] truncate text-ink-2" title={title || tr("未命名章节")}>
+        <span className="min-w-0 max-w-[200px] flex-1 truncate text-ink-2" title={title || tr("未命名章节")}>
           {title || tr("未命名章节")}
         </span>
       </div>
@@ -157,7 +160,6 @@ export function EditorHeader({
           </Tooltip>
           <span
             className="select-none px-1 text-[11.5px] tabular-nums text-ink-3"
-            title={tr("第 {n} / {total} 章", { n: chapterPosition, total: chapterTotal })}
           >
             {tr("第 {n} / {total} 章", { n: chapterPosition, total: chapterTotal })}
           </span>
@@ -175,8 +177,11 @@ export function EditorHeader({
       ) : null}
 
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        <SaveIndicator state={saveState} lastSavedAt={lastSavedAt} className="mr-1 hidden @min-[640px]/editor-header:inline-flex" />
-        <SaveButton onSave={onSave} saving={saveState === "saving"} disabled={!canSave} />
+        <EditorUpdateNotice />
+        {reviewing ? <span className="hidden shrink-0 rounded-md bg-surface-2 px-2 py-1 text-[11px] text-ink-3 @min-[480px]/editor-header:inline">{tr("审阅修订")}</span> : <>
+          <SaveIndicator state={saveState} lastSavedAt={lastSavedAt} className="mr-1 hidden @min-[640px]/editor-header:inline-flex" />
+          <SaveButton onSave={onSave} saving={saveState === "saving"} disabled={!canSave} />
+        </>}
 
         <Tooltip label={tr("更多")}>
             <Dropdown

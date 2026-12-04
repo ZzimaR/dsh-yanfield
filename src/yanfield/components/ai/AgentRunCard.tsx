@@ -10,11 +10,12 @@ import { MaterialPreview } from "@/components/cards/MaterialPreview";
 import { Button, ConfirmDialog, Markdown, Sheet, useToast } from "@/components/ui/kit";
 import { apiGet, apiPatch, notifyDataChanged, useDataChanged } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { countWords, stripHtml } from "@/lib/ui/cn";
 import { diffBlocks, diffInline } from "@/lib/diff/blocks";
 import { chapterReviewSections } from "@/lib/editor/agent-review";
-import { AGENT_COMMIT_CHANGED, AGENT_UPDATED,broadcastRun,commitAgent,isAgentCommitting,openAgentReview } from "@/lib/ai/agent/client";
-import { displayAgentReply } from "@/lib/ai/agent/reply";
+import { AGENT_COMMIT_CHANGED, AGENT_UPDATED, agentUpdateId, broadcastRun,commitAgent,isAgentCommitting,openAgentReview } from "@/lib/ai/agent/client";
+import { agentReplySources, formatAgentReply } from "@/lib/ai/agent/reply";
 import { agentLinkField, agentLinkKey } from "@/lib/ai/agent/links";
 import { ENTITY_LABEL, FIELD_LABEL, isChapterOperation, type AgentChange, type AgentRun, type AgentReference, type AgentThought } from "@/lib/ai/agent/types";
 import { t, useT } from "@/lib/i18n";
@@ -85,9 +86,9 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const tr=useT();
   const running=run?.status==="running";
   const validationStopped=run?.stoppedOnValidation || run?.summary.startsWith("同一条改动连续两次没有通过校验");
-  const summary=displayAgentReply(validationStopped ? "" : run?.summary??"").split("\n").map(line=>tr(line)).join("\n");
+  const summary=formatAgentReply(validationStopped ? "" : run?.summary??"", run ?? undefined).split("\n").map(line=>tr(line)).join("\n");
   const streamedText = streaming ? liveReply?.trimStart() ?? "" : "";
-  const reply = streamedText || (!running || run?.answering ? summary : "");
+  const reply = formatAgentReply(streamedText ?? "", run ?? undefined) || (!running || run?.answering ? summary : "");
   const completedThoughts = React.useMemo(() => run?.thoughts?.map(entry => entry.text.trim()).filter(Boolean).join("\n\n") ?? "", [run?.thoughts]);
   const thinking = Boolean(streaming && running && (thought || (!run.steps.length && !completedThoughts && !reply)));
   const settled=!running;
@@ -97,8 +98,14 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   React.useEffect(()=>{if(!initial)refresh();},[initial,refresh]);
   React.useEffect(()=>{
     const listen=(event:Event)=>{const value=(event as CustomEvent<AgentRun>).detail;if(value.id===runId)receive(value);};
-    window.addEventListener(AGENT_UPDATED,listen);return()=>window.removeEventListener(AGENT_UPDATED,listen);
-  },[runId,receive]);
+    const remote = (event: StorageEvent) => { if (agentUpdateId(event) === runId) refresh(); };
+    window.addEventListener(AGENT_UPDATED, listen);
+    window.addEventListener("storage", remote);
+    return () => {
+      window.removeEventListener(AGENT_UPDATED, listen);
+      window.removeEventListener("storage", remote);
+    };
+  },[runId,receive,refresh]);
   React.useEffect(()=>{
     const listen=()=>setSaving(isAgentCommitting(runId));
     listen();
@@ -119,6 +126,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const showBatchApply = ordinaryPending || pending.length > 1;
   const applied=run.changes.filter(c=>c.state==="applied");
   const live=run.changes.filter(c=>c.state!=="rejected"&&c.state!=="reverted");
+  const replySources = run.replySources ?? agentReplySources(run.summary, run);
   const materials=live.filter(c=>c.kind!=="chapter");
   const chapters=live.filter(c=>c.kind==="chapter");
   const discussion = run.status==="complete" && !run.changes.length && !run.error;
@@ -150,6 +158,10 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       window.requestAnimationFrame(() => chapterActionButtons.current[candidate.id]?.focus());
       return;
     }
+    if (candidate?.state === "pending" && running && candidate.kind === "chapter") {
+      if (candidate.targetId) navigateTo("chapter", candidate.targetId);
+      return;
+    }
     if(candidate && (!candidate.appliedId||candidate.op==="delete")){
       if(candidate.kind==="chapter"){openAgentReview(run,candidate.id);return;}
       if(!materials.includes(candidate))return;
@@ -160,17 +172,25 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     }
     navigateTo(target.kind,candidate?.appliedId||target.id);
   };
+  const chapterIds = bridge?.chapterIds ?? [];
+  const previewOrder = reviewChapterOrder(chapterIds, run?.changes ?? []);
   const chapterCard=(c:AgentChange)=>{
     const isPending=c.state==="pending";
+    const position = chapterPosition(isPending ? previewOrder : chapterIds, c.appliedId ?? c.targetId ?? c.id);
+    const title = chapterLabel(c.title, position, tr);
     const afterWords=countWords(String(c.after.content||""));
     const beforeWords=c.before?countWords(String(c.before.content||"")):0;
     const delta=beforeWords?afterWords-beforeWords:afterWords;
     return <div key={c.id} className="border-t border-line/70 px-4 py-4">
       <div className="flex items-center gap-2">
-        {isPending?<input aria-label={tr("选择{title}",{title:c.title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
-        <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{c.title||tr("章节正文")}</button>
+        {isPending?<input aria-label={tr("选择{title}",{title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:<Check className="size-3 text-jade"/>}
+        <button type="button" className="min-w-0 flex-1 truncate text-left font-serif text-[16px] tracking-[0.035em] text-ink" onClick={()=>setExpanded(expanded===c.id?null:c.id)}>{title}</button>
         <span className="shrink-0 text-[10px] text-ink-3">{c.state==="applied"?tr("已应用"):c.state==="reverted"?tr("已撤回"):c.state==="rejected"?tr("已丢弃"):beforeWords?tr("修改"):tr("新建")}</span>
       </div>
+      {c.chapterInsertion ? <p className="mt-1 text-[11px] text-ink-3">{tr(
+        c.chapterInsertion.placement === "before" ? "插入到「{title}」之前" : "插入到「{title}」之后",
+        { title: chapterLabel(c.chapterInsertion.anchorTitle, chapterPosition(chapterIds, c.chapterInsertion.anchorId), tr) },
+      )}</p> : null}
       <div className="my-2 flex items-center justify-between text-[10px] text-ink-4">
         <span>{run.model}</span>
         <span className="tabular-nums">{beforeWords?tr("{before} → {after} 字",{before:beforeWords,after:afterWords}):tr("{count} 字",{count:afterWords})}{beforeWords?tr("（{delta}）",{delta:`${delta>0?"+":""}${delta}`}):""}</span>
@@ -268,9 +288,9 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     const Icon=entityIcons[c.kind as keyof typeof entityIcons]??BookOpen;
     const status=c.op==="delete"?(c.state==="applied"?tr("已删除"):tr("删除整条"))
       :c.state==="applied"?tr("已应用"):c.before?tr("修改"):tr("新建");
-    return <div key={c.id} className={`inline-flex max-w-full items-center rounded-md border ${entityTone(c.kind)} ${isOpen?"ring-1 ring-current":""}`}>
+    return <div key={c.id} className={`inline-flex max-w-full items-center rounded-md border text-ink-2 ${isOpen ? "border-line-strong bg-paper" : "border-line bg-surface-2"}`}>
       {c.state==="pending"?<input className="ml-2 size-3 shrink-0 accent-current" aria-label={tr("选择{title}",{title})} type="checkbox" checked={isPicked(c)} disabled={busy||running||disabled} onChange={e=>setPicked(p=>({...p,[c.id]:e.target.checked}))}/>:null}
-      <button ref={node=>{materialButtons.current[c.id]=node;}} type="button" aria-expanded={isOpen} aria-controls={materialDetailsId}
+      <button ref={node=>{materialButtons.current[c.id]=node;}} type="button" aria-label={tr("查看改动 · {title}", { title })} aria-expanded={isOpen} aria-controls={materialDetailsId}
         className="inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-medium hover:bg-current/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current"
         title={tr("{kind} · {title}",{kind:`${status} · ${tr(ENTITY_LABEL[c.kind])}`,title})}
         onClick={()=>setExpandedMaterial(isOpen?null:c.id)}>
@@ -322,20 +342,38 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       </div>
     </div>;
   };
-  const chip=(target:AgentReference & {changeId?:string})=>{
+  const chip=(target:AgentReference & {changeId?:string}, tone = entityTone(target.kind))=>{
     const Icon=entityIcons[target.kind as keyof typeof entityIcons]??BookOpen;
-    return <button key={target.kind+target.id} type="button" title={tr("{kind} · {title}",{kind:tr(ENTITY_LABEL[target.kind]),title:target.title})} onClick={()=>openTarget(target)} className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors hover:brightness-95 focus-visible:outline-accent ${entityTone(target.kind)}`}>
+    return <button key={target.kind+target.id} type="button" title={tr("{kind} · {title}",{kind:tr(ENTITY_LABEL[target.kind]),title:target.title})} onClick={()=>openTarget(target)} className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors hover:brightness-95 focus-visible:outline-accent ${tone}`}>
     <Icon aria-hidden className="size-3 shrink-0"/>
     <span className="truncate">{target.title}</span><span className="shrink-0 text-[9px] opacity-70">{tr(ENTITY_LABEL[target.kind])}</span>
   </button>;
   };
   return <div className="min-w-0" data-testid="agent-run-card">
     {(thinking || completedThoughts) ? <div className="px-1 py-1">
-      <ThinkingPreview text={thinking ? thought?.text ?? "" : ""} completed={completedThoughts} active={thinking} live={Boolean(streaming && running)} />
+      <ThinkingPreview text={thinking ? formatAgentReply(thought?.text ?? "", run) : ""} completed={formatAgentReply(completedThoughts, run)} active={thinking} live={Boolean(streaming && running)} />
     </div> : null}
-    <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(chip)}</div>:null}/>
-    {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(chip)}</div></details>:null}
+    <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
+    {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
     {reply.trim()?<AgentReply text={reply} streaming={Boolean(streamedText)}/>:null}
+    {settled && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}
+    {settled && run.steps.some(step => step.usedManuscriptTail) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("续写参考了目标章节的章末。")}</p> : null}
+    {settled && (chapters.length > 0 || replySources.length > 0) ? <div className="my-2 flex flex-wrap gap-1.5">
+      {chapters.map(change => {
+        const title = change.title || tr(ENTITY_LABEL[change.kind]);
+        return <button key={change.id} type="button" aria-label={tr("查看改动 · {title}", { title })}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1 text-left text-[11px] text-ink-2 transition-colors hover:border-line-strong hover:bg-surface focus-visible:outline-accent" onClick={() => {
+            if (isChapterOperation(change)) openTarget({ kind: change.kind, id: change.targetId ?? change.id, changeId: change.id, title });
+            else openAgentReview(run, change.id);
+          }}>
+          <BookOpen className="size-3 shrink-0 text-ink-3" aria-hidden />
+          <span className="min-w-0 break-words">{title}</span>
+          <span className="shrink-0 text-[10px] text-ink-3">{tr("查看改动")}</span>
+        </button>;
+      })}
+      {replySources.map(source => chip(source, "border-line bg-surface-2 text-ink-2"))}
+    </div> : null}
+    {settled && run.changes.some(change => change.supersededBy) ? <p className="px-1 py-1 text-[12px] text-ink-3">{tr("此轮有候选已被新版替换")}</p> : null}
     {settled && Boolean(run.incomplete)?<p className="px-1 py-1 text-[12px] text-danger" role="status">{tr("有 {count} 项操作未完成，详情见执行记录。",{count:run.incomplete!})}</p>:null}
     {settled && validationStopped?<p className="px-1 py-1 text-[13px] leading-relaxed text-ink-2" role="status">{
       applied.length ? tr("已应用 {count} 项改动。", { count:applied.length })
@@ -383,18 +421,18 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
             <span>{tr(step.label)}</span>
           </div>
           {step.issues?.length?<ul className="mt-1 space-y-1 text-danger">{step.issues.map((issue,index)=><li key={index} className="break-words">
-            {issue.title ? `${issue.title} · ` : ""}{tr(issue.message)}
-            {issue.fields?.map((field,fieldIndex)=><span key={fieldIndex} className="block text-ink-3">{field.path} · {field.message}</span>)}
+            {issue.title ? `${issue.title} · ` : ""}{formatAgentReply(tr(issue.message), run)}
+            {issue.fields?.map((field,fieldIndex)=><span key={fieldIndex} className="block text-ink-3">{formatAgentReply(field.path, run)} · {formatAgentReply(field.message, run)}</span>)}
           </li>)}</ul>:null}
-          {step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(chip)}</div>:null}
-          {step.detail && (step.detailValues || step.status==="error" || step.detail!==run.steps[index-1]?.detail)?<p className="mt-1 whitespace-pre-line leading-relaxed text-ink-4">{tr(step.detail, step.detailValues && {
+          {step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}
+          {step.detail && (step.detailValues || step.status==="error" || step.detail!==run.steps[index-1]?.detail)?<p className="mt-1 whitespace-pre-line leading-relaxed text-ink-4">{formatAgentReply(tr(step.detail, step.detailValues && {
             ...step.detailValues,
             ...(typeof step.detailValues.kind === "string" ? { kind: tr(step.detailValues.kind) } : {}),
-          })}</p>:null}
-        </li>)}</ol> : <div className="flex flex-wrap gap-1.5">{run.references.map(chip)}</div>}
+          }), run)}</p>:null}
+        </li>)}</ol> : <div className="flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div>}
       </div>
     </Sheet>:null}
-    {error||run.error?<p role="alert" className="mx-3 mb-3 rounded bg-danger/5 p-2 text-[11px] leading-relaxed text-danger"><CircleAlert className="mr-1 inline size-3"/>{tr(error||run.error)}</p>:null}
+    {error||run.error?<p role="alert" className="mx-3 mb-3 rounded bg-danger/5 p-2 text-[11px] leading-relaxed text-danger"><CircleAlert className="mr-1 inline size-3"/>{formatAgentReply(tr(error||run.error), run)}</p>:null}
     {run.errorCode?<details className="mx-3 mb-3 rounded-md border border-line p-2 text-[11px] text-ink-3">
       <summary className="cursor-pointer">{tr("调试详情 · {detail}",{detail:run.errorCode||(run.diagnostics?.length?tr("已自动修复的协议错误"):tr("旧任务未记录错误码"))})}</summary>
       <p className="mt-2 break-all">{tr("任务 ID：{id}",{id:run.id})}</p>

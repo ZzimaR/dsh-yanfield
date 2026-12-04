@@ -429,6 +429,8 @@ export interface AiUsage {
 
 export type AiStreamEvent =
   | { type: "agent"; run: import("@/lib/ai/agent/types").AgentRun }
+  | { type: "agent-retired"; runs: import("@/lib/ai/agent/types").AgentRun[] }
+  | { type: "agent-retry-restored"; run: import("@/lib/ai/agent/types").AgentRun }
   | { type: "agent-preview"; runId: string; text: string }
   | { type: "agent-thinking"; thought: import("@/lib/ai/agent/types").AgentThought; phase: "start" | "delta" | "end" }
   | { type: "meta"; runId: string; feature: AiFeature; provider: string; model: string }
@@ -461,6 +463,7 @@ export interface AiAction {
 }
 
 export interface ContextConfig {
+  outlineOnly?: boolean;
   includeNovelOutline: boolean;
   includeVolumeOutline: boolean;
   includeChapterBlueprint: boolean;

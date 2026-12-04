@@ -9,6 +9,8 @@ import { Button, ConfirmDialog, EmptyState, Sheet, useToast } from "@/components
 import { AiTaskBar } from "@/components/ai/AiTaskBar";
 import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
 import { isSaveShortcut, navigateAfterSaving, useEditorSaveGuard } from "@/lib/editor/navigation";
@@ -35,10 +37,11 @@ import {
   autoReviewChange,
   reviewKey,
   chapterReviewSections,
+  type ReviewTarget,
   updateAgentReview,
   type AgentReviewState,
 } from "@/lib/editor/agent-review";
-import { AGENT_REVIEW_READY, AGENT_UPDATED, isAgentCommitting } from "@/lib/ai/agent/client";
+import { AGENT_REVIEW_READY, AGENT_UPDATED, agentUpdateId, isAgentCommitting } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { EditorCanvas, type ChapterEditorPosition } from "./EditorCanvas";
 import { EditorHeader, type EditorTheme } from "./EditorHeader";
@@ -151,6 +154,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   });
 
   const chapters = React.useMemo(() => flattenChapters(tree), [tree]);
+  const chapterIds = React.useMemo(() => chapters.map(item => item.id), [chapters]);
   const chapterMeta = React.useMemo(() => findChapter(tree, chapterId), [tree, chapterId]);
   const chapterRequestId = initialChapterPending ? initialChapter?.id ?? null : chapterMeta?.id ?? null;
   const chapterApi = useChapterContent(chapterRequestId, initialChapter);
@@ -341,6 +345,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   const chapterSelection = React.useRef(0);
   const chapterPositions = React.useRef(new Map<string, ChapterEditorPosition>());
+  const closeReviewOnChapterSelect = React.useRef<() => void>(() => {});
   const selectChapter = React.useCallback(async (nextId: string): Promise<boolean> => {
     const selection = ++chapterSelection.current;
     try {
@@ -349,6 +354,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         if (selection !== chapterSelection.current) return false;
         setChapterId(nextId);
       }
+      closeReviewOnChapterSelect.current();
       syncChapterRoute(nextId);
       setDrawerLeftOpen(false);
       return true;
@@ -404,10 +410,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
   }, [adoptSaved, actions, editor]);
   const bridge = React.useMemo(() => rawBridge ? {
-    ...rawBridge, getChapterId:()=>chapterId, flush,
+    ...rawBridge, chapterIds, getChapterId:()=>chapterId, flush,
     setReadOnly:(locked:boolean)=>editor?.setEditable(!locked,false),
     syncSaved: syncSavedChapter,
-  } : null,[rawBridge,flush,syncSavedChapter,editor,chapterId]);
+  } : null,[rawBridge,chapterIds,flush,syncSavedChapter,editor,chapterId]);
 
   async function withSavedChapter<T>(id: string, write: (expectedUpdatedAt: string) => Promise<T>): Promise<T> {
     const wasEditable = editor?.isEditable;
@@ -430,7 +436,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   /** 审阅状态与 ref 同步：事件监听读 ref，避免 state 变化导致监听器反复重挂。 */
   const reviewRef = React.useRef<AgentReviewState | null>(null);
   const [review, setReviewState] = React.useState<AgentReviewState | null>(null);
+  const [reviewTarget, setReviewTarget] = React.useState<ReviewTarget>();
   const setReview = React.useCallback((next: AgentReviewState | null) => {
+    const previous = reviewRef.current;
+    if (!next || previous?.run.id !== next.run.id || previous.changeId !== next.changeId) {
+      const change = next?.run.changes.find(item => item.id === next.changeId && item.state === "pending");
+      const section = change && chapterReviewSections(change)[0];
+      setReviewTarget(section || undefined);
+    }
     reviewRef.current = next;
     setReviewState(next);
   }, []);
@@ -441,32 +454,32 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   /** 手动「在正文中审阅改动」与自动打开共用同一条打开序列。 */
   const openReview = React.useCallback(async (run: AgentRun, changeId: string, onlyIfPending: boolean) => {
+    if (run.status === "running") return;
+    const editorChapterId = currentChapterRef.current;
     await flush();
     await actions.refresh();
     const latest = await apiGet<AgentRun>(`/api/ai/agent/${run.id}?novelId=${encodeURIComponent(novelId)}`);
+    if (latest.status === "running") return;
     const change = latest.changes.find(c => c.id === changeId);
-    if (!change || !chapterReviewSections(change).length) return;
+    if (!change || !["pending", "applied", "reverted"].includes(change.state) || !chapterReviewSections(change).length ||
+        editorChapterId !== currentChapterRef.current) return;
     if (onlyIfPending) {
       if (change.state !== "pending") return;
       if (change.targetId) {
         const chapter = await apiGet<Chapter>(`/api/chapters/${encodeURIComponent(change.targetId)}`);
-        if (chapter.content !== change.before?.content || chapter.updatedAt !== change.before?.updatedAt) return;
+        if (chapter.content !== change.before?.content) return;
       }
       if (reviewRef.current || isAgentCommitting(run.id)) return;
     }
-    const targetChapter = chapterReviewSections(change)[0]?.chapterId;
-    if (targetChapter) {
-      setChapterId(targetChapter);
-      syncChapterRoute(targetChapter);
-    }
     seenReviewKeys.add(reviewKey(latest.id, changeId));
     setDrawerRightOpen(false);
-    setReview({ run: latest, changeId });
-  }, [actions, flush, novelId, setChapterId, setReview, syncChapterRoute]);
+    setReview({ run: latest, changeId, editorChapterId });
+  }, [actions, flush, novelId, setReview]);
   const openReviewRef = React.useRef(openReview);
   React.useEffect(() => { openReviewRef.current = openReview; });
 
   const closeReview = React.useCallback(() => setReview(null), [setReview]);
+  closeReviewOnChapterSelect.current = closeReview;
 
   React.useEffect(() => {
     const open = (event: Event) => {
@@ -529,9 +542,21 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         .catch(() => {})
         .finally(() => { openingReviewRef.current = false; });
     };
+    const remote = (event: StorageEvent) => {
+      const current = reviewRef.current;
+      if (!current || agentUpdateId(event) !== current.run.id) return;
+      const { id, novelId } = current.run;
+      void apiGet<AgentRun>(`/api/ai/agent/${id}?novelId=${encodeURIComponent(novelId)}`).then(value => {
+        const latest = reviewRef.current;
+        const next = updateAgentReview(latest, value);
+        if (next !== latest) setReview(next);
+      }).catch(() => {});
+    };
+    window.addEventListener("storage", remote);
     window.addEventListener(AGENT_UPDATED, updated);
     window.addEventListener(AGENT_REVIEW_READY, ready);
     return () => {
+      window.removeEventListener("storage", remote);
       window.removeEventListener(AGENT_UPDATED, updated);
       window.removeEventListener(AGENT_REVIEW_READY, ready);
     };
@@ -540,9 +565,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   // 审阅绑定章节：切到别的章节就收起，避免旧稿 diff 盖住当前正文。
   React.useEffect(() => {
     if (!review) return;
-    const change = review.run.changes.find(item => item.id === review.changeId);
-    const target = change && chapterReviewSections(change)[0]?.chapterId;
-    if (target && target !== chapterId) closeReview();
+    if (review.editorChapterId !== chapterId) closeReview();
   }, [chapterId, review, closeReview]);
 
   /* ---------------- 主题 ---------------- */
@@ -750,8 +773,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   if (error && !tree) return <EditorError message={error} onRetry={() => void actions.refresh()} />;
 
   const title = activeDraft?.title ?? chapter?.title ?? "";
+  const titlePosition = chapterIndex >= 0 ? chapterIndex + 1 : undefined;
+  const reviewPosition = reviewTarget && review
+    ? chapterPosition(reviewChapterOrder(chapterIds, review.run.changes), reviewTarget.chapterId ?? reviewTarget.changeId)
+    : undefined;
   const wordCount = activeDraft?.wordCount ?? chapter?.wordCount ?? 0;
   const status = activeDraft?.status ?? chapter?.status ?? "draft";
+  const reviewVolume = reviewTarget?.insertion?.volumeId ?? chapters.find(item => item.id === reviewTarget?.chapterId)?.volumeId;
+  const volumeIndex = tree?.volumes.findIndex(item => item.id === (reviewTarget ? reviewVolume : volume?.id)) ?? -1;
+  const headerVolume = tree?.volumes[volumeIndex];
 
   /* 内联栏只在对应断点渲染；窄屏一律走抽屉，避免挤压正文 */
   const leftInlineVisible = isDesktop && leftOpen && !immersive;
@@ -784,8 +814,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           <EditorHeader
             novelId={novelId}
             novel={tree?.novel ?? null}
-            volumeTitle={volume?.title ?? null}
-            title={title}
+            volumeTitle={headerVolume ? volumeLabel(headerVolume.title, volumeIndex + 1, tr) : null}
+            title={reviewTarget ? chapterLabel(reviewTarget.title, reviewPosition, tr) : chapterId ? chapterLabel(title, titlePosition, tr) : ""}
+            reviewing={Boolean(reviewTarget)}
             saveState={activeRecovery ? "dirty" : saveState}
             lastSavedAt={lastSavedAt}
             immersive={immersive}
@@ -796,16 +827,16 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             onOverview={goOverview}
             onSave={saveChapter}
             canSave={Boolean(activeDraft) && !activeRecovery}
-            onOpenHistory={chapterId && activeDraft && !activeRecovery ? () => setHistoryChapterId(chapterId) : undefined}
+            onOpenHistory={chapterId && activeDraft && !activeRecovery && !reviewTarget ? () => setHistoryChapterId(chapterId) : undefined}
             backLabel={back.label}
             onToggleLeft={toggleLeft}
             onToggleRight={toggleRight}
             onToggleImmersive={toggleImmersive}
             onToggleTheme={toggleTheme}
-            chapterPosition={chapterIndex >= 0 ? chapterIndex + 1 : null}
+            chapterPosition={!reviewTarget && chapterIndex >= 0 ? chapterIndex + 1 : null}
             chapterTotal={chapters.length}
-            prevChapterTitle={prevChapter?.title ?? null}
-            nextChapterTitle={nextChapter?.title ?? null}
+            prevChapterTitle={prevChapter ? chapterLabel(prevChapter.title, chapterIndex, tr) : null}
+            nextChapterTitle={nextChapter ? chapterLabel(nextChapter.title, chapterIndex + 2, tr) : null}
             onPrevChapter={prevChapter ? () => selectChapter(prevChapter.id) : undefined}
             onNextChapter={nextChapter ? () => selectChapter(nextChapter.id) : undefined}
           />
@@ -826,8 +857,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                   novelId={novelId}
                   tree={tree}
                   loading={loading}
-                  currentChapterId={chapterId}
-                  currentVolumeId={volume?.id ?? null}
+                  currentChapterId={reviewTarget ? reviewTarget.chapterId : chapterId}
+                  currentVolumeId={reviewTarget ? reviewVolume ?? null : volume?.id ?? null}
                   tab={tab}
                   onTabChange={setTab}
                   actions={directoryActions}
@@ -894,6 +925,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 chapterPositions={chapterPositions.current}
                 initialContent={activeDraft.content}
                 title={title}
+                chapterNumber={titlePosition}
                 status={status}
                 wordCount={wordCount}
                 saveState={saveState}
@@ -921,6 +953,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 onSave={saveChapter}
                 review={review}
                 onCloseReview={closeReview}
+                onReviewTarget={setReviewTarget}
                 aiBar={
                   <EditorErrorBoundary
                     resetKey={`tasks:${chapter.id}`}
@@ -991,8 +1024,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
               novelId={novelId}
               tree={tree}
               loading={loading}
-              currentChapterId={chapterId}
-              currentVolumeId={volume?.id ?? null}
+              currentChapterId={reviewTarget ? reviewTarget.chapterId : chapterId}
+              currentVolumeId={reviewTarget ? reviewVolume ?? null : volume?.id ?? null}
               tab={tab}
               onTabChange={setTab}
               actions={directoryActions}

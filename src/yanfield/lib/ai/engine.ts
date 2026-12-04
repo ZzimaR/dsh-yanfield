@@ -107,7 +107,12 @@ export function resolveTarget(role: "chat" | "prose"): ResolvedTarget {
 
 export function mergeContextConfig(partial?: Partial<ContextConfig>): ContextConfig {
   const defaults = getSettings().defaultContext;
-  return { ...defaults, ...(partial ?? {}) };
+  const config = { ...defaults, ...(partial ?? {}) };
+  if (!config.outlineOnly) return config;
+  return {
+    ...config, customInstruction: "", includeChapterSummaries: 0, includeSelection: false, includeArchives: false,
+    includeCharacters: false, includeWorld: false, includeForeshadows: false, includeStyleGuide: false,
+  };
 }
 
 function makeUsage(promptTokens: number, completionTokens: number, latencyMs: number): AiUsage {

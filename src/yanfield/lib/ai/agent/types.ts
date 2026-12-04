@@ -39,11 +39,18 @@ export interface ChapterBatchAction {
     proseBase?: string
   }[]
 }
+export interface ChapterInsertion {
+  anchorId: string;
+  anchorTitle: string;
+  volumeId: string | null;
+  placement: "before" | "after";
+}
 export interface AgentChange {
   id: string;
   kind: EntityKind;
   /** Omitted for create/update. Chapter deletion also records its directory position. */
   op?: "delete";
+  chapterInsertion?: ChapterInsertion;
   chapterSplit?: ChapterSplit;
   chapterDirectory?: ChapterDirectoryAction;
   chapterPair?: ChapterPairAction;
@@ -57,12 +64,13 @@ export interface AgentChange {
   /** Full saved entity used for optimistic concurrency and safe undo. */
   saved?: Fields;
   appliedId?: string;
+  supersededBy?: string;
   state: "pending" | "applied" | "rejected" | "reverted";
 }
 export function isChapterOperation(change: AgentChange): boolean {
   return Boolean(change.chapterSplit || change.chapterDirectory || change.chapterPair || change.chapterBatch)
 }
-export interface AgentStep { id: string; label: string; detail: string; detailValues?: Record<string, string | number>; status: "running" | "complete" | "partial" | "error"; issues?: { title: string; message: string; fields?: { path: string; message: string }[] }[]; tool?:string; targets?: (AgentReference & {changeId?:string})[] }
+export interface AgentStep { id: string; label: string; detail: string; detailValues?: Record<string, string | number>; status: "running" | "complete" | "partial" | "error"; manuscriptChars?: number; usedManuscriptTail?: boolean; issues?: { title: string; message: string; fields?: { path: string; message: string }[] }[]; tool?:string; targets?: (AgentReference & {changeId?:string})[] }
 export interface AgentReference { kind: EntityKind; id: string; title: string }
 export interface AgentThought {
   id: string
@@ -79,7 +87,7 @@ export interface AgentDiagnostic {
 export interface AgentRun {
   id: string; novelId: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "writingPreset" | "locale">;
+  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale">;
   status: "running" | "ready" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -91,6 +99,7 @@ export interface AgentRun {
   incomplete?: number;
   stoppedOnValidation?: boolean;
   answering?: boolean;
+  replySources?: AgentReference[];
   references: AgentReference[]; usage: AiUsage; model: string; provider: string;
   preview: string; createdAt: string; updatedAt: string;
 }
@@ -101,6 +110,7 @@ export interface AgentRequest {
   history?: { role: "user" | "assistant"; content: string }[];
   previousRunId?: string;
   retryRunId?: string;
+  continuesCandidate?: boolean;
   writingPreset?: "continue" | "expand" | "polish" | "deai";
   locale?: "zh" | "en";
   snapshot?:{kind:"world"|"character"|"location"|"foreshadow";id:string|null;fields:Fields};

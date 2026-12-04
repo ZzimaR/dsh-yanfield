@@ -3,7 +3,7 @@ import * as repo from "@/lib/repo"
 import { extractJson } from "@/lib/ai/prompts"
 import { stripHtml, uid } from "@/lib/ui/cn"
 import { materialResultSchema, MATERIAL_PROMPT, prepareMaterial, type ExistingMaterial, type MaterialSource } from "./materials"
-import { propose, readEntity, supersedeRun, validateLinks } from "./store"
+import { propose, readEntity, validateLinks } from "./store"
 import { sameFields } from "./schema"
 import { cardKinds, itemSchema } from "./tools"
 import type { AiMessage } from "@/lib/ai/provider"
@@ -15,7 +15,7 @@ import type { Workspace } from "./workspace"
 const normalize = (name: string) => name.normalize("NFKC").trim().toLowerCase()
 const titleOf = (fields: Fields) => String(fields.name ?? fields.title ?? "")
 
-export function stageFields(input: z.infer<typeof itemSchema>, reason: string, run: AgentRun, workspace: Workspace, prior?: AgentRun) {
+export function stageFields(input: z.infer<typeof itemSchema>, reason: string, run: AgentRun, workspace: Workspace, prior?: AgentRun, retire?: (ids: string[]) => void) {
   const { kind, id, fields } = input
   const key = `${kind}:${id}`
   workspace.permitted(kind, id)
@@ -58,7 +58,7 @@ export function stageFields(input: z.infer<typeof itemSchema>, reason: string, r
     if (sameFields(same.after, fields)) return same
     throw new Error("已有同名待审阅候选，请读取候选后使用其 ID 修改")
   }
-  const inherited = fromPrior && draft ? { ...structuredClone(draft), id: uid("change") } : undefined
+  const inherited = fromPrior && draft ? { ...structuredClone(draft), id: uid("change"), state: "pending" as const, supersededBy: undefined } : undefined
   if (inherited) run.changes.push(inherited)
   try {
     const change = propose(run, kind, actualId, fields, reason, draft?.title ?? (name || undefined), {
@@ -71,7 +71,7 @@ export function stageFields(input: z.infer<typeof itemSchema>, reason: string, r
       ...(change.evidence ?? []).filter(item => !cited.some(citation => citation.field === item.field)),
       ...cited.filter(item => Object.hasOwn(change.after, item.field)),
     ]
-    if (fromPrior && prior && draft) supersedeRun(run, prior, [draft.id])
+    if (fromPrior && prior && draft) retire?.([draft.id])
     return change
   } catch (error) {
     if (inherited) run.changes = run.changes.filter(change => change.id !== inherited.id)

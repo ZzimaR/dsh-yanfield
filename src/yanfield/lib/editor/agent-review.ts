@@ -1,7 +1,8 @@
 import { diffBlocks, splitBlocks } from "@/lib/diff/blocks";
 import { isChapterOperation, type AgentChange, type AgentRun } from "@/lib/ai/agent/types";
 
-export interface AgentReviewState { run: AgentRun; changeId: string }
+export interface AgentReviewState { run: AgentRun; changeId: string; editorChapterId: string | null }
+export interface ReviewTarget { changeId: string; chapterId: string | null; title: string; insertion?: AgentChange["chapterInsertion"] }
 export function chapterReviewSections(change: AgentChange) {
   if (change.kind !== "chapter") return []
   if (change.chapterBatch) {
@@ -15,7 +16,7 @@ export function chapterReviewSections(change: AgentChange) {
   if (isChapterOperation(change)) return []
   const after = (change.state === "applied" ? change.saved?.content : undefined) ?? change.after.content
   return typeof after === "string" ? [{
-    chapterId: change.appliedId ?? change.targetId, title: change.title,
+    chapterId: change.appliedId ?? change.targetId, title: change.title, insertion: change.chapterInsertion,
     before: String(change.before?.content ?? ""), after,
   }] : []
 }

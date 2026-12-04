@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { ToastProvider } from "@/components/ui/kit"
+import { PluginUpdatesProvider, type PluginUpdateHost } from "@/components/settings/PluginUpdates"
 import SettingsDialogHost from "@/components/settings/SettingsDialogHost"
 import { EditorSaveGuardProvider } from "@/lib/editor/navigation"
 import { BACKUP_RESTORED_EVENT, useApi, useDataChanged } from "@/lib/client/api"
@@ -50,7 +51,7 @@ function InterfaceMotion() {
   return null
 }
 
-export function YanfieldApp() {
+export function YanfieldApp({ updates }: { updates: PluginUpdateHost }) {
   const [restoreVersion, setRestoreVersion] = useState(0)
   useEffect(() => {
     const refreshAfterRestore = () => {
@@ -80,10 +81,12 @@ export function YanfieldApp() {
     <ToastProvider>
       <EditorSaveGuardProvider key={restoreVersion}>
         <InterfaceMotion />
-        <div className="yf-content">
-          <DeskPages />
-        </div>
-        <SettingsDialogHost />
+        <PluginUpdatesProvider host={updates}>
+          <div className="yf-content">
+            <DeskPages />
+          </div>
+          <SettingsDialogHost />
+        </PluginUpdatesProvider>
       </EditorSaveGuardProvider>
     </ToastProvider>
   )

@@ -39,7 +39,7 @@ export const readSchema = z.strictObject({
   id: id.describe("Use the book ID for outline, volume ID for volume-outline, and chapter ID for blueprint or archive. An explicit archive reference can also supply its archive ID."),
   field: z.string().min(1).optional().describe("Use for a named field if a large card or archive returns a field directory."),
   offset: z.number().int().nonnegative().default(0),
-  limit: z.number().int().min(1).max(16000).default(12000),
+  limit: z.number().int().min(1).max(16000).default(12000).describe("Use a small limit for a short quote. Use nextOffset to continue only when more text is needed."),
 })
 export const writeSchema = z.strictObject({ reason, items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
@@ -51,8 +51,9 @@ const proseTarget = {
 const words = z.number().int().min(1).max(8000).optional()
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
 const inlineEdits = z.array(z.strictObject({
-  original: z.string().min(1).max(4000),
-  replacement: z.string().max(4000),
+  original: z.string().min(1).max(4000).describe("Unique verbatim excerpt within one paragraph. With placement, supply the entire unambiguous top-level paragraph."),
+  replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
+  placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph. Omit for a replacement within the paragraph."),
 })).min(1).max(30)
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
@@ -66,6 +67,8 @@ export const proseSchema = z.discriminatedUnion("mode", [
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional(),
+    insert: z.strictObject({ anchorId: id, placement: z.enum(["before", "after"]) }).optional()
+      .describe("Required when inserting a new chapter relative to an existing chapter. The new chapter inherits that chapter’s volume."),
   }),
 ])
 export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id, reason })

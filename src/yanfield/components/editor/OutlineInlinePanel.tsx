@@ -21,6 +21,7 @@ import {
   Skeleton,
 } from "@/components/ui/kit";
 import { useApi, useDataChanged } from "@/lib/client/api";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { toItems, toOne } from "@/lib/editor/normalize";
 import { cn } from "@/lib/ui/cn";
 import { useLocalStorageState } from "@/lib/ui/hooks";
@@ -31,7 +32,6 @@ import {
   type ChapterBlueprint,
   type Foreshadow,
   type NovelOutline,
-  type Volume,
 } from "@/lib/types";
 import { useBlueprintIndex } from "@/components/outline/use-blueprint-index";
 import {
@@ -43,11 +43,15 @@ import { BlueprintEditor } from "@/components/outline/BlueprintEditor";
 import { NovelOutlinePanel } from "@/components/outline/NovelOutlinePanel";
 import { VolumePanel } from "@/components/outline/VolumePanel";
 import { FloatWindow } from "@/components/editor/FloatWindow";
+import type { NovelTree } from "@/lib/editor/types";
 import { useT, type Translate } from "@/lib/i18n";
 
 export interface OutlineInlinePanelProps {
   novelId: string;
   chapterId: string | null;
+  tree: NovelTree | null;
+  loading: boolean;
+  refreshTree: () => Promise<void>;
   onSelectChapter: (chapterId: string) => Promise<boolean>;
 }
 
@@ -220,20 +224,18 @@ function ChapterCard({
 
 /* ============================== 主组件 ============================== */
 
-export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: OutlineInlinePanelProps) {
+export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshTree, onSelectChapter }: OutlineInlinePanelProps) {
   const tr = useT();
   const encodedNovelId = encodeURIComponent(novelId);
 
   const outlineApi = useApi<unknown>(`/api/outlines/novel/${encodedNovelId}`);
-  const volumesApi = useApi<unknown>(`/api/volumes?novelId=${encodedNovelId}`);
-  const chaptersApi = useApi<unknown>(`/api/chapters?view=summary&novelId=${encodedNovelId}`);
   const foreshadowsApi = useApi<unknown>(`/api/foreshadows?novelId=${encodedNovelId}`);
 
   const outline = toOne<NovelOutline>(outlineApi.data);
-  const volumes = React.useMemo(() => toItems<Volume>(volumesApi.data), [volumesApi.data]);
+  const volumes = React.useMemo(() => tree?.volumes ?? [], [tree]);
   const chapters = React.useMemo(
-    () => reindexChaptersByVolume(toItems<Chapter>(chaptersApi.data), volumes),
-    [chaptersApi.data, volumes],
+    () => tree ? reindexChaptersByVolume([...volumes.flatMap(volume => volume.chapters), ...tree.looseChapters], volumes) : [],
+    [tree, volumes],
   );
   const foreshadows = React.useMemo(
     () => toItems<Foreshadow>(foreshadowsApi.data),
@@ -258,13 +260,11 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
 
   const refreshAll = React.useCallback(() => {
     void outlineApi.refresh();
-    void volumesApi.refresh();
-    void chaptersApi.refresh();
     void foreshadowsApi.refresh();
-  }, [outlineApi.refresh, volumesApi.refresh, chaptersApi.refresh, foreshadowsApi.refresh]);
+  }, [outlineApi.refresh, foreshadowsApi.refresh]);
 
   useDataChanged(refreshAll);
-  useErrorToast(outlineApi.error ?? volumesApi.error ?? chaptersApi.error ?? foreshadowsApi.error);
+  useErrorToast(outlineApi.error ?? foreshadowsApi.error);
 
   /* ---------- 派生数据 ---------- */
 
@@ -313,8 +313,7 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
     [groups.loose, blueprintIndex.filled],
   );
 
-  const initialLoading =
-    (chaptersApi.loading && chapters.length === 0) || (volumesApi.loading && volumes.length === 0);
+  const initialLoading = loading && !tree;
 
   const coverageHint =
     blueprintIndex.total === 0
@@ -344,10 +343,10 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
 
   // 分卷被删除时回退到第一卷，避免浮窗停在已删除的卷上
   React.useEffect(() => {
-    if (editor !== "volume" || volumesApi.loading) return;
+    if (editor !== "volume" || loading) return;
     if (editingVolumeId && volumes.some((volume) => volume.id === editingVolumeId)) return;
     setEditingVolumeId(volumes[0]?.id ?? null);
-  }, [editor, editingVolumeId, volumes, volumesApi.loading]);
+  }, [editor, editingVolumeId, volumes, loading]);
 
   /* ---------- 浮窗开关（同一时间只开一个） ---------- */
 
@@ -492,7 +491,7 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
           {chapterId === null ? (
             <Muted>{tr("先选一个章节，再写这一章的章纲。")}</Muted>
           ) : !currentChapter ? (
-            chaptersApi.loading ? (
+            loading ? (
               <Skeleton className="h-4 w-3/4" />
             ) : (
               <Muted>{tr("当前章节不在列表里，可能已被删除。")}</Muted>
@@ -572,7 +571,7 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
             />
           ) : (
             <div className="space-y-4">
-              {(descending ? [...volumes].reverse() : volumes).map((volume) => {
+              {(descending ? [...volumes].reverse() : volumes).map((volume, index) => {
                 const list = groups.byVolume.get(volume.id) ?? [];
                 const ordered = descending ? [...list].reverse() : list;
                 const expanded = !collapsedVolumes.has(volume.id);
@@ -596,7 +595,7 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
                           <ChevronRight className="size-3 shrink-0 text-ink-4" />
                         )}
                         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink-2">
-                          {volume.title}
+                          {volumeLabel(volume.title, descending ? volumes.length - index : index + 1, tr)}
                         </span>
                         <span
                           className="shrink-0 text-[10.5px] tabular-nums text-ink-4"
@@ -723,12 +722,9 @@ export function OutlineInlinePanel({ novelId, chapterId, onSelectChapter }: Outl
               chapters={volumeChapterRefs}
               selectedVolumeId={editingVolumeId}
               onSelectVolume={handleSelectVolume}
-              onVolumesChanged={() => {
-                void volumesApi.refresh();
-                void chaptersApi.refresh();
-              }}
+              onVolumesChanged={() => void refreshTree()}
               onDirtyChange={handleDirtyChange}
-              loading={volumesApi.loading}
+              loading={loading}
             />
           </div>
         ) : null}

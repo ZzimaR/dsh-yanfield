@@ -1,6 +1,8 @@
 import * as repo from "@/lib/repo"
+import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
+import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
@@ -12,6 +14,13 @@ import type { readSchema, searchSchema } from "./tools"
 
 export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun) {
   const chapters = flattenChapters(novel.id, false)
+  const volumes = repo.listVolumes(novel.id)
+  const volumeNumbers = new Map(volumes.map((volume, index) => [volume.id, index + 1]))
+  const chapterNumbers = new Map(chapters.map(({ chapter, index }) => [chapter.id, index]))
+  function chapterDirectoryEntry(entry: typeof chapters[number]) {
+    const { id, title, volumeId } = entry.chapter
+    return { id, title, volumeId, chapterNumber: entry.index, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
+  }
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
@@ -24,13 +33,17 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   }
   const mentioned = (kind: string, id: string) => request.mentions?.some(mention => mention.type === kind && mention.id === id) ?? false
   function permitted(kind: EntityKind, id?: string) {
+    if (config.outlineOnly && kind !== "chapter" && kind !== "outline" && kind !== "volume-outline" && kind !== "blueprint") {
+      throw new Error("仅章纲模式下无法读取或修改此类资料");
+    }
     if (visibleKinds[kind] === false && !(id && mentioned(kind, id))) {
       throw new Error("该类资料已在上下文设置中关闭，请开启或明确引用后再读")
     }
   }
   function candidate(kind: EntityKind, id: string) {
     return run.changes.find(change => change.id === id && change.kind === kind && change.state === "pending" && !isChapterOperation(change))
-      ?? prior?.changes.find(change => change.id === id && change.kind === kind && change.state === "pending" && !isChapterOperation(change))
+      ?? prior?.changes.find(change => change.id === id && change.kind === kind && (change.state === "pending" ||
+        (request.retryRunId && change.supersededBy === request.retryRunId)) && !isChapterOperation(change))
   }
   function chapterDraft(id: string): Fields | undefined {
     const batchEntry = run.changes.find(change => change.state === "pending" &&
@@ -45,7 +58,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const read = readBodies.get(id)
     return read?.content === current && (chapterPages.get(id) ?? -1) >= current.length ? current : undefined
   }
-  function read(kind: EntityKind, id: string): Fields | null {
+  function read(kind: EntityKind, id: string, collectMaterial = true): Fields | null {
     permitted(kind, id)
     const draft = candidate(kind, id)
     if (draft) {
@@ -71,7 +84,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     if (!run.references.some(reference => reference.kind === kind && reference.id === id)) {
       run.references.push({ kind, id, title: String(row.title || row.name || ENTITY_LABEL[kind]) })
     }
-    materials.set(`${kind}:${id}`, row)
+    if (collectMaterial) materials.set(`${kind}:${id}`, row)
     return row
   }
 
@@ -84,19 +97,20 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
 
   function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
     if (!kind) {
-      const volumes = repo.listVolumes(novel.id)
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
       const next = current && chapters.find(entry => entry.index === current.index + 1)
       return {
-        book: { id: novel.id, title: novel.title, synopsis: novel.synopsis.slice(0, 500), pov: novel.pov },
-        volumes: volumes.slice(offset, offset + limit).map(({ id, title }) => ({ id, title })),
+        book: { id: novel.id, title: novel.title, ...(config.outlineOnly ? {} : { synopsis: novel.synopsis.slice(0, 500), pov: novel.pov }) },
+        volumes: volumes.slice(offset, offset + limit).map(({ id, title }) => ({ id, title, volumeNumber: volumeNumbers.get(id) })),
         nextOffset: offset + limit < volumes.length ? offset + limit : null,
-        chapterCount: chapters.length, currentChapter: current && { id: current.chapter.id, title: current.chapter.title, volumeId: current.chapter.volumeId },
-        nextChapter: next && { id: next.chapter.id, title: next.chapter.title, volumeId: next.chapter.volumeId },
+        chapterCount: chapters.length, currentChapter: current && chapterDirectoryEntry(current),
+        nextChapter: next && chapterDirectoryEntry(next),
       }
     }
+    if (config.outlineOnly) permitted(kind);
     const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
     const term = normalize(query ?? "")
+    const numberQuery = kind === "chapter" && query ? directoryNumberQuery(query) : undefined
     const rows = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
     const archives = kind === "chapter" && config.includeArchives && chapterIndex !== null
       ? new Map(repo.listArchives(novel.id).map(archive => [archive.chapterId, archive.status]))
@@ -106,12 +120,17 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const aliases = "aliases" in row ? row.aliases : []
       const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
       const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
-      if (term && !titleMatch && !(match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
+      const chapterNumber = chapterNumbers.get(row.id)
+      const volumeNumber = "volumeId" in row && row.volumeId ? volumeNumbers.get(row.volumeId) ?? null : null
+      if (numberQuery) {
+        if ((numberQuery.chapter !== undefined && numberQuery.chapter !== chapterNumber) ||
+          (numberQuery.volume !== undefined && numberQuery.volume !== volumeNumber)) return []
+      } else if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
         id: row.id, title, aliases: aliases.slice(0, 5),
-        ...(term ? { matchedBy: titleMatch ? "title-or-alias" : "summary" } : {}),
-        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, words: row.wordCount } : {}),
-        ...(summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
+        ...(term ? { matchedBy: numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
+        ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber, volumeNumber, words: row.wordCount } : {}),
+        ...(!config.outlineOnly && summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })
     const items = matches.slice(offset, offset + limit).map(row => {
@@ -126,6 +145,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   function readPage({ kind, id, offset, limit, field }: z.infer<typeof readSchema>): Fields {
     let row: Fields | null
     if (kind === "archive") {
+      if (config.outlineOnly) throw new ApiError("仅章纲模式下无法读取或修改此类资料", 400);
       const chapterId = repo.getArchive(id)?.chapterId ?? id
       const chapter = chapters.find(entry => entry.chapter.id === chapterId)
       const archive = chapter && repo.getArchiveByChapter(chapter.chapter.id)
@@ -138,10 +158,13 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       row = { ...archive, title }
       materials.set(`archive:${id}`, row)
     } else {
-      row = read(kind, id)
+      row = read(kind, id, kind !== "chapter")
     }
     if (!row) return { kind, id, missing: true,
       ...(["blueprint", "outline", "volume-outline"].includes(kind) ? { canWrite: true } : {}) }
+    if (config.outlineOnly && kind === "chapter") {
+      return { id, title: row.title, volumeId: row.volumeId, empty: !stripHtml(String(row.content ?? "")), manuscriptOmitted: true };
+    }
     if (field && !Object.hasOwn(row, field)) throw new Error("此资料没有指定字段")
     const source = row.source ?? "saved"
     const full = { ...row, id, source, materialKind: kind }
@@ -171,6 +194,13 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const readThrough = joined[0]?.[0] === 0 ? joined[0][1] : 0
       readBodies.set(id, { content, ranges: joined })
       chapterPages.set(id, readThrough)
+      const key = `chapter:${id}`
+      if (!candidate("chapter", id)) {
+        materials.set(key, readThrough === content.length ? row : {
+          ...metadata, id, source,
+          excerpts: joined.map(([from, to]) => ({ from, to, content: content.slice(from, to) })),
+        })
+      }
       if (readThrough < content.length) { page.nextOffset = readThrough; page.truncated = true }
       else { page.nextOffset = null; page.truncated = false }
     }

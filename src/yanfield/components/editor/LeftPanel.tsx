@@ -74,7 +74,7 @@ export const LeftPanel = React.memo(function LeftPanel({
                   if (isEditorLeftTab(item.value)) onTabChange(item.value);
                 }}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center justify-center rounded-md px-0.5 py-1 text-[11.5px] leading-tight transition-colors duration-150",
+                  "flex min-w-0 flex-auto items-center justify-center rounded-md px-0.5 py-1 text-[11.5px] leading-tight transition-colors duration-150",
                   active
                     ? "bg-surface-2 font-medium text-ink shadow-sm"
                     : "text-ink-3 hover:bg-surface-2/70 hover:text-ink",
@@ -105,6 +105,9 @@ export const LeftPanel = React.memo(function LeftPanel({
             <OutlineInlinePanel
               novelId={novelId}
               chapterId={currentChapterId}
+              tree={tree}
+              loading={loading}
+              refreshTree={actions.refresh}
               onSelectChapter={onSelectChapter}
             />
           </div>

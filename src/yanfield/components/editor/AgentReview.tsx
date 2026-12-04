@@ -4,16 +4,16 @@ import { ArrowDown, ArrowUp, Check, FilePenLine, LocateFixed, RotateCcw, X } fro
 import { Button } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
-import { chapterReviewSections, reviewUnits } from "@/lib/editor/agent-review";
+import { chapterReviewSections, reviewUnits, type ReviewTarget } from "@/lib/editor/agent-review";
+import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { useEditorBridge } from "@/lib/editor/bridge";
-import { apiGet, apiPatch, notifyDataChanged } from "@/lib/client/api";
-import { AGENT_UPDATED, broadcastRun, commitAgent } from "@/lib/ai/agent/client";
+import { apiPatch, notifyDataChanged } from "@/lib/client/api";
+import { broadcastRun, commitAgent } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { useT } from "@/lib/i18n";
 
-export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeId:string;onClose:()=>void}) {
+export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;changeId:string;onClose:()=>void;onTarget?:(target: ReviewTarget) => void}) {
   const tr=useT();
-  const [run,setRun]=React.useState(initial);
   const [choices,setChoices]=React.useState<Record<string,boolean>>({});
   const [busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
   const [position,setPosition]=React.useState<{ key: string; index: number }>();
@@ -21,14 +21,6 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
   const busyRef=React.useRef(false);
   const bridge=useEditorBridge(),root=React.useRef<HTMLDivElement>(null);
   const toolbar = React.useRef<HTMLDivElement>(null);
-  React.useEffect(()=>{
-    let live=true;
-    const receive=(value:AgentRun)=>{if(live && value.id===initial.id)setRun(current=>value.updatedAt>=current.updatedAt?value:current);};
-    const onUpdate=(event:Event)=>receive((event as CustomEvent<AgentRun>).detail);
-    window.addEventListener(AGENT_UPDATED,onUpdate);
-    void apiGet<AgentRun>(`/api/ai/agent/${initial.id}?novelId=${encodeURIComponent(initial.novelId)}`).then(receive).catch(e=>{if(live)setError(e.message);});
-    return()=>{live=false;window.removeEventListener(AGENT_UPDATED,onUpdate);};
-  },[initial.id,initial.novelId]);
   const initialChange = run.changes.find(change => change.id === changeId);
   const initialPending = initialChange?.state === "pending";
   const scopes = React.useMemo(() => run.changes
@@ -38,11 +30,21 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
     }))).filter(section => section.units.length > 0), [run, initialPending]);
   const scope = scopes.find(section => section.key === position?.key)
     ?? scopes.find(section => section.change.id === changeId) ?? scopes[0];
+  const scopeChapterId = scope?.chapterId ?? null;
+  const scopeTitle = scope?.title;
+  const scopeChangeId = scope?.change.id;
+  const insertion = scope && "insertion" in scope ? scope.insertion : undefined;
+  React.useLayoutEffect(() => {
+    if (scopeTitle !== undefined && scopeChangeId) onTarget?.({ changeId: scopeChangeId, chapterId: scopeChapterId, title: scopeTitle, insertion });
+  }, [scopeChapterId, scopeChangeId, scopeTitle, insertion, onTarget]);
   const change = scope?.change;
   const before = scope?.before ?? "";
   const units = scope?.units ?? [];
   const active = scope?.key === position?.key ? Math.min(position?.index ?? 0, Math.max(0, units.length - 1)) : 0;
   const pending = change?.state === "pending";
+  const chapterIds = bridge?.chapterIds ?? [];
+  const previewOrder = pending ? reviewChapterOrder(chapterIds, run.changes) : chapterIds;
+  const positionNumber = chapterPosition(previewOrder, scopeChapterId ?? scopeChangeId);
   const wholeBatch = Boolean(change?.chapterBatch);
   const scopeKey = scope?.key ?? "";
   const choiceKey = (id: string) => scopeKey + ":" + id;
@@ -84,12 +86,12 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
     }
   };
   const finish=async(mode:"reviewed"|"all"|"none")=>{
-    if(!change||busyRef.current||!pending)return;
+    if(!change||busyRef.current||!pending||run.status==="running")return;
     busyRef.current=true;setBusy(true);setError("");
     const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[choiceKey(unit.id)]===true)).flatMap(unit=>unit.ids);
     try {
       if (mode !== "none" && (wholeBatch || blocks.length)) {
-        const result=await commitAgent(run,{selections:[wholeBatch ? { id: change.id } : {id:change.id,blocks}]},bridge);
+        const result=await commitAgent(run,{selections:[mode === "all" ? { id: change.id } : {id:change.id,blocks}]},bridge);
         const saved=result.changes.find(c=>c.id===change.id);
         const id=scope?.chapterId || saved?.appliedId || saved?.targetId;
         if(id)window.dispatchEvent(new CustomEvent("yanfield:agent-navigate",{detail:{kind:"chapter",id}}));
@@ -136,12 +138,15 @@ export function AgentReview({initial,changeId,onClose}:{initial:AgentRun;changeI
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><FilePenLine className="size-4"/></span>
         <div className="min-w-0 flex-1 font-sans">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-[13px] font-medium text-ink">{pending?tr("审阅修订"):tr("修订存档")}</span><span className="text-[10px] tabular-nums text-ink-4">{pending?tr("{reviewed} / {total} 已审阅",{reviewed,total:units.length}):tr("{n} 处改动",{n:units.length,count:units.length})}</span></div>
-          <p className="mt-1 truncate text-[11px] text-ink-3">{scope?.title}</p>
+          <p data-testid="review-target-title" className="mt-1 break-words text-[12px] font-medium text-ink">{scopeTitle === undefined ? "" : chapterLabel(scopeTitle, positionNumber, tr)}</p>
+          {pending && !scopeChapterId ? <p className="mt-1 text-[11px] text-ink-3">{insertion
+            ? tr(insertion.placement === "before" ? "新章将插在「{title}」之前" : "新章将插在「{title}」之后", { title: chapterLabel(insertion.anchorTitle, chapterPosition(chapterIds, insertion.anchorId), tr) })
+            : tr("待新建章节")}</p> : null}
         </div>
         <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-2 hover:text-ink" aria-label={tr("返回正文编辑")} disabled={busy} onClick={onClose}><X className="size-3.5"/></button>
       </div>
       <div className="flex flex-wrap items-center gap-1 px-3 pb-3 pt-3">
-        {total>1?<div className="mr-auto flex items-center gap-1"><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowUp className="size-3"/>} onClick={()=>jump(offset+active-1)}>{tr("上一处")}</Button><span className="px-1 font-mono text-[10px] tabular-nums text-ink-4">{offset+active+1}/{total}</span><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowDown className="size-3"/>} onClick={()=>jump(offset+active+1)}>{tr("下一处")}</Button></div>:null}
+        {total>1?<div className="mr-auto flex items-center gap-1"><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowUp className="size-3"/>} disabled={busy} onClick={()=>jump(offset+active-1)}>{tr("上一处")}</Button><span className="px-1 font-mono text-[10px] tabular-nums text-ink-4">{offset+active+1}/{total}</span><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowDown className="size-3"/>} disabled={busy} onClick={()=>jump(offset+active+1)}>{tr("下一处")}</Button></div>:null}
         {total===1?<Button size="sm" variant="ghost" className="mr-auto h-7 px-2 text-[11px]" icon={<LocateFixed className="size-3"/>} onClick={()=>jump(0)}>{tr("定位改动")}</Button>:null}
         {pending?<><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" disabled={busy} onClick={()=>void finish("none")}>{tr("全部还原")}</Button><Button size="sm" variant="secondary" className="ml-auto h-7 border-accent/20 bg-accent/10 px-3 text-[11px] text-accent shadow-none hover:bg-accent/20" loading={busy} disabled={!units.length} icon={<Check className="size-3"/>} onClick={()=>void finish(wholeBatch || !reviewed ? "all" : "reviewed")}>{wholeBatch ? tr("应用此项") : reviewed ? tr("确认审阅结果") : tr("全部保留")}</Button></>:null}
       </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { chapterName } from "@/lib/editor/chapter-label";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -23,6 +24,7 @@ import { FindHighlight, revealProsePosition } from "@/lib/editor/find-highlight"
 import { InactiveSelection } from "@/lib/editor/inactive-selection";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import { FormatToolbar } from "./FormatToolbar";
+import type { ReviewTarget } from "@/lib/editor/agent-review";
 import { AgentReview } from "./AgentReview";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { EditorStatusBar } from "./EditorStatusBar";
@@ -38,6 +40,7 @@ interface EditorCanvasProps {
   /** 初始正文 HTML（切章时同步进编辑器） */
   initialContent: string;
   title: string;
+  chapterNumber?: number;
   status: ChapterStatus;
   wordCount: number;
   saveState: SaveState;
@@ -71,6 +74,7 @@ interface EditorCanvasProps {
   /** 正文顶部的 AI 快捷任务条插槽（由上层注入，保持本组件与 AI 解耦） */
   aiBar?: React.ReactNode;
   review?: {run:AgentRun;changeId:string}|null;
+  onReviewTarget?: (target: ReviewTarget) => void;
   onCloseReview?:()=>void;
 }
 
@@ -137,6 +141,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     chapterPositions,
     initialContent,
     title,
+    chapterNumber,
     status,
     wordCount,
     saveState,
@@ -165,9 +170,11 @@ export function EditorCanvas(props: EditorCanvasProps) {
     aiBar,
     review,
     onCloseReview,
+  onReviewTarget,
   } = props;
 
   const tr = useT();
+  const [editingTitle, setEditingTitle] = React.useState(false);
 
   const pendingReview = Boolean(review?.run.changes.some(c => c.id === review.changeId && c.state === "pending"));
 
@@ -381,7 +388,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     <div className="relative flex h-full min-h-0 flex-col bg-paper" style={styleVars}>
       {/* 专注段落样式内联注入：globals.css 不在本次改动范围 */}
       <style>{FOCUS_PARAGRAPH_CSS}</style>
-      {findOpen ? (
+      {findOpen && !pendingReview ? (
         <FindReplaceBar
           editor={editor}
           open
@@ -415,9 +422,16 @@ export function EditorCanvas(props: EditorCanvasProps) {
           style={pageStyle}
           data-inline-hints={showInlineHints ? "on" : "off"}
         >
+          {!pendingReview ? <>
+          {chapterNumber === undefined ? null : (
+            <div className={cn("mb-1.5 text-xs font-medium tabular-nums text-ink-3", immersive && "text-center")}>
+              {tr("第 {n} 章", { n: chapterNumber })}
+            </div>
+          )}
           <input
-            value={title}
-            disabled={pendingReview}
+            value={editingTitle ? title : chapterName(title)}
+            onFocus={() => setEditingTitle(true)}
+            onBlur={() => setEditingTitle(false)}
             onChange={(event) => onTitleChange(event.target.value)}
             placeholder={tr("未命名章节")}
             aria-label={tr("章节标题")}
@@ -445,14 +459,15 @@ export function EditorCanvas(props: EditorCanvasProps) {
           )}
 
           {/* AI 任务收进格式工具栏的一个下拉入口。 */}
-          {!immersive ? <FormatToolbar editor={editor} className={cn("mb-6 border-b border-line/70 bg-paper py-2", !pendingReview && "sticky top-0 z-20")}>{aiBar}</FormatToolbar> : null}
+          {!immersive ? <FormatToolbar editor={editor} className="sticky top-0 z-20 mb-6 border-b border-line/70 bg-paper py-2">{aiBar}</FormatToolbar> : null}
+          </> : null}
 
           {editor ? (
             <>
-              {review && pendingReview?<AgentReview key={`${review.run.id}:${review.changeId}`} initial={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/>:null}
+              {review && pendingReview?<AgentReview key={`${review.run.id}:${review.changeId}`} run={review.run} changeId={review.changeId} onTarget={onReviewTarget} onClose={onCloseReview||(()=>{})}/>:null}
               <div className={pendingReview?"hidden":""}><EditorContent editor={editor} /></div>
               <Sheet open={Boolean(review && !pendingReview)} onClose={onCloseReview || (()=>{})} title={tr("历史改动对比")} width={760}>
-                {review && !pendingReview?<div className="p-5"><AgentReview key={`${review.run.id}:${review.changeId}`} initial={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/></div>:null}
+                {review && !pendingReview?<div className="p-5"><AgentReview key={`${review.run.id}:${review.changeId}`} run={review.run} changeId={review.changeId} onClose={onCloseReview||(()=>{})}/></div>:null}
               </Sheet>
             </>
           ) : (
@@ -466,7 +481,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
       </div>
 
       {/* 底部状态条：非沉浸模式 */}
-      {immersive ? (
+      {pendingReview ? null : immersive ? (
         <div className="pointer-events-none absolute bottom-4 right-4 flex items-center gap-2">
           <span className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-line bg-surface/85 px-3 py-1.5 text-[11px] text-ink-3 shadow-xs backdrop-blur">
             <span className="tabular-nums">{tr("{words} 字", { words: formatWords(wordCount) })}</span>

@@ -487,6 +487,67 @@ try {
   ], { chapterId: repeated.id })
   assert.deepEqual(appendShort.changes[0].after, { content: repeatedHtml + "<p>Then she went home.</p>" })
   assert.equal(appendShort.changes[0].targetId, repeated.id)
+  const firstBlank = (await api("POST", "/chapters", { novelId, title: "Draft One" })).data
+  const secondBlank = (await api("POST", "/chapters", { novelId, title: "Draft Two" })).data
+  const appendDraft = id => tool("edit_prose", { id, mode: "append", instruction: "Draft the chapter." })
+  const drafted = await agentRun("Draft both empty chapters.", [
+    appendDraft(firstBlank.id),
+    "Draft One\nFirst scene.\n\nStill the first scene.",
+    tool("read", { kind: "chapter", id: secondBlank.id }),
+    appendDraft(secondBlank.id),
+    "Second scene.",
+    tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Revise again.", edits: [
+      { original: "Missing line.", replacement: "Unrequested change." },
+    ] }),
+    messages => {
+      assert.equal(JSON.parse(messages.at(-1).content[0].text).alreadyPrepared, true)
+      return tool("edit_prose", { id: secondBlank.id, mode: "patch", instruction: "Revise again.", edits: [
+        { original: "Missing line.", replacement: "Unrequested change." },
+      ] })
+    },
+  ], { chapterId: firstBlank.id })
+  assert.equal(drafted.incomplete, undefined)
+  assert.equal(drafted.recap, true)
+  assert.equal(drafted.changes.length, 2)
+  await api("PATCH", `/chapters/${firstBlank.id}`, { orderIndex: 0 })
+  await api("PATCH", `/chapters/${secondBlank.id}`, { content: "<p>Author edit.</p>" })
+  assert.equal((await apply(drafted, [drafted.changes[0]])).status, 200)
+  assert.equal((await apply(drafted, [drafted.changes[1]])).status, 409)
+  assert.equal((await api("GET", `/chapters/${firstBlank.id}`)).data.content, "<p>First scene.</p><p>Still the first scene.</p>")
+  assert.equal((await api("GET", `/chapters/${secondBlank.id}`)).data.content, "<p>Author edit.</p>")
+  const paragraph = await agentRun("Add a separate paragraph after the first scene.", [
+    tool("read", { kind: "chapter", id: firstBlank.id, offset: 7 }),
+    tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
+      { original: "First scene.", replacement: "Arrival.</p><p>Departure." },
+    ] }),
+    messages => {
+      assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /纯文本/)
+      return tool("edit_prose", { id: firstBlank.id, mode: "patch", reason: "Add a separate paragraph", instruction: "Insert a paragraph.", edits: [
+        { original: "First scene.", replacement: "Arrival.\nDeparture.", placement: "after" },
+      ] })
+    },
+    reply,
+  ], { chapterId: firstBlank.id })
+  assert.match(paragraph.steps[0].detail, /前面还有未读内容/)
+  assert.equal(paragraph.incomplete, undefined)
+  assert.equal((await apply(paragraph, paragraph.changes)).status, 200)
+  assert.equal((await api("GET", `/chapters/${firstBlank.id}`)).data.content,
+    "<p>First scene.</p><p>Arrival.</p><p>Departure.</p><p>Still the first scene.</p>")
+  await agentRun("Read only the opening of Draft One, then continue Draft Two.", [
+    tool("read", { kind: "chapter", id: firstBlank.id, limit: 15 }),
+    appendDraft(secondBlank.id),
+    messages => {
+      const materials = messages.filter(message => message.role === "user").map(message => JSON.parse(message.content[0].text))
+        .find(message => message.referenceMaterials).referenceMaterials
+      const source = materials.find(material => material.key === `chapter:${firstBlank.id}`).value
+      assert.deepEqual(source.excerpts, [{ from: 0, to: 15, content: "<p>First scene." }])
+      assert.equal(source.content, undefined)
+      return "They left."
+    },
+    reply,
+  ], { chapterId: secondBlank.id })
+  await api("DELETE", `/chapters/${firstBlank.id}`)
+  await api("DELETE", `/chapters/${secondBlank.id}`)
   const measuredAppend = await agentRun("Continue with at least six words", [
     tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue", minimumWords: 6 }),
     "Short draft.",
@@ -638,6 +699,173 @@ try {
   assert.equal(attemptedAgain.changes[0].targetId, chapter.id)
   assert.deepEqual(attemptedAgain.changes[0].after, { content: "<p>Before</p><p>Polished</p><p>After</p>" })
   assert.equal((await api("GET", historyRoute)).data.items.length, 2)
+  assert.equal((await apply(firstAttempt, firstAttempt.changes)).status, 409)
+  const revisionChapter = (await api("POST", "/chapters", {
+    novelId, title: "Revision base", content: "<p>Doors open.</p><p><strong>Light on.</strong></p>",
+  })).data
+  const revisionSession = (await api("POST", "/chat/sessions", { novelId, agentId: "supervisor" })).data
+  const revisionContext = { sessionId: revisionSession.id, chapterId: revisionChapter.id }
+  const revisionHistory = `/chat/sessions/${revisionSession.id}/messages?novelId=${novelId}`
+  const proseChange = (id, original, replacement) => tool("edit_prose", {
+    mode: "patch", id, instruction: "Revise the passage", edits: [{ original, replacement }],
+  })
+  const parent = await agentRun("Close the doors.", [
+    tool("read", { kind: "chapter", id: revisionChapter.id }),
+    proseChange(revisionChapter.id, "Doors open.", "Doors closed."), reply,
+  ], revisionContext)
+  const parentId = parent.changes[0].id
+  const revisePrompt = "Continue revising this proposal: Turn off the light."
+  const reviseContext = { ...revisionContext, previousRunId: parent.id, continuesCandidate: true }
+  const readParent = tool("read", { kind: "chapter", id: parentId })
+  const child = await agentRun(revisePrompt, [readParent, proseChange(parentId, "Light on.", "Lights out."), reply], reviseContext)
+  const retryChild = { ...revisionContext, retryRunId: child.id }
+  const stoppedRetry = await agentRun(revisePrompt, [readParent, proseChange(parentId, "Light on.", "Dim light."),
+    { thoughts: ["Stop here"], finish: "aborted" }], retryChild)
+  assert.equal(stoppedRetry.status, "aborted")
+  assert.deepEqual(stoppedRetry.changes, [])
+  const failedRetry = await agentRun(revisePrompt, [readParent, proseChange(parentId, "Missing text.", "Dim light."), reply], retryChild)
+  assert.equal(failedRetry.incomplete, 1)
+  assert.equal((await api("GET", revisionHistory)).data.items.at(-1).actions[0].id, child.id)
+  assert.equal((await api("GET", `/ai/agent/${child.id}?novelId=${novelId}`)).data.changes[0].state, "pending")
+  const childReplacement = await agentRun(revisePrompt, [
+    readParent, proseChange(parentId, "Light on.", "Dim light."),
+    messages => `Ready (${JSON.parse(messages.at(-1).content[0].text).changeId}, pending).`,
+  ], retryChild)
+  assert.equal(childReplacement.changes[0].after.content, "<p>Doors closed.</p><p><strong>Dim light.</strong></p>")
+  assert.doesNotMatch(childReplacement.summary, /change_[a-f0-9]+/)
+  assert.equal((await apply(child, child.changes)).status, 409)
+  assert.equal((await apply(childReplacement, childReplacement.changes)).status, 200)
+  const noOp = await agentRun("Keep the doors closed.", [
+    tool("read", { kind: "chapter", id: revisionChapter.id }),
+    proseChange(revisionChapter.id, "Doors closed.", "Doors closed."), reply,
+  ], revisionContext)
+  assert.deepEqual(noOp.changes, [])
+  assert.equal(noOp.incomplete, undefined)
+  assert.equal(noOp.steps.at(-1).status, "complete")
+
+  const outlineOnly = await agentRun("Draft using only the outlines.", [
+    tool("read", { kind: "chapter", id: revisionChapter.id, field: "content" }),
+    messages => {
+      const context = JSON.parse(messages[1].content[0].text)
+      assert.deepEqual(context.history, [])
+      assert.deepEqual(context.current.mentions, [])
+      const receipt = JSON.parse(messages.at(-1).content[0].text)
+      assert.equal(receipt.empty, false)
+      assert.equal(receipt.manuscriptOmitted, true)
+      assert.equal(receipt.content, undefined)
+      return appendDraft(revisionChapter.id)
+    },
+    messages => {
+      assert(!JSON.stringify(messages).includes("Doors closed."))
+      assert(!JSON.stringify(messages).includes("Dim light."))
+      return "Rain began."
+    }, reply,
+  ], { ...revisionContext, chapterId: localChapter.id, context: { outlineOnly: true, includeSelection: true },
+    selection: "Doors closed.", history: [{ role: "assistant", content: "Dim light." }],
+    mentions: [{ type: "chapter", id: revisionChapter.id, label: "Revision base" }] })
+  assert.equal(outlineOnly.changes[0].after.content, "<p>Doors closed.</p><p><strong>Dim light.</strong></p><p>Rain began.</p>")
+  assert.equal(outlineOnly.steps[0].manuscriptChars, undefined)
+  assert.equal(outlineOnly.steps[1].usedManuscriptTail, undefined)
+  assert.equal((await apply(outlineOnly, outlineOnly.changes)).status, 200)
+  const insertBook = (await api("POST", "/novels", { title: "Insertion fixture" })).data
+  const insertVolume = (await api("POST", "/volumes", { novelId: insertBook.id, title: "Volume one" })).data
+  const [leftNeighbor, rightNeighbor, lastChapter] = await Promise.all([
+    ["第一章 开场", "<p>First scene.</p>"],
+    ["第二章 旧稿", "<p>Old opening.</p>"],
+    ["第三章 尾声", "<p>Last scene.</p>"],
+  ].map(async ([title, content], orderIndex) => (await api("POST", "/chapters", {
+    novelId: insertBook.id, volumeId: insertVolume.id, title, content, orderIndex,
+  })).data))
+  const insertContext = { novelId: insertBook.id, chapterId: leftNeighbor.id }
+  const insertPrompt = "在第二章之前再写点，然后修改旧稿开头。"
+  const editNeighbor = [tool("read", { kind: "chapter", id: rightNeighbor.id }),
+    proseChange(rightNeighbor.id, "Old opening.", "New opening.")]
+  const inserted = await agentRun(insertPrompt, [
+    ...editNeighbor,
+    tool("edit_prose", { mode: "rewrite", title: "第二章 插曲", instruction: "Draft the interlude." }),
+    "第二章 插曲\nThe river turned.", reply,
+  ], insertContext)
+  const insertion = inserted.changes.find(change => change.chapterInsertion)
+  assert.deepEqual(insertion.chapterInsertion, { anchorId: rightNeighbor.id, anchorTitle: rightNeighbor.title, volumeId: insertVolume.id, placement: "before" })
+  assert.equal(insertion.title, "插曲")
+  const applyInsertion = (value, selections) => api("POST", `/ai/agent/${value.id}/apply`,
+    { novelId: insertBook.id, selections: selections.map(({ id }) => ({ id })) })
+  const order = async () => (await api("GET", `/novels/${insertBook.id}/tree`)).data.volumes[0].chapters.map(c => [c.title, c.content])
+  const initialOrder = [leftNeighbor, rightNeighbor, lastChapter].map(c => [c.title, c.content])
+  assert.deepEqual(await order(), initialOrder)
+  await api("PATCH", `/chapters/${rightNeighbor.id}`, { title: "Renamed anchor" })
+  assert.equal((await applyInsertion(inserted, inserted.changes)).status, 409)
+  assert.equal((await order())[1][1], rightNeighbor.content)
+  await api("PATCH", `/chapters/${rightNeighbor.id}`, { title: rightNeighbor.title })
+  assert.equal((await applyInsertion(inserted, inserted.changes)).status, 200)
+  assert.deepEqual(await order(), [initialOrder[0], ["插曲", "<p>The river turned.</p>"],
+    [rightNeighbor.title, "<p>New opening.</p>"], initialOrder[2]])
+  assert.equal((await api("POST", `/ai/agent/${inserted.id}/apply`, { novelId: insertBook.id, op: "undo" })).status, 200)
+  assert.deepEqual(await order(), initialOrder)
+  const unplaced = await agentRun("插入一章新正文。", [
+    tool("edit_prose", { mode: "rewrite", title: "Unplaced", instruction: "Draft a chapter." }), reply,
+  ], insertContext)
+  assert.equal(unplaced.incomplete, 1)
+  assert.equal(unplaced.changes.length, 0)
+  const explicit = await agentRun("Insert an interlude.", [
+    tool("edit_prose", { mode: "rewrite", title: "Interlude", instruction: "Draft an interlude.",
+      insert: { anchorId: leftNeighbor.id, placement: "after" } }),
+    "A bell rang.", reply,
+  ], insertContext)
+  assert.equal((await applyInsertion(explicit, explicit.changes)).status, 200)
+  assert.deepEqual((await order()).map(([title]) => title), [leftNeighbor.title, "Interlude", rightNeighbor.title, lastChapter.title])
+  const movedVolume = (await api("POST", "/volumes", { novelId: insertBook.id, title: "第八卷 前记" })).data
+  const prelude = (await api("POST", "/chapters", {
+    novelId: insertBook.id, volumeId: movedVolume.id, title: "前记", content: "<p>Prologue.</p>",
+  })).data
+  assert.equal((await api("PATCH", `/volumes/${movedVolume.id}`, { orderIndex: 0 })).status, 200)
+
+  const byNumber = await agentRun("按新目录修改第二卷第四章的第一句话。", [
+    tool("search", { kind: "chapter", query: "第三章" }),
+    (messages) => {
+      const { items } = chapterReceipt(messages)
+      assert.equal(items.length, 1)
+      assert.equal(items[0].title, "Interlude")
+      assert.equal(items[0].chapterNumber, 3)
+      assert.equal(items[0].volumeNumber, 2)
+      return tool("search", { kind: "chapter", query: "第 1 卷 · 第 4 章" })
+    },
+    (messages) => {
+      assert.equal(chapterReceipt(messages).total, 0)
+      return tool("search", { kind: "chapter", query: "Volume 2, Chapter 4" })
+    },
+    (messages) => {
+      const { items } = chapterReceipt(messages)
+      assert.equal(items.length, 1)
+      assert.equal(items[0].id, rightNeighbor.id)
+      assert.equal(items[0].chapterNumber, 4)
+      assert.equal(items[0].volumeNumber, 2)
+      return tool("read", { kind: "chapter", id: items[0].id })
+    },
+    (messages) => {
+      const source = chapterReceipt(messages)
+      assert.equal(source.id, rightNeighbor.id)
+      assert.equal(source.content, rightNeighbor.content)
+      return proseChange(source.id, "Old opening.", "Revised by number.")
+    },
+    reply,
+  ], { novelId: insertBook.id, chapterId: prelude.id })
+  assert.equal(byNumber.changes[0].targetId, rightNeighbor.id)
+  assert.equal((await applyInsertion(byNumber, byNumber.changes)).status, 200)
+  assert.equal((await api("GET", `/chapters/${rightNeighbor.id}`)).data.content, "<p>Revised by number.</p>")
+  assert.equal((await api("GET", `/chapters/${lastChapter.id}`)).data.content, lastChapter.content)
+  await api("DELETE", `/novels/${insertBook.id}`)
+  const replyCard = (await api("POST", "/characters", { novelId, name: "Fen at the ferry" })).data
+  const namedSources = await agentRun("Find the chapter and character card.", [
+    tool("read", { kind: "chapter", id: revisionChapter.id }),
+    tool("read", { kind: "character", id: replyCard.id }),
+    `The chapter is \`${revisionChapter.id}\`. See [the character card](${replyCard.id}). (agent_1234567890abcdef1234)`,
+  ], revisionContext)
+  assert.equal(namedSources.summary.trim(), "The chapter is Revision base. See the character card.")
+  assert.deepEqual(namedSources.replySources.map(({ kind, id }) => [kind, id]), [
+    ["chapter", revisionChapter.id], ["character", replyCard.id],
+  ])
+  await api("DELETE", `/characters/${replyCard.id}`)
   const { data: separateSession } = await api("POST", "/chat/sessions", { novelId, agentId: "supervisor" })
   const foreignRun = await call("POST", "/yanfield/api/ai/agent", JSON.stringify({
     novelId, sessionId: separateSession.id, chapterId: chapter.id, previousRunId: firstAttempt.id,

@@ -1,4 +1,5 @@
 import * as repo from "@/lib/repo"
+import { tx } from "@/lib/db"
 import { ApiError } from "@/lib/api-utils"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
 import { historyLimitsFor, trimChatHistory } from "@/lib/ai/history"
@@ -14,8 +15,9 @@ import { AGENT_INSTRUCTIONS } from "./instructions"
 import { runTools, toolError } from "./loop"
 import { proseEditor } from "./prose"
 import { proposalsNeedRecap } from "./recap"
-import { displayAgentReply } from "./reply"
-import { getRun, saveRun } from "./store"
+import { agentReplySources, displayAgentReply, formatAgentReply } from "./reply"
+import { checkCandidateBases, getRun, retireCandidates, saveRun } from "./store"
+import { sameFields } from "./schema"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { openWorkspace } from "./workspace"
 
@@ -26,7 +28,10 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   if (retry) {
     if (!request.sessionId || retry.novelId!==novel.id || retry.sessionId!==request.sessionId || retry.request!==request.message) throw new ApiError("重试任务与会话不匹配",400)
     if (retry.status==="running") throw new ApiError("任务仍在运行",409)
-    request = {...request, ...retry.requestContext, chapterId:retry.chapterId}
+    assertRetryMessage(retry)
+    const continuesCandidate = retry.requestContext?.continuesCandidate ??
+      Boolean(retry.requestContext?.previousRunId && /^(?:请基于这份候选继续修改[：:]|(?:Please )?(?:keep editing|continue (?:editing|revising)) (?:this|the) (?:proposal|draft))/i.test(retry.request));
+    request = {...request, ...retry.requestContext, continuesCandidate, chapterId:retry.chapterId}
   }
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
@@ -44,19 +49,38 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     model: target.model, provider: target.provider.name, preview: "",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
-  const previousRunId = retry?.requestContext?.previousRunId ?? (retry ? undefined : request.previousRunId)
+  const retireIds = new Set<string>()
+  const retired: AgentRun[] = []
+  let restoredRetry: AgentRun | undefined
+  const previousRunId = config.outlineOnly ? undefined : retry?.requestContext?.previousRunId ?? (retry ? undefined : request.previousRunId)
   let priorRun: AgentRun | undefined
   if (previousRunId) {
     priorRun = getRun(previousRunId)
     if (priorRun.novelId !== novel.id) throw new ApiError("任务不属于该作品", 400)
     if (priorRun.sessionId && priorRun.sessionId !== request.sessionId) throw new ApiError("任务不属于该会话", 400)
     if (priorRun.status === "running") throw new ApiError("任务仍在运行", 409)
+    if (retry) {
+      // Older revisions recorded the parent read and replacement, but no explicit supersession link.
+      const observed = new Set(retry.steps.filter(step => step.tool === "read" && step.status === "complete")
+        .flatMap(step => step.targets?.map(target => target.id) ?? []));
+      for (const change of priorRun.changes) {
+        if (change.state === "rejected" && !change.supersededBy && observed.has(change.id) &&
+            retry.changes.some(next => next.kind === change.kind && next.targetId === change.targetId && sameFields(next.before, change.before))) {
+          change.supersededBy = retry.id;
+        }
+      }
+    }
   }
+
+  const retire = (ids: string[]) => {
+    if (priorRun) checkCandidateBases(priorRun, new Set(ids), retry?.id);
+    ids.forEach(id => retireIds.add(id));
+  };
 
   run.requestContext = {
     chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
-    mentions: request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
-    snapshot: request.snapshot, previousRunId, writingPreset: request.writingPreset, locale: request.locale,
+    mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
+    snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale,
   }
   const action = { id: run.id, type: "agent-run" as const, label: "任务与改动", payload: { runId: run.id, requestContext: run.requestContext }, applied: false }
   if(request.sessionId) {
@@ -70,8 +94,14 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   yield {type:"meta",runId:run.id,feature:"custom",provider:target.provider.name,model:target.model};
   yield {type:"action",action};
   yield {type:"agent",run};
-  const checkpoint=()=>{run.usage.totalTokens=run.usage.promptTokens+run.usage.completionTokens;run.usage.latencyMs=Date.now()-started;saveRun(run);
+  const updateReply=()=>{
     if(run.messageId)repo.updateMessage(run.messageId,{actions:[action],content:run.summary||(run.status==="running"?"正在处理任务":""),status:run.status==="running"?"streaming":run.status==="error"?"error":run.status==="aborted"?"aborted":"complete",usage:run.usage,error:run.error});
+  };
+  const checkpoint=()=>{
+    run.usage.totalTokens=run.usage.promptTokens+run.usage.completionTokens;
+    run.usage.latencyMs=Date.now()-started;
+    saveRun(run);
+    if (!retry) updateReply();
   };
 
   try {
@@ -79,21 +109,33 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       run.summary = "当前是离线演示模型，无法可靠执行多步任务。请在模型设置中选择实际模型后重试。"
       run.status = "complete"
     } else {
+      if (config.outlineOnly) {
+        if (request.continuesCandidate) throw new ApiError("仅章纲模式只支持起草新章或追加正文", 400);
+        request = { ...request, history: [], mentions: [], snapshot: undefined, selection: undefined, selectionReference: undefined };
+      }
+      if (request.continuesCandidate &&
+          !priorRun?.changes.some(change => change.state === "pending" || (retry && change.supersededBy === retry.id))) {
+        throw new ApiError("原候选已不可继续修改，请打开最新候选", 409);
+      }
       const workspace = openWorkspace(novel, request, config, run, priorRun)
       const chapterTool = requestedChapterTool(request.message)
-      const tools = chapterTool ? agentTools.filter(tool => ["search", "read", chapterTool].includes(tool.name)) : agentTools
+      const allowed = config.outlineOnly ? ["search", "read", "write", "edit_prose"]
+        : chapterTool ? ["search", "read", chapterTool] : undefined;
+      const tools = allowed ? agentTools.filter(tool => allowed.includes(tool.name)) : agentTools;
       const toolTokens = estimateTokens(JSON.stringify(tools))
       const complete = createCompletion(target, config, request, run, checkpoint, tools, toolTokens, signal)
-      const selectedToolInstruction = chapterTool
+      const selectedToolInstruction = config.outlineOnly
+        ? "\n本轮开启仅章纲。章节目录和章节读取只提供标题、位置和是否为空。读章纲获得内容。仅可追加现有章节或起草新章；不要改写已有正文，不要引用对话历史或整理正文资料。"
+        : chapterTool
         ? `\n本轮作者在输入开头指定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
       const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
       const context = {
-        previousCandidates: priorRun?.changes.filter(change => change.state === "pending")
+        previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
-        current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, selection,
-          mentions: request.mentions, snapshot: request.snapshot, writingPreset: request.writingPreset },
+        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, selection,
+          mentions: request.mentions, snapshot: request.snapshot, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
       const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
@@ -109,7 +151,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           ...context,
         }) },
       ]
-      const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, signal)
+      const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, retire, signal)
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }
         run.materialPolicy = "auto"
@@ -135,8 +177,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         return receipt
       }
-      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens,
-        allowedTools: chapterTool ? new Set(tools.map(tool => tool.name)) : undefined })
+      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
+        allowedTools: allowed ? new Set(allowed) : undefined })
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : "complete"
     }
@@ -155,10 +197,54 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       run.error=run.changes.some(change=>change.state==="pending")?"连接中断，完成的候选已保留":"连接中断";
       run.steps.filter(step=>step.status==="running").forEach(step=>{step.status="error";step.detail=run.error;});
     }
-    checkpoint();
+    const replySources = agentReplySources(run.summary, run);
+    if (replySources.length) run.replySources = replySources;
+    run.summary = formatAgentReply(run.summary, run);
+    if (retry || (priorRun && retireIds.size && run.status !== "error")) {
+      try {
+        const replacementReady = !retry || (!run.incomplete &&
+          (run.status === "ready" || (run.status === "complete" && !retry.changes.some(change => change.state === "pending"))));
+        if (replacementReady) {
+          retired.push(...tx(() => {
+            if (retry) assertRetryMessage(retry);
+            const updated: AgentRun[] = [];
+            if (priorRun && retireIds.size) updated.push(retireCandidates(run.id, priorRun, retireIds, retry?.id));
+            if (retry) {
+              const ids = new Set(retry.changes.filter(change => change.state === "pending").map(change => change.id));
+              if (ids.size) updated.push(retireCandidates(run.id, retry, ids));
+            }
+            checkpoint();
+            if (retry) updateReply();
+            return updated;
+          }));
+        } else {
+          restoredRetry = getRun(retry!.id);
+          run.changes = [];
+          checkpoint();
+        }
+      } catch (error) {
+        run.status = "error";
+        run.summary = "";
+        run.error = toolError(error).message;
+        run.changes = [];
+        if (retry) restoredRetry = getRun(retry.id);
+        checkpoint();
+      }
+    } else {
+      checkpoint();
+    }
     repo.addAiLog({novelId:novel.id,chapterId:request.chapterId||null,feature:"custom",provider:run.provider,model:run.model,cachedInputTokens:run.usage.cachedInputTokens,cacheReportedInputTokens:run.usage.cacheReportedInputTokens,promptTokens:run.usage.promptTokens,completionTokens:run.usage.completionTokens,latencyMs:run.usage.latencyMs,status:run.status==="aborted"?"aborted":run.status==="error"||run.incomplete?"error":"ok",error:run.error,promptPreview:request.message.slice(0,600),responsePreview:run.summary.slice(0,600)});
     repo.recordAiTokens(run.usage.totalTokens);
   }
+  if (retired.length) yield { type: "agent-retired", runs: retired };
   yield {type:"agent",run};
+  if (restoredRetry) yield { type: "agent-retry-restored", run: restoredRetry };
   yield {type:"done",usage:run.usage};
+}
+
+function assertRetryMessage(retry: AgentRun) {
+  const message = retry.messageId ? repo.getMessage(retry.messageId) : undefined;
+  if (!message?.actions.some(action => action.type === "agent-run" && action.id === retry.id)) {
+    throw new ApiError("该回复已有更新，请重新打开会话后再重试", 409);
+  }
 }

@@ -17,6 +17,7 @@ import { Badge, Card, Progress } from "@/components/ui/kit";
 import { LinkPendingIcon } from "@/components/ui/LinkPendingIcon";
 import { CHAPTER_STATUS_LABEL, type Chapter, type ChapterSummary } from "@/lib/types";
 import { useT } from "@/lib/i18n";
+import { volumeLabel } from "@/lib/editor/volume-label";
 import { cn, formatRelativeTime, formatWords } from "@/lib/ui/cn";
 
 export interface ChapterEntry {
@@ -184,7 +185,7 @@ export function VolumeProgressCard({ volumes, looseChapters, editorBase }: Volum
         <span className="text-[11px] text-ink-3">{tr("{count} 卷", { count: volumes.length })}</span>
       </div>
       <div className="mt-3.5 space-y-4">
-        {volumes.map((volume) => {
+        {volumes.map((volume, index) => {
           const chapterCount = volume.chapters.length;
           const done = volume.chapters.filter((chapter) => chapter.status === "done").length;
           const words = volume.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
@@ -196,7 +197,7 @@ export function VolumeProgressCard({ volumes, looseChapters, editorBase }: Volum
                   href={`${editorBase}${volume.chapters[0] ? `?chapterId=${volume.chapters[0].id}` : ""}`}
                   className="truncate text-[12.5px] text-ink-2 transition-colors hover:text-accent"
                 >
-                  {volume.title}
+                  {volumeLabel(volume.title, index + 1, tr)}
                 </Link>
                 <span className="shrink-0 font-mono text-[10.5px] text-ink-3">
                   {tr("{done}/{total} 章 · {words}", { done, total: chapterCount, words: formatWords(words) })}

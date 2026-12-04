@@ -10,6 +10,8 @@ import {
   useT,
 } from "@/lib/i18n"
 import { YanfieldApp } from "./app"
+import { pluginUpdates } from "./plugin-updates"
+import type { PluginUpdateHost } from "@/components/settings/PluginUpdates"
 
 export const inject = ["slots", "locale"]
 
@@ -88,7 +90,7 @@ function registerAtProperties(cssText: string) {
   document.head.appendChild(style)
 }
 
-function Desk() {
+function Desk({ updates }: { updates: PluginUpdateHost }) {
   const hostRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const host = hostRef.current
@@ -127,7 +129,7 @@ function Desk() {
     let root: Root | null = null
     try {
       root = createRoot(mount)
-      root.render(<YanfieldApp />)
+      root.render(<YanfieldApp updates={updates} />)
     } catch (error) {
       mount.textContent = error instanceof Error ? error.message : t("砚田界面没有挂上")
     }
@@ -139,7 +141,7 @@ function Desk() {
       setThemeRoots([])
       shadow.replaceChildren()
     }
-  }, [])
+  }, [updates])
   return <div ref={hostRef} data-dsh-plugin="dsh-yanfield" style={{ height: "100%", minHeight: "100%" }} />
 }
 
@@ -176,7 +178,8 @@ export function apply(ctx: {
       /* 这个槽位在当前版本不存在 */
     }
   }
-  injectSlot("main", () => slots.register({ name: "main", key: "yanfield" }, Desk))
+  const updates = pluginUpdates(name => ctx.get?.(name))
+  injectSlot("main", () => slots.register({ name: "main", key: "yanfield", inject: () => ({ updates }) }, Desk))
   injectSlot("sidebar.panellist", () => slots.register({
     name: "sidebar.panellist",
     id: "yanfield",
