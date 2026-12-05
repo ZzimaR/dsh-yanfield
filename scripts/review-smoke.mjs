@@ -33,11 +33,12 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
     "在本卷卷末新建一章，参考第2章前面的伏笔。",
     "新建一章，呼应第2章前面的伏笔和第3章后的战斗。",
     "Draft a chapter that recalls the battle after chapter 2.",
+    "Write a chapter about the events in the chapter after chapter 2",
   ]
   for (const request of referenceOnly) {
     const title = "Ordinary new chapter"
     const result = await agentRun(request, [
-      tool("edit_prose", { mode: "rewrite", title, instruction: "Draft a short chapter.", volumeId: firstVolume }),
+      tool("edit_prose", { mode: "rewrite", title, instruction: "Draft a short chapter.", volumeId: firstVolume, insert: { placement: "end" } }),
       "This chapter recalls the battle.", reply,
     ], insertionContext)
     assert.equal(result.changes.length, 1, request)
@@ -48,28 +49,50 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   }
 
   const anchored = [
+    ["在第一章后新增一个过渡章节", anchorOne, "after"],
+    ["Write a chapter after chapter 2", anchorTwo, "after"],
     ["在第一章和第二章之间加一章，参考第3章后的战斗。", anchorTwo, "before"],
     ["请在第一卷里的第二章后插一章，呼应第3章后的战斗。", anchorTwo, "after"],
     ["After chapter 2 in volume 1, add a chapter about the battle after chapter 3.", anchorTwo, "after"],
   ]
   for (const [request, anchor, placement] of anchored) {
     const result = await agentRun(request, [
-      tool("edit_prose", { mode: "rewrite", title: "Anchored draft", instruction: "Draft a short chapter." }),
+      insertAt("Anchored draft", anchor.id, placement),
       "The scouts heard a bell.", reply,
     ], insertionContext)
     assert.equal(result.changes.length, 1, request)
     assert.equal(result.changes[0].chapterInsertion?.anchorId, anchor.id, request)
     assert.equal(result.changes[0].chapterInsertion?.placement, placement, request)
+    assert.equal((await applyFixture(result)).status, 200, request)
+    const saved = await fixtureOrder()
+    assert.equal(saved.indexOf("Anchored draft") - saved.indexOf(anchor.title), placement === "after" ? 1 : -1, request)
+    assert.equal((await undoFixture(result)).status, 200, request)
   }
 
-  const multiPosition = await agentRun("在第一章后插入一章，第三章后再插入一章。", [
-    insertAt("Middle", anchorOne.id), "The bell rang.",
-    insertAt("Ending", appended.id), "The ocean was calm.", reply,
+  for (const request of [
+    "在第一章后插入一章，第三章后再插入一章。",
+    "Insert a chapter after chapter 1 and add a chapter after chapter 3.",
+  ]) {
+    const multiPosition = await agentRun(request, [
+      insertAt("Middle", anchorOne.id), "The bell rang.",
+      insertAt("Ending", appended.id), "The ocean was calm.", reply,
+    ], insertionContext)
+    assert.equal(multiPosition.changes.length, 2)
+    assert.equal((await applyFixture(multiPosition)).status, 200)
+    assert.deepEqual(await fixtureOrder(), [anchorOne.title, "Middle", anchorTwo.title, appended.title, "Ending"])
+    assert.equal((await undoFixture(multiPosition)).status, 200)
+  }
+
+  const unclearPosition = await agentRun("在第九十九章后新增一个过渡章节。", [
+    tool("edit_prose", { mode: "rewrite", title: "Unresolved position", instruction: "Draft a short chapter." }), reply,
   ], insertionContext)
-  assert.equal(multiPosition.changes.length, 2)
-  assert.equal((await applyFixture(multiPosition)).status, 200)
-  assert.deepEqual(await fixtureOrder(), [anchorOne.title, "Middle", anchorTwo.title, appended.title, "Ending"])
-  assert.equal((await undoFixture(multiPosition)).status, 200)
+  assert.equal(unclearPosition.changes.length, 0)
+  assert.equal(unclearPosition.steps[0].detail, "请为新章指定卷末或明确的插入位置")
+  const unknownAnchor = await agentRun("Insert after a missing chapter.", [
+    insertAt("Invalid anchor", "missing-chapter"), reply,
+  ], insertionContext)
+  assert.equal(unknownAnchor.changes.length, 0)
+  assert.equal(unknownAnchor.steps[0].detail, "请核对新章的插入位置")
 
   for (const placement of ["after", "before"]) {
     const siblings = await agentRun(`Insert two chapters ${placement} chapter 1, in order.`, [

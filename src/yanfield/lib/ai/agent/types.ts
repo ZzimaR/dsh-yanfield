@@ -1,3 +1,4 @@
+import type { ChapterOperation } from "./chapter-tool";
 import type { AiUsage, ContextConfig } from "@/lib/types";
 
 export type EntityKind = "chapter" | "blueprint" | "character" | "world" | "location" | "foreshadow" | "outline" | "volume-outline";
@@ -89,7 +90,7 @@ export interface AgentDiagnostic {
 export interface AgentRun {
   id: string; novelId: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale">;
+  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
   status: "running" | "ready" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -113,6 +114,7 @@ export interface AgentRequest {
   previousRunId?: string;
   retryRunId?: string;
   continuesCandidate?: boolean;
+  chapterOperation?: ChapterOperation | null;
   writingPreset?: "continue" | "expand" | "polish" | "deai";
   locale?: "zh" | "en";
   snapshot?:{kind:"world"|"character"|"location"|"foreshadow";id:string|null;fields:Fields};

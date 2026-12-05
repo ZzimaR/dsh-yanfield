@@ -783,7 +783,7 @@ try {
     proseChange(rightNeighbor.id, "Old opening.", "New opening.")]
   const inserted = await agentRun(insertPrompt, [
     ...editNeighbor,
-    tool("edit_prose", { mode: "rewrite", title: "第二章 插曲", instruction: "Draft the interlude." }),
+    tool("edit_prose", { mode: "rewrite", title: "第二章 插曲", instruction: "Draft the interlude.", insert: {anchorId: rightNeighbor.id, placement: "before"} }),
     "第二章 插曲\nThe river turned.", reply,
   ], insertContext)
   const insertion = inserted.changes.find(change => change.chapterInsertion)
@@ -872,11 +872,7 @@ try {
         [[leftNeighbor.id, 7, 1]])
       return tool("read", { kind: "chapter", id: prelude.id })
     },
-    proseChange(prelude.id, "Prologue.", "Wrong chapter."),
-    (messages) => {
-      assert.equal(chapterReceipt(messages).ok, false)
-      return tool("search", { kind: "chapter", query: "Chapter 1 in Volume 2" })
-    },
+    () => tool("search", { kind: "chapter", query: "Chapter 1 in Volume 2" }),
     (messages) => {
       assert.equal(chapterReceipt(messages).items[0].id, leftNeighbor.id)
       return tool("search", { kind: "chapter", query: "０７" })
@@ -998,7 +994,7 @@ try {
       assert.equal(worldPage.content + lastPage.content, worldText)
       return reply
     },
-  ], { context: { includeWorld: true } })
+  ], { context: { includeWorld: true, contextBudget: 16000 } })
   await api("PATCH", `/chapters/${localChapter.id}`, { content: "<p>Author edit after review opened.</p>" })
   assert.equal((await apply(localRun, localRun.changes)).status, 409)
   assert.equal((await api("GET", `/chapters/${localChapter.id}`)).data.content, "<p>Author edit after review opened.</p>")
@@ -1121,8 +1117,11 @@ try {
   async function draft(title) {
     const quote = "Gu wears a black coat."
     return agentRun("Draft a chapter and update the character card from it", [
-      tool("edit_prose", { title, mode: "rewrite", instruction: "Continue", organizeNotes: true }),
-      `${quote}\nA child asked a question.`,
+      tool("edit_prose", { title, mode: "rewrite", instruction: "Continue", outputLanguage: "English", insert: { placement: "end" }, organizeNotes: true }),
+      (messages) => {
+        assert.equal(JSON.parse(messages.at(-1).content[0].text).outputLanguage, "English")
+        return `${quote}\nA child asked a question.`
+      },
       (messages) => {
         const [{ id: sourceId }] = JSON.parse(messages.at(-1).content[0].text).sources
         return JSON.stringify({ cards: [{
@@ -1207,9 +1206,17 @@ try {
   const whole = head + "\n" + tail + "<p></p>"
   const splitSource = await fixtureChapter("Original split source", whole)
   const following = await fixtureChapter("Following chapter", "<p>Another day.</p>")
-  const routed = await agentRun("拆章：从钟响那段开始另起一章", [
+  await agentRun("拆章：这个技能能做什么？只解释。", [
     (_messages, tools) => {
+      assert.ok(tools.some(tool => tool.name === "edit_prose"))
+      assert.ok(tools.some(tool => tool.name === "split_chapter"))
+      return reply
+    },
+  ])
+  const routed = await agentRun("拆章：从钟响那段开始另起一章", [
+    (messages, tools) => {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "split_chapter"])
+      assert.match(messages[0].content[0].text, /split_chapter/)
       return readSaved(splitSource.id)
     },
     tool("edit_prose", {
@@ -1222,7 +1229,7 @@ try {
       return tool("split_chapter", { reason: "另起一章", id: splitSource.id, anchor: "The bell rang", destination: { kind: "new", title: "Scoped split" } })
     },
     reply,
-  ])
+  ], { chapterOperation: "split_chapter" })
   assert.equal(routed.steps.find(step => step.tool === "edit_prose").status, "error")
   assert.equal(routed.incomplete, undefined)
   assert.equal(routed.changes.length, 1)
@@ -1290,7 +1297,7 @@ try {
       return readSaved(existingTail.id)
     }, readSaved(crossAnchor.id),
     tool("move_chapter", { id: existingTail.id, anchorId: crossAnchor.id, placement: "after" }), reply,
-  ])
+  ], { chapterOperation: "move_chapter" })
   assert.equal((await apply(crossMove, crossMove.changes)).status, 200)
   assert.deepEqual(await orderedChapters(), [splitSource.id, following.id])
   assert.equal((await getChapter(existingTail.id)).volumeId, otherVolume.id)
@@ -1302,7 +1309,7 @@ try {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "rename_chapter"])
       return readSaved(existingTail.id)
     }, tool("rename_chapter", { id: existingTail.id, title: "Second half renamed" }), reply,
-  ])
+  ], { chapterOperation: "rename_chapter" })
   assert.equal((await apply(rename, rename.changes)).status, 200)
   assert.equal((await getChapter(existingTail.id)).title, "Second half renamed")
   assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id, following.id])
@@ -1312,7 +1319,7 @@ try {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "delete_chapter"])
       return readSaved(id)
     }, tool("delete_chapter", { id }), reply,
-  ])
+  ], { chapterOperation: "delete_chapter" })
   const deleteRun = await removeChapter(existingTail.id)
   assert.equal((await apply(deleteRun, deleteRun.changes)).status, 200)
   assert.equal((await api("GET", `/chapters/${existingTail.id}`)).status, 404)
@@ -1355,7 +1362,7 @@ try {
       return readSaved(firstPair.id)
     }, readSaved(secondId),
     tool("merge_chapters", { id: firstPair.id, secondId, title: "Combined pair" }), reply,
-  ])
+  ], { chapterOperation: "merge_chapters" })
   const nonAdjacentMerge = await mergePair(thirdPair.id)
   assert.equal(nonAdjacentMerge.changes.length, 0)
   assert.equal(nonAdjacentMerge.incomplete, 1)
@@ -1384,7 +1391,7 @@ try {
     }, readSaved(secondPair.id),
     tool("move_chapter_blocks", { id: firstPair.id, secondId: secondPair.id, range: { edge: "end", count: 2 },
       insert: { anchor: "Then a knock.", placement: "before" } }), reply,
-  ])
+  ], { chapterOperation: "move_chapter_blocks" })
   const transfer = await movePair()
   assert.equal((await api("POST", `/ai/agent/${transfer.id}/apply`, {
     novelId, selections: [{ id: transfer.changes[0].id }, { id: "missing-change" }],
@@ -1450,7 +1457,7 @@ try {
       },
     ] : [tool("organize_chapters", args)]),
     reply,
-  ])
+  ], { chapterOperation: "organize_chapters" })
   const batchState = async () => (await api("GET", `/novels/${novelId}/tree`)).data.volumes
     .find(volume => volume.id === batchVolume.id).chapters.map(({ id, title, content, summary }) => ({ id, title, content, summary }))
   const beforeBatch = await batchState()

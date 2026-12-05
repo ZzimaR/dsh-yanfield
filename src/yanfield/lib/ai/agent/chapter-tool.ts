@@ -1,4 +1,12 @@
-export function requestedChapterTool(message: string) {
+export const chapterOperations = [
+  "split_chapter", "move_chapter", "rename_chapter", "delete_chapter",
+  "merge_chapters", "move_chapter_blocks", "organize_chapters",
+] as const
+
+export type ChapterOperation = typeof chapterOperations[number]
+
+/** Read legacy command labels only when retrying a saved run without metadata. */
+export function legacyChapterOperation(message: string): ChapterOperation | undefined {
   const prefix = /^([^:\n：]+)[:：]/.exec(message.trimStart())?.[1].trim().toLowerCase()
   switch (prefix) {
     case "拆章":

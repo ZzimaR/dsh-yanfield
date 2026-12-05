@@ -8,6 +8,10 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "继续修改候选": "Revise proposal",
+  "追加到「{volume}」末尾": "Append to the end of {volume}",
+  "追加到未分卷末尾": "Append to the end of the ungrouped chapters",
+  "目标卷": "the selected volume",
   "执行记录": "Activity log",
   "工具状态": "Tool status",
   "已应用 {count} 项改动。": { one: "Applied {count} change.", other: "Applied {count} changes." },

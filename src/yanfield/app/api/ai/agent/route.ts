@@ -3,6 +3,7 @@ import { readBody, requireQueryParam } from "@/app/api/_lib/http";
 import { sseResponse, linkedSignal } from "../sse";
 import { runAgent } from "@/lib/ai/agent/run";
 import { listRuns } from "@/lib/ai/agent/store";
+import { chapterOperations } from "@/lib/ai/agent/chapter-tool";
 import type { AgentRequest } from "@/lib/ai/agent/types";
 import { MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "@/lib/types";
 import { z } from "zod";
@@ -18,6 +19,7 @@ export const POST=handle(async request=>{
     history:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(100000)})).max(50).optional(),
     snapshot:z.object({kind:z.enum(["world","character","location","foreshadow"]),id:z.string().nullable(),fields:z.record(z.string(),z.unknown())}).optional(),
     retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
+    chapterOperation:z.enum(chapterOperations).nullable().optional(),
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     selectionReference:z.object({chapterTitle:z.string().max(1000),from:z.number().int().nonnegative(),to:z.number().int().positive(),startLine:z.number().int().positive(),endLine:z.number().int().positive()}).optional(),

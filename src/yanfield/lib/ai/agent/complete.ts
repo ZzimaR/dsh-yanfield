@@ -18,19 +18,11 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
   const thinking = thinkingProfile(target.provider, target.model)
   const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
   const locale = request.locale ?? "zh"
-  const instruction = request.message.replace(/「[^」]*」|『[^』]*』|“[^”]*”|"[^"\n]*"|`[^`]*`/g, " ")
-  const han = instruction.match(/\p{Script=Han}/gu)?.length ?? 0
-  const english = instruction.match(/[A-Za-z]{2,}/g)?.length ?? 0
-  const authorLanguage = han >= 4 && han >= english ? "Chinese" : english >= 3 && english > han ? "English" : undefined
-  const languageReminder = authorLanguage
-    ? `\nThe author's current instruction is in ${authorLanguage}. Write all replies and new material in ${authorLanguage}, unless the author explicitly asks for a different language. Preserve names and verbatim quotations.`
-    : ""
-
   return async function* complete(messages: AiMessage[], options: {
     tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
   } = {}): AsyncGenerator<ProviderChunk> {
     const input = messages.map(message => message.role === "system" ? {
-      ...message, content: withLanguageDirective(message.content, locale) + languageReminder,
+      ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
     } : message)
     const thinkingLevel = options.shortWrite && thinking.options.some(option => option.value === "low")
       ? "low" : target.thinkingLevel

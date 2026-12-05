@@ -2,7 +2,7 @@ import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
-import { directoryNumberQuery, localChapterReference } from "./chapter-insertion"
+import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
@@ -24,12 +24,6 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return { id, title, volumeId, chapterNumber: index, chapterInVolume, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
   })
   const chapterPositions = new Map(directory.map(entry => [entry.id, entry]))
-  const explicit = localChapterReference(request.message)
-  const numberedChapterTarget = explicit &&
-    !/第[^，。；\n]{0,18}章|本章|当前章|\b(?:chapter\s+\d+|this chapter)\b/i.test(request.message.normalize("NFKC").replace(explicit.text, ""))
-    ? directory.find(item => item.volumeNumber === explicit.volume && item.chapterInVolume === explicit.chapter)
-      ?? { missing: true as const, volumeNumber: explicit.volume, chapterInVolume: explicit.chapter }
-    : undefined
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
@@ -228,7 +222,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, directory, numberedChapterTarget, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>
