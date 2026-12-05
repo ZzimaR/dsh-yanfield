@@ -28,8 +28,8 @@ export function assertChapterTitle(novelId: string, volumeId: string | null, tit
 export function chapterDependencies(id: string): string[] {
   const labels: string[] = []
   if (hasChapterVersions(id)) labels.push("章节版本历史")
-  if (get("SELECT id FROM chapter_blueprints WHERE chapter_id = ?", [id])) labels.push("章纲")
-  if (repo.getArchiveByChapter(id)) labels.push("故事档案")
+  if (repo.hasChapterBlueprintContent(id)) labels.push("章纲")
+  if (repo.hasArchiveByChapter(id)) labels.push("故事档案")
   if (get("SELECT id FROM foreshadows WHERE planted_chapter_id = ? OR payoff_chapter_id = ?", [id, id])) labels.push("伏笔")
   if (get("SELECT id FROM chat_sessions WHERE chapter_id = ?", [id])) labels.push("会话")
   return labels
@@ -139,7 +139,7 @@ export function applyChapterDirectoryAction(run: AgentRun, change: AgentChange) 
   if (saved) change.saved = { ...saved }
   if (action.kind !== "rename") {
     action.orderAfter = chapterPositions(run.novelId, actionVolumes(action))
-    repo.markArchivesStaleAfter(run.novelId, -1)
+    repo.markArchivesStaleAfter(run.novelId)
   } else {
     repo.markArchiveStale(source.id)
   }
@@ -162,7 +162,7 @@ export function undoChapterDirectoryAction(run: AgentRun, change: AgentChange) {
   if (action.kind === "delete") repo.restoreChapter(before)
   if (action.kind !== "rename") {
     repo.setChapterPositions(run.novelId, action.orderBefore)
-    repo.markArchivesStaleAfter(run.novelId, -1)
+    repo.markArchivesStaleAfter(run.novelId)
   }
   if (current && current.title !== before.title) {
     repo.updateChapter(before.id, { title: before.title })

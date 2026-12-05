@@ -102,7 +102,7 @@ export function applyChapterSplit(run: AgentRun, change: AgentChange) {
   change.state = "applied"
   split.saved = repo.getChapter(destination.id)
   split.orderAfter = chapterPositions(run.novelId, volumes)
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
 }
 
 export function undoChapterSplit(run: AgentRun, change: AgentChange) {
@@ -123,6 +123,6 @@ export function undoChapterSplit(run: AgentRun, change: AgentChange) {
   repo.setChapterPositions(run.novelId, split.orderBefore)
   const content = String(change.before!.content)
   repo.updateChapter(source.id, { content, wordCount: countWords(content) })
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
   change.state = "reverted"
 }

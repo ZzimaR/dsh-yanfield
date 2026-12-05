@@ -47,12 +47,13 @@ export const GET = handle(async (request) => {
   if (chapterId) {
     const chapter = repo.getChapter(chapterId);
     if (!chapter) return notFound("章节不存在");
-    const archive = repo.getArchiveByChapter(chapterId);
     // 同时带 novelId：返回整部作品的档案列表 + 本章档案，
     // 兼容写作台「档案」页签「优先本章档案、否则回退到最新一卷」的读取方式
     if (novelId && novelId === chapter.novelId) {
-      return ok({ item: archive ?? null, items: repo.listArchives(novelId) });
+      const items = repo.listArchives(novelId);
+      return ok({ item: items.find(archive => archive.chapterId === chapterId) ?? null, items });
     }
+    const archive = repo.getArchiveByChapter(chapterId);
     if (!archive) return ok({ item: null, items: [] });
     return ok({ ...archive, item: archive, items: [archive] });
   }

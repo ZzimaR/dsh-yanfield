@@ -134,7 +134,7 @@ function formatVolumeOutline(volumeId: ID): string {
 }
 
 function formatBlueprint(chapterId: ID): string {
-  const blueprint = getBlueprint(chapterId);
+  const blueprint = getBlueprint(chapterId, false);
   // 空白章纲（只有默认值）不占上下文，也不冒充「已规划」。
   const authored = Boolean(
     blueprint.goal || blueprint.pov || blueprint.conflict || blueprint.emotionalArc ||

@@ -566,35 +566,35 @@ export function demoChapterContent(index: number): string {
 
 export const DEMO_CHAPTERS: { title: string; content: string; summary: string; status: "draft" | "revising" | "done"; volumeIndex: number }[] = [
   {
-    title: "第一章 空信",
+    title: "空信",
     content: demoChapterContent(0),
     summary: "退潮提早，石阶上出现三封潮信，其中一封的收件人是周晚；他没有登记，小满离开后石阶上多了一只写着「自取」的纸船。",
     status: "done",
     volumeIndex: 0,
   },
   {
-    title: "第二章 税册",
+    title: "税册",
     content: demoChapterContent(1),
     summary: "顾衡来对账，指出账本比税册多一封信，限周晚明日交到税关；账本空白页出现一道像名字的水痕。",
     status: "done",
     volumeIndex: 0,
   },
   {
-    title: "第三章 纸船",
+    title: "纸船",
     content: demoChapterContent(2),
     summary: "小满送完信回来，提议趁涨潮前把那封信送到对岸旧码头，两人约定不拆，只送。",
     status: "revising",
     volumeIndex: 0,
   },
   {
-    title: "第四章 旧码头",
+    title: "旧码头",
     content: "",
     summary: "",
     status: "draft",
     volumeIndex: 1,
   },
   {
-    title: "第五章 回程",
+    title: "回程",
     content: "",
     summary: "",
     status: "draft",
@@ -641,7 +641,7 @@ export const DEMO_BLUEPRINTS: Omit<ChapterBlueprint, "id" | "chapterId" | "novel
 export function demoArchiveContent(): Omit<StoryArchive, "id" | "novelId" | "chapterId" | "createdAt" | "updatedAt">[] {
   return [
     {
-      chapterTitle: "第一章 空信",
+      chapterTitle: "空信",
       orderIndex: 1,
       chapterSummary: "退潮比账本早两刻。周晚登记了给孙掌柜的信和一封无寄件人的信，第三封收件人是他自己，他没有登记。小满取走孙掌柜的信后，石阶上多了一只纸船，沿口写着让记账人自取。",
       characterStates: [
@@ -659,7 +659,7 @@ export function demoArchiveContent(): Omit<StoryArchive, "id" | "novelId" | "cha
       model: "离线演示模式",
     },
     {
-      chapterTitle: "第二章 税册",
+      chapterTitle: "税册",
       orderIndex: 2,
       chapterSummary: "顾衡带人用税册核对渡口账本，认定多出一封未登记的信，限次日午时交到税关。他提到三年前夜船人数与陈伯的说法不一致。人走后，账本空白页出现像名字的水痕。",
       characterStates: [

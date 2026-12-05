@@ -63,9 +63,10 @@ type DropTarget =
   | { kind: "chapter"; volumeId: string | null; insertAt: number };
 
 /** 触屏没有 HTML5 拖拽，用指针下的 data-drop 行计算插入点。 */
-function dropFromPoint(x: number, y: number, drag: DragPayload | null): DropTarget | null {
-  if (!drag || typeof document === "undefined") return null;
-  const hit = document.elementFromPoint(x, y);
+function dropFromPoint(grip: HTMLElement, x: number, y: number, drag: DragPayload | null): DropTarget | null {
+  if (!drag) return null;
+  const root = grip.getRootNode();
+  const hit = (root instanceof ShadowRoot ? root : grip.ownerDocument).elementFromPoint(x, y);
   const row = hit?.closest("[data-drop]");
   if (!(row instanceof HTMLElement)) return null;
   const index = Number(row.dataset.index ?? "0");
@@ -115,10 +116,10 @@ export function ChapterTree({
   const dragRef = React.useRef<DragPayload | null>(null);
   const dropRef = React.useRef<DropTarget | null>(null);
 
-  const rememberDrop = (next: DropTarget): void => {
+  const rememberDrop = (next: DropTarget | null): void => {
     dropRef.current = next;
     setDrop((prev) => {
-      if (!prev) return next;
+      if (!prev || !next) return next;
       if (prev.kind !== next.kind || prev.insertAt !== next.insertAt) return next;
       if (prev.kind === "chapter" && next.kind === "chapter" && prev.volumeId !== next.volumeId) return next;
       return prev;
@@ -193,11 +194,11 @@ export function ChapterTree({
     },
     onPointerMove: (event: React.PointerEvent<HTMLSpanElement>) => {
       if (event.pointerType === "mouse" || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const next = dropFromPoint(event.clientX, event.clientY, dragRef.current);
-      if (next) rememberDrop(next);
+      rememberDrop(dropFromPoint(event.currentTarget, event.clientX, event.clientY, dragRef.current));
     },
     onPointerUp: (event: React.PointerEvent<HTMLSpanElement>) => {
-      if (event.pointerType === "mouse") return;
+      if (event.pointerType === "mouse" || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      dropRef.current = dropFromPoint(event.currentTarget, event.clientX, event.clientY, dragRef.current);
       finishTouchDrop();
     },
     onPointerCancel: (event: React.PointerEvent<HTMLSpanElement>) => {

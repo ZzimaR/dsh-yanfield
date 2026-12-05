@@ -8,7 +8,7 @@ import { estimateTokens, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
 import { createCompletion, messageTokens } from "./complete"
-import { requestedChapterTool } from "./chapter-tool"
+import { legacyChapterOperation } from "./chapter-tool"
 import { agentTools } from "./tools"
 import { organizeNotes } from "./changes"
 import { AGENT_INSTRUCTIONS } from "./instructions"
@@ -31,7 +31,9 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     assertRetryMessage(retry)
     const continuesCandidate = retry.requestContext?.continuesCandidate ??
       Boolean(retry.requestContext?.previousRunId && /^(?:请基于这份候选继续修改[：:]|(?:Please )?(?:keep editing|continue (?:editing|revising)) (?:this|the) (?:proposal|draft))/i.test(retry.request));
-    request = {...request, ...retry.requestContext, continuesCandidate, chapterId:retry.chapterId}
+    const savedOperation = retry.requestContext?.chapterOperation
+    const chapterOperation = savedOperation === undefined ? legacyChapterOperation(retry.request) : savedOperation
+    request = {...request, ...retry.requestContext, continuesCandidate, chapterOperation, chapterId:retry.chapterId}
   }
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
@@ -43,7 +45,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
   const started = Date.now()
   const run: AgentRun = {
-    id: uid("agent"), novelId: novel.id, chapterId: request.chapterId ?? null, request: request.message,
+    id: uid("agent"), novelId: novel.id, novelTitle: novel.title, chapterId: request.chapterId ?? null, request: request.message,
     status: "running", summary: "正在理解任务", error: "", steps: [], changes: [], references: [],
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: 0 },
     model: target.model, provider: target.provider.name, preview: "",
@@ -80,7 +82,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   run.requestContext = {
     chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
-    snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale,
+    snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale, chapterOperation: request.chapterOperation ?? null,
   }
   const action = { id: run.id, type: "agent-run" as const, label: "任务与改动", payload: { runId: run.id, requestContext: run.requestContext }, applied: false }
   if(request.sessionId) {
@@ -118,7 +120,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         throw new ApiError("原候选已不可继续修改，请打开最新候选", 409);
       }
       const workspace = openWorkspace(novel, request, config, run, priorRun)
-      const chapterTool = requestedChapterTool(request.message)
+      const chapterTool = request.chapterOperation
       const allowed = config.outlineOnly ? ["search", "read", "write", "edit_prose"]
         : chapterTool ? ["search", "read", chapterTool] : undefined;
       const tools = allowed ? agentTools.filter(tool => allowed.includes(tool.name)) : agentTools;
@@ -127,15 +129,15 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       const selectedToolInstruction = config.outlineOnly
         ? "\n本轮开启仅章纲。章节目录和章节读取只提供标题、位置和是否为空。读章纲获得内容。仅可追加现有章节或起草新章；不要改写已有正文，不要引用对话历史或整理正文资料。"
         : chapterTool
-        ? `\n本轮作者在输入开头指定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
+        ? `\n本轮作者选定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
       const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
       const context = {
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
-        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, selection,
-          numberedChapterTarget: workspace.numberedChapterTarget, mentions: request.mentions, snapshot: request.snapshot,
+        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, novelTitle: novel.title, selection,
+          mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
       const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)

@@ -19,6 +19,7 @@ import { builtinAiPricing } from "./ai/deepseek-pricing";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
 import { countWords } from "./ui/cn";
+import { BLUEPRINT_DEFAULTS, hasBlueprintContent } from "./blueprint";
 import { DEFAULT_APP_SETTINGS, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "./types";
 import type {
   AiFeature,
@@ -212,7 +213,7 @@ function volumeFromRow(r: Row): Volume {
 }
 
 export function listVolumes(novelId: ID): Volume[] {
-  return all<Row>("SELECT * FROM volumes WHERE novel_id = ? ORDER BY order_index, created_at", [novelId]).map(volumeFromRow);
+  return all<Row>("SELECT * FROM volumes WHERE novel_id = ? ORDER BY order_index, created_at, rowid", [novelId]).map(volumeFromRow);
 }
 
 export function getVolume(id: ID): Volume | undefined {
@@ -339,10 +340,10 @@ export function createChapter(
   input: { title?: string; volumeId?: ID | null; orderIndex?: number; content?: string } = {},
 ): Chapter {
   const now = nowIso();
-  const siblings = input.volumeId
-    ? all<Row>("SELECT * FROM chapters WHERE volume_id = ? ORDER BY order_index", [input.volumeId])
-    : all<Row>("SELECT * FROM chapters WHERE novel_id = ? ORDER BY order_index", [novelId]);
-  const count = siblings.length;
+  const { count, nextIndex } = get<{ count: number; nextIndex: number }>(
+    "SELECT COUNT(*) AS count, COALESCE(MAX(order_index), -1) + 1 AS nextIndex FROM chapters WHERE novel_id = ? AND volume_id IS ?",
+    [novelId, input.volumeId ?? null],
+  )!;
   const chapter: Chapter = {
     id: uid("ch"),
     novelId,
@@ -351,7 +352,7 @@ export function createChapter(
     content: input.content ?? "",
     summary: "",
     status: "draft",
-    orderIndex: input.orderIndex ?? count,
+    orderIndex: input.orderIndex ?? nextIndex,
     wordCount: countWords(input.content ?? ""),
     notes: "",
     createdAt: now,
@@ -369,7 +370,7 @@ export function restoreChapter(chapter: Chapter): void {
   );
 }
 
-function nextChapterStamp(previous: string): string {
+function nextUpdateStamp(previous: string): string {
   const previousMs = Date.parse(previous);
   return Number.isFinite(previousMs)
     ? new Date(Math.max(Date.now(), previousMs + 1)).toISOString()
@@ -379,7 +380,7 @@ function nextChapterStamp(previous: string): string {
 export function updateChapter(id: ID, data: Partial<Chapter>): Chapter {
   const current = getChapter(id);
   if (!current) throw new Error(`chapter not found: ${id}`);
-  patch("chapters", id, CHAPTER_COLS, data as Record<string, unknown>, [], true, nextChapterStamp(current.updatedAt));
+  patch("chapters", id, CHAPTER_COLS, data as Record<string, unknown>, [], true, nextUpdateStamp(current.updatedAt));
   const next = getChapter(id);
   if (!next) throw new Error(`chapter not found: ${id}`);
   return next;
@@ -407,7 +408,7 @@ export function moveChapter(id: ID, target: { volumeId?: ID | null; orderIndex?:
   const index = target.orderIndex === undefined ? siblings.length : Math.max(0, Math.min(target.orderIndex, siblings.length));
   siblings.splice(index, 0, id);
   tx(() => {
-    run("UPDATE chapters SET updated_at = ? WHERE id = ?", [nextChapterStamp(current.updatedAt), id]);
+    run("UPDATE chapters SET updated_at = ? WHERE id = ?", [nextUpdateStamp(current.updatedAt), id]);
     setChapterPositions(current.novelId, siblings.map((cid, orderIndex) => ({ id: cid, volumeId, orderIndex })));
   });
   return updateChapter(id, {});
@@ -424,12 +425,12 @@ export function getNovelTree(
   const volumes = listVolumes(novelId).map((v) => ({
     ...v,
     chapters: all<Row>(
-      `SELECT ${columns} FROM chapters WHERE novel_id = ? AND volume_id = ? ORDER BY order_index`,
+      `SELECT ${columns} FROM chapters WHERE novel_id = ? AND volume_id = ? ORDER BY order_index, created_at, id`,
       [novelId, v.id],
     ).map(chapterFromRow),
   }));
   const looseChapters = all<Row>(
-    `SELECT ${columns} FROM chapters WHERE novel_id = ? AND volume_id IS NULL ORDER BY order_index`,
+    `SELECT ${columns} FROM chapters WHERE novel_id = ? AND volume_id IS NULL ORDER BY order_index, created_at, id`,
     [novelId],
   ).map(chapterFromRow);
   return { novel, volumes, looseChapters };
@@ -527,7 +528,7 @@ function blueprintFromRow(r: Row): ChapterBlueprint {
     hooks: parseJson<string[]>(r.hooks, []),
     suspense: tensionOf(r.suspense),
     twist: tensionOf(r.twist),
-    targetWords: n(r.target_words, 2500),
+    targetWords: n(r.target_words, BLUEPRINT_DEFAULTS.targetWords),
     notes: s(r.notes),
     updatedAt: s(r.updated_at),
   };
@@ -540,11 +541,15 @@ export function getBlueprint(chapterId: ID, persist = true): ChapterBlueprint {
   const now = nowIso();
   const data: ChapterBlueprint = {
     id: persist ? uid("bp") : chapterId, chapterId, novelId: ch?.novelId ?? "", goal: "", pov: "", conflict: "",
-    emotionalArc: "", scenes: [], plotPoints: [], hooks: [], suspense: "medium", twist: "medium",
-    targetWords: 2500, notes: "", updatedAt: now,
+    emotionalArc: "", scenes: [], plotPoints: [], hooks: [], ...BLUEPRINT_DEFAULTS, notes: "", updatedAt: now,
   };
   if (persist) run("INSERT INTO chapter_blueprints (id,chapter_id,novel_id,updated_at) VALUES (?,?,?,?)", [data.id, chapterId, data.novelId, now]);
   return data;
+}
+
+/** Older read paths could create rows containing only the default values. */
+export function hasChapterBlueprintContent(chapterId: ID): boolean {
+  return hasBlueprintContent(getBlueprint(chapterId, false));
 }
 
 export function saveBlueprint(chapterId: ID, data: Partial<ChapterBlueprint>): ChapterBlueprint {
@@ -884,39 +889,67 @@ function archiveFromRow(r: Row): StoryArchive {
   };
 }
 
+function chapterNumbers(novelId: ID): Map<ID, number> {
+  const chapters = all<{ id: ID }>(`
+    SELECT c.id
+    FROM chapters c
+    LEFT JOIN volumes v ON v.id = c.volume_id AND v.novel_id = c.novel_id
+    WHERE c.novel_id = ? AND (c.volume_id IS NULL OR v.id IS NOT NULL)
+    ORDER BY c.volume_id IS NULL, v.order_index, v.created_at, v.rowid, c.order_index, c.created_at, c.id
+  `, [novelId]);
+  return new Map(chapters.map(({ id }, index) => [id, index + 1]));
+}
+
+function archiveWithChapterNumber(row: Row, numbers?: ReadonlyMap<ID, number>): StoryArchive {
+  const archive = archiveFromRow(row);
+  if (archive.chapterId) {
+    archive.orderIndex = (numbers ?? chapterNumbers(archive.novelId)).get(archive.chapterId) ?? archive.orderIndex;
+  }
+  return archive;
+}
+
 export function listArchives(novelId: ID): StoryArchive[] {
-  return all<Row>("SELECT * FROM story_archives WHERE novel_id = ? ORDER BY order_index, created_at", [novelId]).map(archiveFromRow);
+  const rows = all<Row>("SELECT * FROM story_archives WHERE novel_id = ? ORDER BY created_at, id", [novelId]);
+  if (!rows.length) return [];
+  const numbers = chapterNumbers(novelId);
+  return rows.map(row => archiveWithChapterNumber(row, numbers)).sort((left, right) => left.orderIndex - right.orderIndex);
+}
+
+export function hasArchiveByChapter(chapterId: ID): boolean {
+  return Boolean(get("SELECT 1 FROM story_archives WHERE chapter_id = ? LIMIT 1", [chapterId]));
 }
 
 export function getArchiveByChapter(chapterId: ID): StoryArchive | undefined {
   const row = get<Row>("SELECT * FROM story_archives WHERE chapter_id = ?", [chapterId]);
-  return row ? archiveFromRow(row) : undefined;
+  return row ? archiveWithChapterNumber(row) : undefined;
 }
 
 export function getArchive(id: ID): StoryArchive | undefined {
   const row = get<Row>("SELECT * FROM story_archives WHERE id = ?", [id]);
-  return row ? archiveFromRow(row) : undefined;
+  return row ? archiveWithChapterNumber(row) : undefined;
 }
 
 export function upsertArchive(
   input: Partial<StoryArchive> & { novelId: ID; chapterId: ID | null },
 ): StoryArchive {
-  const existing = input.chapterId ? getArchiveByChapter(input.chapterId) : undefined;
-  const now = nowIso();
-  if (existing) {
-    patch("story_archives", existing.id, ARCHIVE_COLS, input as Record<string, unknown>, [
-      "characterStates", "settingStates", "ledger", "timeline", "foreshadows", "conflicts",
-    ]);
-    return getArchive(existing.id)!;
-  }
+  const existing = input.chapterId
+    ? get<{ id: ID; updated_at: string }>("SELECT id, updated_at FROM story_archives WHERE chapter_id = ?", [input.chapterId])
+    : undefined;
   const chapter = input.chapterId ? getChapter(input.chapterId) : undefined;
-  const order = chapter ? n(get<{ c: number }>("SELECT COUNT(*) AS c FROM chapters WHERE novel_id = ? AND order_index <= ?", [input.novelId, chapter.orderIndex])?.c) : 0;
+  const orderIndex = chapter ? chapterNumbers(input.novelId).get(chapter.id) ?? 0 : input.orderIndex ?? 0;
+  if (existing) {
+    patch("story_archives", existing.id, ARCHIVE_COLS, { ...input, orderIndex }, [
+      "characterStates", "settingStates", "ledger", "timeline", "foreshadows", "conflicts",
+    ], true, nextUpdateStamp(existing.updated_at));
+    return archiveFromRow(get<Row>("SELECT * FROM story_archives WHERE id = ?", [existing.id])!);
+  }
+  const now = nowIso();
   const data: StoryArchive = {
     id: uid("arch"),
     novelId: input.novelId,
     chapterId: input.chapterId,
     chapterTitle: input.chapterTitle ?? chapter?.title ?? "",
-    orderIndex: input.orderIndex ?? order,
+    orderIndex,
     chapterSummary: input.chapterSummary ?? "",
     characterStates: input.characterStates ?? [],
     settingStates: input.settingStates ?? [],
@@ -943,11 +976,21 @@ export function deleteArchive(id: ID): void {
   run("DELETE FROM story_archives WHERE id = ?", [id]);
 }
 
-/** 当第 N 章被改动后，把后续章节的档案标记过期（AI 档案基于旧文本） */
-export function markArchivesStaleAfter(novelId: ID, chapterOrderIndex: number): void {
-  run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE novel_id = ? AND order_index > ? AND status = 'fresh'", [
-    nowIso(), novelId, chapterOrderIndex,
-  ]);
+/** 有章节时只失效全书目录中其后的档案；结构性操作可失效整部作品。 */
+export function markArchivesStaleAfter(novelId: ID, chapterId?: ID): void {
+  if (!chapterId) {
+    run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE novel_id = ? AND status = 'fresh'", [nowIso(), novelId]);
+    return;
+  }
+  const numbers = chapterNumbers(novelId);
+  const chapterNumber = numbers.get(chapterId);
+  if (chapterNumber === undefined) return;
+  const rows = all<Row>("SELECT * FROM story_archives WHERE novel_id = ? AND status = 'fresh'", [novelId]);
+  for (const row of rows) {
+    const archive = archiveWithChapterNumber(row, numbers);
+    if (archive.orderIndex <= chapterNumber) continue;
+    run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE id = ?", [nextUpdateStamp(archive.updatedAt), archive.id]);
+  }
 }
 
 /** 单章内容大幅变化时标记自身档案过期 */

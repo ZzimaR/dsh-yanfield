@@ -121,7 +121,7 @@ export function applyChapterPair(run: AgentRun, change: AgentChange) {
   change.saved = { ...writeContent(first.id, String(change.after.content), title) }
   change.appliedId = first.id
   change.state = "applied"
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
 }
 
 export function undoChapterPair(run: AgentRun, change: AgentChange) {
@@ -143,6 +143,6 @@ export function undoChapterPair(run: AgentRun, change: AgentChange) {
     writeContent(pair.second.id, pair.second.content)
   }
   writeContent(first.id, String(change.before!.content), String(change.before!.title))
-  repo.markArchivesStaleAfter(run.novelId, -1)
+  repo.markArchivesStaleAfter(run.novelId)
   change.state = "reverted"
 }

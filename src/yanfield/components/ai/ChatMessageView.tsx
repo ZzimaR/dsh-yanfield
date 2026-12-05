@@ -46,7 +46,7 @@ export interface ChatMessageViewProps {
   onApplyAction?: (action: AiAction) => void;
   pricing?: AiPricing;
   disableActions?:boolean;
-  onContinue?:(text:string, runId:string)=>void;
+  onContinue?:(runId:string)=>void;
   className?: string;
 }
 

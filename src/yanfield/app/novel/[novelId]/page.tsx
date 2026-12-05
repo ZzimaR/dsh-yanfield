@@ -72,9 +72,9 @@ export default function NovelOverviewPage() {
     const entries: ChapterEntry[] = [];
     volumes.forEach((volume, index) => {
       const volumeTitle = volumeLabel(volume.title, index + 1, tr);
-      volume.chapters.forEach((chapter) => entries.push({ chapter, volumeTitle }));
+      volume.chapters.forEach((chapter) => entries.push({ chapter, volumeTitle, chapterNumber: entries.length + 1 }));
     });
-    looseChapters.forEach((chapter) => entries.push({ chapter, volumeTitle: tr("未分卷") }));
+    looseChapters.forEach((chapter) => entries.push({ chapter, volumeTitle: tr("未分卷"), chapterNumber: entries.length + 1 }));
     return entries.sort((a, b) => b.chapter.updatedAt.localeCompare(a.chapter.updatedAt));
   }, [looseChapters, tr, volumes]);
 

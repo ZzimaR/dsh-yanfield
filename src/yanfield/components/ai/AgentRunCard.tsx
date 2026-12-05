@@ -66,7 +66,7 @@ export function FieldChange({before,after,format=display,wholeValue=false}:{befo
     <div className="whitespace-pre-wrap break-words rounded-md border-l-2 border-jade/35 bg-jade/[0.035] px-2.5 py-2 text-ink-2"><span className="mr-2 text-[10px] text-jade">{tr("改")}</span>{segments.filter(x=>x.type!=="del").map((s,i)=><span key={i} className={s.type==="add"?"bg-jade/15 text-jade":""}>{s.text}</span>)}</div>
   </div>;
 }
-export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,disabled=false,onContinue}:{runId:string;novelId:string;initial?:AgentRun;thought?:AgentThought;liveReply?:string;streaming?:boolean;disabled?:boolean;onContinue?:(text:string, runId:string)=>void}) {
+export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,disabled=false,onContinue}:{runId:string;novelId:string;initial?:AgentRun;thought?:AgentThought;liveReply?:string;streaming?:boolean;disabled?:boolean;onContinue?:(runId:string)=>void}) {
   const [run,setRun]=React.useState<AgentRun|undefined>(initial);
   const [error,setError]=React.useState("");
   const [expanded,setExpanded]=React.useState<string|null>(null);
@@ -192,7 +192,11 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       {c.chapterInsertion ? <p className="mt-1 text-[11px] text-ink-3">{tr(
         c.chapterInsertion.placement === "before" ? "插入到「{title}」之前" : "插入到「{title}」之后",
         { title: chapterLabel(c.chapterInsertion.anchorTitle, chapterPosition(chapterIds, c.chapterInsertion.anchorId), tr) },
-      )}</p> : null}
+      )}</p> : !c.before ? <p className="mt-1 text-[11px] text-ink-3">{
+        typeof c.after.volumeId === "string"
+          ? tr("追加到「{volume}」末尾", { volume: run.linkTitles?.[agentLinkKey("volume", c.after.volumeId)] ?? tr("目标卷") })
+          : tr("追加到未分卷末尾")
+      }</p> : null}
       <div className="my-2 flex items-center justify-between text-[10px] text-ink-4">
         <span>{run.model}</span>
         <span className="tabular-nums">{beforeWords?tr("{before} → {after} 字",{before:beforeWords,after:afterWords}):tr("{count} 字",{count:afterWords})}{beforeWords?tr("（{delta}）",{delta:`${delta>0?"+":""}${delta}`}):""}</span>
@@ -450,7 +454,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     </details>:null}
     {settled && !discussion && showBatchApply?<div className="mt-2 flex flex-wrap items-center gap-2">
       {pending.length?<Button variant="primary" size="sm" className="min-h-9 flex-1 justify-center shadow-none" loading={busy} disabled={disabled||!selected.length||selected.some(c=>fields[c.id]?.length===0)} onClick={()=>applySelection(selected)}>{tr("应用选中的 {count} 项",{count:selected.length})}{selected.some(c=>c.op==="delete")?tr("（含删除 {count}）",{count:selected.filter(c=>c.op==="delete").length}):""}</Button>:null}
-      {onContinue && ordinaryPending?<button type="button" className="text-[11px] text-ink-3 hover:text-accent" disabled={busy||disabled} onClick={()=>onContinue(tr("请基于这份候选继续修改："), runId)}>{tr("继续修改")}</button>:null}
+      {onContinue && ordinaryPending?<button type="button" className="text-[11px] text-ink-3 hover:text-accent" disabled={busy||disabled} onClick={()=>onContinue(runId)}>{tr("继续修改")}</button>:null}
     </div>:null}
     {confirmation?<ConfirmDialog open danger
       title={tr(confirmation.op==="delete"?(confirmation.changes.some(c => c.chapterPair?.kind === "merge") ? "确认合并章节" : "确认删除"):"丢弃此项")}

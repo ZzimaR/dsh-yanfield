@@ -3,7 +3,7 @@ import type { AgentReference, AgentRun } from "./types"
 const identifier = /`?\b(?:ch|change|char|world|loc|fore|bp|arch|outline|vol|nov|agent|chat|msg|step|thought|progress|log|preset|prov)_[a-f0-9]{20}\b`?/gi
 const identifierLink = new RegExp(`\\[([^\\]\\n]+)\\]\\(<?${identifier.source}>?\\)`, "gi")
 
-type ReplyRun = Pick<AgentRun, "changes" | "references" | "steps">
+type ReplyRun = Pick<AgentRun, "changes" | "references" | "steps"> & Partial<Pick<AgentRun, "novelId" | "novelTitle">>
 
 export function agentReplySources(text: string, run: ReplyRun): AgentReference[] {
   const sources = new Map<string, AgentReference>()
@@ -20,6 +20,7 @@ export function agentReplySources(text: string, run: ReplyRun): AgentReference[]
 
 export function formatAgentReply(text: string, run?: ReplyRun): string {
   const titles = new Map<string, string>()
+  if (run?.novelId && run.novelTitle) titles.set(run.novelId, run.novelTitle)
   for (const step of run?.steps ?? []) {
     for (const target of step.targets ?? []) if (target.title) titles.set(target.id, target.title)
   }

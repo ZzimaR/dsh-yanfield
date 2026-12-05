@@ -49,6 +49,7 @@ const proseTarget = {
   reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
 }
 const words = z.number().int().min(1).max(8000).optional()
+const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
 const inlineEdits = z.array(z.strictObject({
   original: z.string().min(1).max(4000).describe("Unique verbatim excerpt within one paragraph. With placement, supply the entire unambiguous top-level paragraph."),
@@ -60,15 +61,15 @@ export const proseSchema = z.discriminatedUnion("mode", [
     ...proseTarget, mode: z.literal("patch"), id,
     edits: inlineEdits,
   }),
-  z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words }),
-  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords }),
+  z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage }),
+  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, outputLanguage }),
   z.strictObject({
-    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords,
+    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, outputLanguage,
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
-    volumeId: id.nullable().optional(),
-    insert: z.strictObject({ anchorId: id, placement: z.enum(["before", "after"]) }).optional()
-      .describe("Required when inserting a new chapter relative to an existing chapter. The new chapter inherits that chapter’s volume."),
+    volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),
+    insert: z.strictObject({ placement: z.enum(["end", "before", "after"]), anchorId: id.optional() }).optional()
+      .describe("Required for new chapters. End appends; before/after requires anchorId."),
   }),
 ])
 export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id, reason })

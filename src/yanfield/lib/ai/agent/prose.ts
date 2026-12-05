@@ -3,7 +3,7 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
-import { insertionTitle, placementFromRequest } from "./chapter-insertion"
+import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
 import { applyProsePatches, editProse, prepareProseEdit, writerPlainText } from "./prose-edit"
@@ -34,10 +34,6 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const copiedPrior = draft && previous?.changes.includes(draft)
     const candidate = copiedPrior ? { ...structuredClone(draft), id: uid("change"), state: "pending" as const, supersededBy: undefined } : draft
     const actualId = candidate?.targetId ?? (candidate ? null : id ?? null)
-    const numberedTarget = workspace.numberedChapterTarget
-    if (actualId && numberedTarget && (!("id" in numberedTarget) || actualId !== numberedTarget.id)) {
-      throw new Error("请按指定的卷内章号选择正文")
-    }
     const seen = id ? workspace.observed.get(`chapter:${id}`) : undefined
     if (draft && !seen) throw new Error("修改前请先读取目标对象")
 
@@ -55,22 +51,18 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     let newTitle: string | undefined
     if (mode === "rewrite" && input.insert && id) throw new Error("插入位置仅用于新建章节")
     if (!id && mode === "rewrite") {
-      const position = placementFromRequest(request.message, run.chapterId, workspace.chapters.map(({ chapter }) => chapter.id))
-      const equivalent = input.insert && position.equivalentAfter &&
-        input.insert.anchorId === position.equivalentAfter && input.insert.placement === "after";
-      if (position.placement && (!position.anchorId || (input.insert && !equivalent &&
-          (input.insert.anchorId !== position.anchorId || input.insert.placement !== position.placement)))) {
-        throw new Error("请核对新章的插入位置")
-      }
-      const placement = position.placement && position.anchorId
-        ? { anchorId: position.anchorId, placement: position.placement } : input.insert
-      if (position.required && !placement) throw new Error("请核对新章的插入位置")
-      if (placement) {
+      const placement = input.insert
+      if (!placement) throw new Error("请为新章指定卷末或明确的插入位置")
+      if (placement.placement === "end") {
+        if (placement.anchorId) throw new Error("请核对新章的插入位置")
+        if (!input.volumeId && repo.listVolumes(novel.id).length) {
+          throw new Error("请为卷末新章指定目标卷")
+        }
+        validateLinks("chapter", { volumeId: input.volumeId }, novel.id, null)
+      } else {
         const anchor = workspace.chapters.find(({ chapter }) => chapter.id === placement.anchorId)?.chapter
         if (!anchor || (input.volumeId !== undefined && input.volumeId !== anchor.volumeId)) throw new Error("请核对新章的插入位置")
-        insertion = { ...placement, anchorTitle: anchor.title, volumeId: anchor.volumeId }
-      } else {
-        validateLinks("chapter", { volumeId: input.volumeId }, novel.id, null)
+        insertion = { anchorId: anchor.id, placement: placement.placement, anchorTitle: anchor.title, volumeId: anchor.volumeId }
       }
       newTitle = insertion ? insertionTitle(input.title, request.locale === "en" ? "New chapter" : "新章") : input.title
       const volumeId = insertion ? insertion.volumeId : input.volumeId ?? null
@@ -127,7 +119,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         tail: mode === "append" && !config.outlineOnly ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
-      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:config.outlineOnly?[]:novel.forbiddenWords,materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),preset: preset ? {
+      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:config.outlineOnly?[]:novel.forbiddenWords,materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,outputLanguage:input.outputLanguage,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),preset: preset ? {
         system: renderTemplate(preset.systemPrompt, presetVars),
         user: renderTemplate(preset.userTemplate, presetVars),
       } : undefined})

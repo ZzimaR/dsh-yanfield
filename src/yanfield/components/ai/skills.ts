@@ -10,6 +10,7 @@
  * - deai → 去 AI 味
  * - diagnose → 章节体检
  */
+import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
 import type { PromptPreset } from "@/lib/types";
 
 export interface SkillCard {
@@ -52,17 +53,17 @@ export const SKILL_CARDS: SkillCard[] = [
 export interface SkillOption {
   label: string;
   hint?: string;
-  prompt: string;
-  chapterOperation?: boolean;
+  prompt?: string;
+  chapterOperation?: ChapterOperation;
 }
 
 export const SKILL_OPTIONS: SkillOption[] = [
-  { label: "拆章", prompt: "拆章： ", chapterOperation: true, hint: "指定要拆的章节，以及新章从哪段开始" },
-  { label: "移动章节", prompt: "移动章节： ", chapterOperation: true, hint: "指定要移动的章节，以及放在哪一章的前面或后面" },
-  { label: "重命名章节", prompt: "重命名章节： ", chapterOperation: true, hint: "指定原章节名和新标题" },
-  { label: "删除章节", prompt: "删除章节： ", chapterOperation: true, hint: "指定要删除的整章，审阅后再确认" },
-  { label: "合并章节", prompt: "合并章节： ", chapterOperation: true, hint: "指定同一卷中相邻的两章" },
-  { label: "跨章移动段落", prompt: "跨章移动段落： ", chapterOperation: true, hint: "指定源章节、要移走的段落和插入位置" },
-  { label: "批量整理章节", prompt: "批量整理章节： ", chapterOperation: true, hint: "一次整理目录、标题、摘要或已拆章的重复章尾" },
+  { label: "拆章", chapterOperation: "split_chapter", hint: "指定要拆的章节，以及新章从哪段开始" },
+  { label: "移动章节", chapterOperation: "move_chapter", hint: "指定要移动的章节，以及放在哪一章的前面或后面" },
+  { label: "重命名章节", chapterOperation: "rename_chapter", hint: "指定原章节名和新标题" },
+  { label: "删除章节", chapterOperation: "delete_chapter", hint: "指定要删除的整章，审阅后再确认" },
+  { label: "合并章节", chapterOperation: "merge_chapters", hint: "指定同一卷中相邻的两章" },
+  { label: "跨章移动段落", chapterOperation: "move_chapter_blocks", hint: "指定源章节、要移走的段落和插入位置" },
+  { label: "批量整理章节", chapterOperation: "organize_chapters", hint: "一次整理目录、标题、摘要或已拆章的重复章尾" },
   ...SKILL_CARDS.map((skill) => ({ label: skill.label, hint: skill.description, prompt: skill.prompt })),
 ];

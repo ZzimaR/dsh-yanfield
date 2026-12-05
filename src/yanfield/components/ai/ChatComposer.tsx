@@ -27,7 +27,7 @@ import {
 import { Button, Dropdown, IconButton, Kbd, Segmented, type DropdownItem } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
-import { requestedChapterTool } from "@/lib/ai/agent/chapter-tool";
+import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
 import type { MentionRef, MentionOption, PanelMode } from "./types";
 import { MENTION_TYPE_LABEL } from "./utils";
 import { STYLE_OPTIONS } from "./styles";
@@ -65,6 +65,9 @@ export interface ChatComposerProps {
   /** 设定卡交给助手时带上的任务芯片，发送前可删 */
   task?: { label: string } | null;
   onClearTask?: () => void;
+  target?: { label: string };
+  onClearTarget?: () => void;
+  onChapterOperation?: (operation: ChapterOperation) => void;
   /** 外部聚焦信号（编辑器 Alt+J），值变化时聚焦输入框 */
   focusSignal?: number;
   className?: string;
@@ -101,6 +104,9 @@ export function ChatComposer({
   skillOptions,
   task = null,
   onClearTask,
+  target,
+  onClearTarget,
+  onChapterOperation,
   focusSignal,
   className,
 }: ChatComposerProps) {
@@ -218,16 +224,14 @@ export function ChatComposer({
     const el = textareaRef.current;
     const caret = el?.selectionStart ?? value.length;
     const start = slash.open ? Math.max(0, Math.min(slash.start, value.length)) : caret;
-    const prompt = tr(option.prompt);
-    const draft = value.slice(0, start) + value.slice(caret);
-    const nextValue = option.chapterOperation
-      ? prompt + (requestedChapterTool(draft) ? draft.replace(/^\s*[^:\n：]+[:：]\s*/, "") : draft.trimStart())
-      : `${value.slice(0, start)}${prompt}${value.slice(caret)}`;
+    const prompt = option.prompt ? tr(option.prompt) : "";
+    const nextValue = value.slice(0, start) + prompt + value.slice(caret);
+    if (option.chapterOperation) onChapterOperation?.(option.chapterOperation);
     onChange(nextValue);
     setSlash({ open: false, query: "", start: 0 });
     window.requestAnimationFrame(() => {
       el?.focus();
-      const next = option.chapterOperation ? nextValue.length : start + prompt.length;
+      const next = start + prompt.length;
       el?.setSelectionRange(next, next);
     });
   };
@@ -372,16 +376,18 @@ export function ChatComposer({
       ) : null}
 
       <div className="rounded-2xl border border-line-strong/70 bg-paper/45 px-3 py-2.5 shadow-[0_3px_16px_-12px_rgba(32,29,24,0.15)] transition-colors duration-150 focus-within:border-jade/45 focus-within:ring-2 focus-within:ring-jade/5 dark:bg-paper/50">
-        {task ? (
+        {task || target ? (
           <div className="mb-1.5 flex flex-wrap gap-1">
-            <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-paper px-2 py-0.5 text-[11px] text-ink-2">
-              <span className="truncate">{tr("任务：{label}", { label: tr(task.label) })}</span>
-              {onClearTask ? (
-                <button type="button" aria-label={tr("移除任务")} onClick={onClearTask} className="shrink-0 text-ink-4 hover:text-danger">
+            {[{ item: task, clear: onClearTask }, { item: target, clear: onClearTarget }].map(({ item, clear }, index) => item ? (
+              <span key={index} className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-paper px-2 py-0.5 text-[11px] text-ink-2">
+              <span className="truncate">{tr("任务：{label}", { label: tr(item.label) })}</span>
+              {clear ? (
+                <button type="button" aria-label={tr("移除任务")} onClick={clear} className="shrink-0 text-ink-4 hover:text-danger">
                   <X className="size-3" />
                 </button>
               ) : null}
-            </span>
+              </span>
+            ) : null)}
           </div>
         ) : null}
         <div className="mb-1 flex items-center justify-between gap-2">

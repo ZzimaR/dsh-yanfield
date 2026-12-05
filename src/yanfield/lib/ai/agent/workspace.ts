@@ -2,7 +2,7 @@ import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-utils"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
-import { directoryNumberQuery, localChapterReference } from "./chapter-insertion"
+import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { patchSchemas } from "./schema"
@@ -24,12 +24,6 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return { id, title, volumeId, chapterNumber: index, chapterInVolume, volumeNumber: volumeId ? volumeNumbers.get(volumeId) ?? null : null }
   })
   const chapterPositions = new Map(directory.map(entry => [entry.id, entry]))
-  const explicit = localChapterReference(request.message)
-  const numberedChapterTarget = explicit &&
-    !/第[^，。；\n]{0,18}章|本章|当前章|\b(?:chapter\s+\d+|this chapter)\b/i.test(request.message.normalize("NFKC").replace(explicit.text, ""))
-    ? directory.find(item => item.volumeNumber === explicit.volume && item.chapterInVolume === explicit.chapter)
-      ?? { missing: true as const, volumeNumber: explicit.volume, chapterInVolume: explicit.chapter }
-    : undefined
   const chapterIndex = chapters.find(entry => entry.chapter.id === run.chapterId)?.index ?? null
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
@@ -159,9 +153,11 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     let row: Fields | null
     if (kind === "archive") {
       if (config.outlineOnly) throw new ApiError("仅章纲模式下无法读取或修改此类资料", 400);
-      const chapterId = repo.getArchive(id)?.chapterId ?? id
-      const chapter = chapters.find(entry => entry.chapter.id === chapterId)
-      const archive = chapter && repo.getArchiveByChapter(chapter.chapter.id)
+      const directChapter = chapters.find(entry => entry.chapter.id === id)
+      const byArchiveId = directChapter ? undefined : repo.getArchive(id)
+      const chapter = directChapter ?? chapters.find(entry => entry.chapter.id === byArchiveId?.chapterId)
+      const chapterId = chapter?.chapter.id ?? id
+      const archive = chapter && (byArchiveId ?? repo.getArchiveByChapter(chapterId))
       const explicit = mentioned("archive", id) || Boolean(archive && mentioned("archive", archive.id))
       if (!config.includeArchives && !explicit) throw new ApiError("故事档案已在上下文设置中关闭", 400)
       if (!chapter) throw new ApiError("档案查询需要本作品的章节 ID，请从章节目录选择", 400)
@@ -226,7 +222,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, numberedChapterTarget, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

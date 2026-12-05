@@ -91,10 +91,10 @@ export function builtinPresetForFeature(feature: AiFeature): BuiltinPresetDef {
 
 /** 不依赖界面语言：作者用什么语言写，就用什么语言回。 */
 const LANGUAGE_DIRECTIVE =
-  "\n\n语言要求：始终使用作者最后一条消息所用的语言写作与回复；作者用英文时用英文，用中文时用中文，不要擅自翻译成第三种语言。";
+  "\n\n语言要求：按作者指定的语言写作与回复。未指定时沿用本轮作者指令的语言，排除引文、素材和工具回执。";
 
 const LANGUAGE_DIRECTIVE_EN =
-  "\n\nLanguage: always write and reply in the language of the author's last message. If the author writes in English, answer in English; if in Chinese, answer in Chinese. Do not translate into a third language.";
+  "\n\nLanguage: always write and reply in the language the author explicitly requests, or the language of their current instruction. Ignore quotations, reference materials, and tool results when choosing the language.";
 
 export function withLanguageDirective(prompt: string, locale: "zh" | "en"): string {
   if (locale === "en") return prompt.includes("Language: always write") ? prompt : prompt + LANGUAGE_DIRECTIVE_EN;

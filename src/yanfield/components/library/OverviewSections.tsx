@@ -23,6 +23,7 @@ import { cn, formatRelativeTime, formatWords } from "@/lib/ui/cn";
 export interface ChapterEntry {
   chapter: ChapterSummary;
   volumeTitle: string;
+  chapterNumber: number;
 }
 
 /* ============================== 统计卡 ============================== */
@@ -265,7 +266,7 @@ export function RecentChaptersCard({ chapters, editorBase }: RecentChaptersCardP
         </p>
       ) : (
         <ul className="mt-2 divide-y divide-line/70">
-          {chapters.map(({ chapter, volumeTitle }) => (
+          {chapters.map(({ chapter, volumeTitle, chapterNumber }) => (
             <li key={chapter.id}>
               <Link
                 href={`${editorBase}?chapterId=${chapter.id}`}
@@ -275,7 +276,7 @@ export function RecentChaptersCard({ chapters, editorBase }: RecentChaptersCardP
                   aria-hidden
                   className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-surface-2 text-[10px] text-ink-3"
                 >
-                  {chapter.orderIndex + 1}
+                  {chapterNumber}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] text-ink group-hover:text-accent">{chapter.title}</span>

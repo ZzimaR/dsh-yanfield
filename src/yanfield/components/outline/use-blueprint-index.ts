@@ -11,6 +11,7 @@
 import * as React from "react";
 import { useApi, useDataChanged } from "@/lib/client/api";
 import type { Chapter, ChapterBlueprint, ID } from "@/lib/types";
+import { hasBlueprintContent } from "@/lib/blueprint";
 
 export interface BlueprintIndex {
   /** 已填写过章纲的章节 id */
@@ -21,22 +22,6 @@ export interface BlueprintIndex {
   /** 参与统计的章节数 */
   total: number;
   loading: boolean;
-}
-
-export function hasBlueprintContent(blueprint: ChapterBlueprint): boolean {
-  return Boolean(
-    blueprint.goal?.trim() ||
-      blueprint.conflict?.trim() ||
-      blueprint.emotionalArc?.trim() ||
-      blueprint.scenes?.length ||
-      blueprint.plotPoints?.length ||
-      blueprint.hooks?.length ||
-      blueprint.pov?.trim() ||
-      blueprint.notes?.trim() ||
-      blueprint.targetWords !== 2500 ||
-      blueprint.suspense !== "medium" ||
-      blueprint.twist !== "medium",
-  );
 }
 
 const refreshTopics = ["agent", "blueprint", "blueprint-review"]

@@ -152,16 +152,22 @@ export interface AiPanelProps {
   className?: string;
 }
 
+type ComposerTarget =
+  | { kind: "candidate"; runId: string }
+  | { kind: "operation"; operation: NonNullable<AgentRequest["chapterOperation"]> };
+
 interface ComposerDraft {
   text: string;
-  continuation?: { runId: string; prefix: string };
+  target?: ComposerTarget | null;
 }
 
 function readComposerDraft(key: string): ComposerDraft | undefined {
   try {
     const raw = window.sessionStorage.getItem(key);
-    const value = raw ? JSON.parse(raw) as ComposerDraft : undefined;
-    return typeof value?.text === "string" ? value : undefined;
+    const value = raw ? JSON.parse(raw) as ComposerDraft & { continuation?: { runId: string } } : undefined;
+    if (typeof value?.text !== "string") return;
+    const target = value.target ?? (value.continuation ? { kind: "candidate" as const, runId: value.continuation.runId } : null);
+    return { text: value.text, target };
   } catch {
     return;
   }
@@ -326,7 +332,7 @@ export function AiPanel({
   const codexAbortRef = React.useRef<AbortController | null>(null);
   const editAbortRef = React.useRef<AbortController | null>(null);
   const agentRunIdRef = React.useRef(0);
-  const continuations = React.useRef<Record<string, ComposerDraft["continuation"]>>({});
+  const [targets, setTargets] = React.useState<Record<string, ComposerTarget | null>>({});
   const agentRunTabKeyRef = React.useRef<string | null>(null);
   React.useEffect(
     () => {
@@ -350,18 +356,16 @@ export function AiPanel({
   const draftStorageKey = chat.activeTab.sessionId ? `${draftsKey}:${chat.activeTab.sessionId}` : undefined;
   const persistedDraft = draftStorageKey ? readComposerDraft(draftStorageKey) : undefined;
   const draft = drafts[activeKey] ?? persistedDraft?.text ?? "";
+  const composerTarget = activeKey in targets ? targets[activeKey] : persistedDraft?.target;
   React.useEffect(() => {
-    if (!draftStorageKey || drafts[activeKey] === undefined) return;
-    const continuation = continuations.current[activeKey] ?? readComposerDraft(draftStorageKey)?.continuation;
+    if (!draftStorageKey || (drafts[activeKey] === undefined && !(activeKey in targets))) return;
     try {
-      if (draft) window.sessionStorage.setItem(draftStorageKey, JSON.stringify({
-        text: draft, continuation: continuation && draft.startsWith(continuation.prefix) ? continuation : undefined,
-      }));
+      if (draft || composerTarget) window.sessionStorage.setItem(draftStorageKey, JSON.stringify({ text: draft, target: composerTarget }));
       else window.sessionStorage.removeItem(draftStorageKey);
     } catch {
       // Keep the current conversation draft in memory when storage is unavailable.
     }
-  }, [activeKey, draft, drafts, draftStorageKey]);
+  }, [activeKey, draft, drafts, draftStorageKey, targets, composerTarget]);
 
   const setDraft = React.useCallback(
     (value: string) => setDrafts((prev) => ({ ...prev, [activeKey]: value })),
@@ -490,7 +494,7 @@ export function AiPanel({
 
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
-  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage) => {
+  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null) => {
     if (!text.trim() || chat.streaming || sendingRef.current) return;
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
@@ -527,9 +531,10 @@ export function AiPanel({
     const history = historyMessages.filter(m=>m.status!=="streaming").slice(-10).map(m=>({role:m.role,content:m.content}));
     const previous = [...(retryMessage ? [retryMessage] : chat.activeTab.messages)].reverse().flatMap(m=>m.actions).find(a=>a.type==="agent-run");
     const lastRunId = previous && typeof previous.payload==="object" && previous.payload ? (previous.payload as {runId?:string}).runId : undefined;
-    const chosen = continuations.current[originalKey] ?? persistedDraft?.continuation;
-    const continuesCandidate = Boolean(!retryMessage && chosen && text.startsWith(chosen.prefix));
-    const previousRunId = continuesCandidate ? chosen?.runId : lastRunId;
+    const candidate = !retryMessage && target?.kind === "candidate" ? target : undefined;
+    const continuesCandidate = Boolean(candidate);
+    const previousRunId = candidate?.runId ?? lastRunId;
+    const chapterOperation = !retryMessage && target?.kind === "operation" ? target.operation : undefined;
     const references=requestContext.mentions;
     const attached=referenceSnapshots[originalKey];
     const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
@@ -545,7 +550,7 @@ export function AiPanel({
     editAbortRef.current=controller;
     agentRunTabKeyRef.current=originalKey;
     if (!retryMessage) {
-      delete continuations.current[originalKey];
+      setTargets(prev => ({ ...prev, [originalKey]: null }));
       setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
     }
     let currentRun:AgentRun|undefined;
@@ -570,7 +575,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset}, {
+      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -645,14 +650,14 @@ export function AiPanel({
         await chat.endExchange({persist:!sessionId});
       }
     }
-  },[bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,persistedDraft,setDraft,setMentions,toast,tr]);
+  },[bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,toast,tr]);
   React.useEffect(()=>{
     const text=pendingAutoSendRef.current;
     if(!text||chat.streaming)return;
     pendingAutoSendRef.current=null;
     void sendAgent(text);
   },[task,sendAgent,chat.streaming]);
-  const handleSend=React.useCallback(()=>sendAgent(draft.trim()),[sendAgent,draft]);
+  const handleSend=React.useCallback(()=>sendAgent(draft.trim(), undefined, composerTarget),[sendAgent,draft,composerTarget]);
   const sendAgentRef=React.useRef(sendAgent);
   sendAgentRef.current=sendAgent;
   const handleRetry=React.useCallback((message:UIMessage)=>{
@@ -685,9 +690,8 @@ export function AiPanel({
     }
     chat.closeSession(sessionId);
   }, [chat.closeSession, chat.tabs]);
-  const handleContinue = React.useCallback((text: string, runId: string) => {
-    continuations.current[activeTabKeyRef.current] = { runId, prefix: text };
-    setDrafts((prev) => ({ ...prev, [activeTabKeyRef.current]: text }));
+  const handleContinue = React.useCallback((runId: string) => {
+    setTargets(prev => ({ ...prev, [activeTabKeyRef.current]: { kind: "candidate", runId } }));
     setFocusSignal((value) => value + 1);
   }, []);
 
@@ -1100,6 +1104,10 @@ export function AiPanel({
           style={style}
           onStyleChange={handleStyleChange}
           skillOptions={SKILL_OPTIONS}
+          target={composerTarget ? { label: composerTarget.kind === "candidate" ? "继续修改候选"
+            : SKILL_OPTIONS.find(option => option.chapterOperation === composerTarget.operation)?.label ?? "技能" } : undefined}
+          onClearTarget={() => setTargets(prev => ({ ...prev, [activeKey]: null }))}
+          onChapterOperation={operation => setTargets(prev => ({ ...prev, [activeKey]: { kind: "operation", operation } }))}
           task={task}
           onClearTask={() => setTask(null)}
           modelSlot={

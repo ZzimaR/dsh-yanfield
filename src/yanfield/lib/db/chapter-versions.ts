@@ -71,7 +71,7 @@ export function restoreChapterVersion(chapterId: string, versionId: string, expe
     const restored = repo.updateChapter(chapterId, { content: version.content, wordCount: countWords(version.content) })
     repo.markArchiveStale(chapterId)
     // Directory order can span volumes with the same local chapter indexes.
-    repo.markArchivesStaleAfter(chapter.novelId, -1)
+    repo.markArchivesStaleAfter(chapter.novelId)
     return restored
   })
 }

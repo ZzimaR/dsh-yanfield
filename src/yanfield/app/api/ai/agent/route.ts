@@ -3,6 +3,7 @@ import { readBody, requireQueryParam } from "@/app/api/_lib/http";
 import { sseResponse, linkedSignal } from "../sse";
 import { runAgent } from "@/lib/ai/agent/run";
 import { listRuns } from "@/lib/ai/agent/store";
+import { chapterOperations } from "@/lib/ai/agent/chapter-tool";
 import type { AgentRequest } from "@/lib/ai/agent/types";
 import { MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "@/lib/types";
 import { z } from "zod";
@@ -18,6 +19,7 @@ export const POST=handle(async request=>{
     history:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(100000)})).max(50).optional(),
     snapshot:z.object({kind:z.enum(["world","character","location","foreshadow"]),id:z.string().nullable(),fields:z.record(z.string(),z.unknown())}).optional(),
     retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
+    chapterOperation:z.enum(chapterOperations).nullable().optional(),
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     selectionReference:z.object({chapterTitle:z.string().max(1000),from:z.number().int().nonnegative(),to:z.number().int().positive(),startLine:z.number().int().positive(),endLine:z.number().int().positive()}).optional(),
@@ -32,7 +34,12 @@ export const POST=handle(async request=>{
       customInstruction:z.string().max(12000),
     }).partial().optional(),
   }).safeParse(body);
-  if(!params.success)throw new ApiError("任务参数无效："+params.error.issues[0].message,400);
+  if (!params.success) {
+    const issue = params.error.issues[0]
+    const field = issue.path[0]
+    console.warn("[yanfield] invalid agent request:", issue.path.join(".") || "(root)", issue.code)
+    throw new ApiError(field === "chapterOperation" ? "所选章节操作无效" : "任务参数无效", 400)
+  }
   const parsed=params.data;
   return sseResponse(signal=>runAgent({...parsed,agentId:parsed.agentId as AgentRequest["agentId"]},linkedSignal(request,signal)));
 });

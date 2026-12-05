@@ -29,6 +29,20 @@ const MAX_CALLS = 60
 const writingTools = new Set(["write", "edit_prose", "delete", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters"])
 const REASON_ERROR = "改动原因须逐字引用本轮作者指令，请核对后重试"
 
+const REPLY_LANGUAGE_RULE =
+  "Reply in the language of the author's instruction in current.request. Follow any explicit reply language in that full request. authorRequest is a reminder excerpt. Quoted titles, names, reference material, and tool results do not change the reply language. Preserve names as written."
+
+// Repeat the author's own words next to the reply so the model judges the language itself;
+// a long tool exchange in another language otherwise pulls the final reply away from it.
+function replyLanguage(request: string) {
+  const authorRequest = request.length <= 400 ? request : request.slice(0, 200) + "\n…\n" + request.slice(-200)
+  const instruction = request.replace(/「[^」]*」|『[^』]*』|《[^》]*》|“[^”]*”|"[^"]*"|`[^`]*`/g, " ")
+  const englishWords = instruction.match(/\b(?:the|this|that|it|with|from|what|please|could|would|should|write|read|summarize|explain|describe|shorten|draft|chapter)\b/gi)
+  const english = !/\p{Script=Han}/u.test(instruction) && (englishWords?.length ?? 0) >= 2
+  const rule = english ? "Reply in English. An explicit reply language in current.request takes precedence. Preserve names as written." : REPLY_LANGUAGE_RULE
+  return { rule, authorRequest }
+}
+
 function target(change: AgentChange) {
   return { kind: change.kind, id: change.targetId ?? change.id, title: change.title, changeId: change.id }
 }
@@ -57,6 +71,7 @@ export async function* runTools(input: {
 }): AsyncGenerator<AiStreamEvent> {
   const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, allowedTools, retire } = input
   const initial = messages.length
+  const replyInstruction = replyLanguage(request.message)
   const failures = new Map<string, Failure>()
   const attempts = new Map<string, number>()
   const unavailableArchives = new Map<string, Fields>()
@@ -412,11 +427,15 @@ export async function* runTools(input: {
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     signal?.throwIfAborted()
-    const outstanding: AiMessage[] = failures.size ? [{
-      role: "user", content: JSON.stringify({ unresolvedTools: [...failures.values()].slice(0, 20) }),
-    }] : []
+    const reminder: AiMessage = {
+      role: "user",
+      content: JSON.stringify({
+        unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
+        replyInstruction,
+      }),
+    }
     if (budget > 0) {
-      const overhead = outstanding.reduce((sum, message) => sum + messageTokens(message), toolTokens)
+      const overhead = toolTokens + messageTokens(reminder)
       while (messages.reduce((sum, message) => sum + messageTokens(message), overhead) > budget) {
         // Remove an old tool exchange as a unit. Keep its reads near the most recent turn.
         const next = messages.findIndex((message, index) => index > initial && message.role === "assistant")
@@ -428,7 +447,7 @@ export async function* runTools(input: {
     let reasoning = ""
     let calls: NativeToolCall[] = []
     try {
-      for await (const chunk of streamThoughts(run, complete([...messages, ...outstanding], { tools: true }))) {
+      for await (const chunk of streamThoughts(run, complete([...messages, reminder], { tools: true }))) {
         if (chunk.type === "agent-thinking") yield chunk
         if (chunk.type === "delta") {
           text += chunk.text

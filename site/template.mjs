@@ -64,10 +64,10 @@ function mock(c) {
     )
     .join("")
   return `<div class="deskmock" data-mini data-state="pending" data-msg-kept="${esc(p.kept)}" data-msg-reverted="${esc(p.reverted)}" data-msg-pending="${esc(p.pending)}" role="group" aria-label="${esc(p.region)}">
-  <div class="m-top"><span class="m-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="m-crumb" lang="zh-Hans">${sampleBook.title} · 第一卷 · 退潮 · 第一章 空信</span><span class="m-saved">${p.saved}</span></div>
+  <div class="m-top"><span class="m-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="m-crumb" lang="zh-Hans">${sampleBook.title} · 第一卷 · 退潮 · 空信</span><span class="m-saved">${p.saved}</span></div>
   <div class="m-body">
     <div class="m-side"><div class="m-tabs">${p.tabs.map((t, i) => `<span class="${i === 0 ? "is-on" : ""}">${t}</span>`).join("")}</div><ul class="m-tree" lang="zh-Hans">${tree}</ul></div>
-    <div class="m-page" lang="zh-Hans"><h3>第一章 空信</h3><p class="m-meta">319 ${esc(p.words)}</p><p class="m-prose">${segs(demoParas[0])}</p><p class="m-prose m-faint">周晚把油布账本摊在石阶上，数了数刚冒出来的信。三封。</p></div>
+    <div class="m-page" lang="zh-Hans"><h3>空信</h3><p class="m-meta">319 ${esc(p.words)}</p><p class="m-prose">${segs(demoParas[0])}</p><p class="m-prose m-faint">周晚把油布账本摊在石阶上，数了数刚冒出来的信。三封。</p></div>
     <div class="m-ai"><p class="m-ai-title">${p.assistant}</p><p class="m-bubble">${p.request}</p>
       <div class="m-card"><p class="m-card-title" data-mini-status role="status">${p.pending}</p>
         <div class="m-card-actions js-only"><button type="button" data-mini-act="keep">${p.keep}</button><button type="button" data-mini-act="revert">${p.revert}</button></div></div></div>

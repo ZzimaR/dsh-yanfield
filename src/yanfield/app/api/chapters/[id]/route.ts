@@ -48,7 +48,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     const next = repo.updateChapter(params.id, patch);
     if (typeof patch.content === "string" && patch.content !== current.content) {
       repo.markArchiveStale(params.id);
-      repo.markArchivesStaleAfter(current.novelId, current.orderIndex);
+      repo.markArchivesStaleAfter(current.novelId, current.id);
     }
     return ok(next);
   });

@@ -379,7 +379,8 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       }
       let saved=write(change.kind,target||null,value.novelId,patch);
       if (change.chapterInsertion) {
-        placeInsertedChapter(value.novelId, String(saved.id), change.chapterInsertion);
+        placeInsertedChapter(value, change, String(saved.id));
+        change.orderedInsertion = true;
         saved = readEntity("chapter", String(saved.id), value.novelId)!;
         patch.orderIndex = saved.orderIndex;
       }
@@ -420,7 +421,7 @@ export function undoChanges(id: string): AgentRun {
       } else {
         if (c.kind==="chapter") {
           if (chapterDependencies(c.appliedId).length) throw new ApiError("新章已有后续关联资料，请先处理关联后再撤回",409);
-          const remaining = c.chapterInsertion ? checkInsertionUndo(value.novelId, c) : undefined;
+          const remaining = c.chapterInsertion ? checkInsertionUndo(value, c) : undefined;
           repo.deleteChapter(c.appliedId);
           if (remaining) reindexChapters(value.novelId, remaining);
         } else if (c.kind==="world") {

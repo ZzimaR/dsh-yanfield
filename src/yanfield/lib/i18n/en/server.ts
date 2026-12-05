@@ -10,6 +10,10 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "请为新章指定卷末或明确的插入位置": "Specify the end of a volume or an exact insertion point for the new chapter.",
+  "当前模型的上下文容量未知，无法提取超过 12,000 个字符的章节。请更换模型或拆分本章。": "This model’s context window is unknown. To extract an archive from a chapter over 12,000 characters, switch models or split the chapter.",
+  "完整正文超出当前提取可用的上下文预算。请提高预算、更换模型或拆分本章。": "The full chapter exceeds the context budget available for archive extraction. Increase the budget, switch models, or split the chapter.",
+  "提取期间正文或档案发生了变化。请查看最新内容后重新提取。": "The manuscript or archive changed during extraction. Review the latest version and try again.",
   "段内修改未匹配，已找到可核对的重复章尾": "The inline edit did not match. A duplicated chapter ending is available for review.",
   "段内修改没有匹配到唯一的原文": "The inline edit did not match a unique excerpt.",
   "未找到可安全截去的重复章尾，请核对两章正文": "No duplicate ending could be safely removed. Review both chapters.",
@@ -78,7 +82,7 @@ export const server: Record<string, TranslateValue> = {
   "局部修改范围重叠，请合并后重试": "The edits overlap. Combine them and try again.",
   "局部修改需要指定已读取的章节或正文候选": "Read the target chapter or draft before making a local edit.",
   "这项请求只涉及局部修改，请用 patch 引用原句并提供替换文字": "For this local edit, quote the original text and provide the replacement.",
-  "本轮已达到处理步数上限。请审阅已生成的候选，也可以点「继续修改」。": "This run reached its step limit. Review the proposed changes or select Continue editing.",
+  "本轮已达到处理步数上限。请审阅已生成的候选，也可以点「继续修改」。": "This run reached its step limit. Review the proposed changes or select Keep editing.",
   "本轮已达到处理步数上限，尚未生成待审阅的候选。": "This run reached its step limit before preparing a change for review.",
   "数据库由更新版本的砚田创建，请升级砚田后再打开": "This database was created by a newer version of Yanfield. Update Yanfield before opening it.",
   "无法创建升级前的数据库备份，升级已停止。请检查磁盘空间和数据库目录的写入权限后重试": "The upgrade stopped because Yanfield could not back up the database. Check disk space and write permissions for the database folder, then try again.",
@@ -181,6 +185,9 @@ export const server: Record<string, TranslateValue> = {
   "对象不属于该作品": "The item does not belong to this book",
   "设定父级不属于该作品": "The parent entry does not belong to this book",
   "设定父级形成循环": "The entry hierarchy forms a cycle",
+  "请为卷末新章指定目标卷": "Specify the target volume for the new chapter.",
+  "所选章节操作无效": "The selected chapter operation is invalid.",
+  "任务参数无效": "The task parameters are invalid.",
   "所属卷无效": "The volume is invalid",
 
   // AI 可用的资料
