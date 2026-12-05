@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getDb, getDbPath, SCHEMA_VERSION } from "@/lib/db";
 import { validAssetBytes } from "@/lib/universe/assets";
@@ -114,6 +114,7 @@ export async function captureDatabaseSnapshot(target: string): Promise<{ sizeByt
   try {
     await rm(target, { force: true })
     reader.prepare("VACUUM INTO ?").run(target)
+    if (process.platform !== "win32") await chmod(target, 0o600)
   } finally {
     reader.close()
   }

@@ -4,6 +4,7 @@ const { app, BrowserWindow, session } = require("electron");
 const targetUrl = process.env.YANFIELD_OFFLINE_URL;
 const profile = process.env.YANFIELD_OFFLINE_PROFILE;
 if (profile) app.setPath("userData", profile);
+app.commandLine.appendSwitch("lang", "zh-CN");
 app.disableHardwareAcceleration();
 
 const importTxtBase64 = Buffer.from([
@@ -29,8 +30,23 @@ app.whenReady().then(async () => {
     show: false,
     width: 1440,
     height: 900,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    useContentSize: true,
+    enableLargerThanScreen: true,
+    frame: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true },
   });
+  let cdpAttached = false;
+  const setViewport = async (width, height) => {
+    window.setContentSize(width, height);
+    if (cdpAttached) {
+      await window.webContents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    }
+  };
   const webSession = session.defaultSession;
   webSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (details, callback) => {
     try {
@@ -205,6 +221,13 @@ app.whenReady().then(async () => {
 
   try {
     await window.loadURL(targetUrl);
+    try {
+      window.webContents.debugger.attach("1.3");
+      cdpAttached = true;
+    } catch {
+      cdpAttached = false;
+    }
+    await setViewport(1440, 900);
     await sleep(700);
     await clickText("跳过，稍后配置");
     await clickText("Skip for now");
@@ -364,7 +387,7 @@ app.whenReady().then(async () => {
     layoutChecks.N09 = leftBefore && !handoff.left && handoff.right;
 
     // N07: 390×844 mobile viewport.
-    window.setContentSize(390, 844);
+    await setViewport(390, 844);
     await resetContainer();
     await sleep(500);
     const mobileRoot = await measureLayout("390x844-root");
@@ -387,7 +410,7 @@ app.whenReady().then(async () => {
       && targetOk(mobileAudit, "audit");
 
     // N08: 430×932 mobile viewport + compare.
-    window.setContentSize(430, 932);
+    await setViewport(430, 932);
     await resetContainer();
     await sleep(500);
     const mobile430Root = await measureLayout("430x932-root");
@@ -402,7 +425,7 @@ app.whenReady().then(async () => {
     await sleep(300);
 
     // N16–N18: import entry, preview, and dialog fit in a 390px container.
-    window.setContentSize(390, 844);
+    await setViewport(390, 844);
     await resetContainer();
     await sleep(400);
     await evaluate(`sessionStorage.setItem('yanfield:dsh-path', '/library'); location.reload(); true`);
@@ -459,7 +482,7 @@ app.whenReady().then(async () => {
     await closeImportDialog();
     await sleep(300);
 
-    window.setContentSize(1440, 900);
+    await setViewport(1440, 900);
     await resetContainer();
     await sleep(500);
 

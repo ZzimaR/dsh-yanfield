@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { closeSync, openSync, unlinkSync } from "node:fs"
+import { chmodSync, closeSync, openSync, unlinkSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import { ApiError } from "@/lib/api-utils"
@@ -639,6 +639,7 @@ function recoverySnapshot(): string {
     closeSync(openSync(file, "wx", 0o600))
     created = true
     reader.prepare("VACUUM INTO ?").run(file)
+    if (process.platform !== "win32") chmodSync(file, 0o600)
     return name
   } catch {
     if (created) {
