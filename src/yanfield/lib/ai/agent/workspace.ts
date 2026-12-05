@@ -159,9 +159,11 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     let row: Fields | null
     if (kind === "archive") {
       if (config.outlineOnly) throw new ApiError("仅章纲模式下无法读取或修改此类资料", 400);
-      const chapterId = repo.getArchive(id)?.chapterId ?? id
-      const chapter = chapters.find(entry => entry.chapter.id === chapterId)
-      const archive = chapter && repo.getArchiveByChapter(chapter.chapter.id)
+      const directChapter = chapters.find(entry => entry.chapter.id === id)
+      const byArchiveId = directChapter ? undefined : repo.getArchive(id)
+      const chapter = directChapter ?? chapters.find(entry => entry.chapter.id === byArchiveId?.chapterId)
+      const chapterId = chapter?.chapter.id ?? id
+      const archive = chapter && (byArchiveId ?? repo.getArchiveByChapter(chapterId))
       const explicit = mentioned("archive", id) || Boolean(archive && mentioned("archive", archive.id))
       if (!config.includeArchives && !explicit) throw new ApiError("故事档案已在上下文设置中关闭", 400)
       if (!chapter) throw new ApiError("档案查询需要本作品的章节 ID，请从章节目录选择", 400)

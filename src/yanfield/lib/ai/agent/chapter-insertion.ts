@@ -60,6 +60,20 @@ type RequestedPlacement = {
   equivalentAfter?: string
 }
 
+const chineseRange = /第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:和|与|、)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:之)?间/g
+const englishRange = /\bbetween\s+chapters?\s+(\d+)\s+and\s+(?:chapter\s+)?(\d+)\b/gi
+const chinesePosition = /(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷\s*(?:里的?|内的?|中的?|的)?\s*)?(?:本章|当前章(?:节)?|第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)\s*(?:之|的)?([前后])(?:面|方)?(?!续|半|期)/g
+const englishPosition = /\b(before|after)\s+(?:chapter\s+(\d+)\b(?:\s+in\s+volume\s+(\d+)\b)?|(this|the current)\s+chapter\b)/gi
+const chineseInsertAfterPosition = /^\s*,?\s*(?:(?:请|再|还|另外|然后|分别|各自|各|帮我)\s*)*(?:插入?|加(?:写|入)?|新增|补(?:写|上)?|安排|新建|起草|写)\s*(?:个|些|一点|点|一段|(?:[一二两三四五六七八九十\d]+\s*)?(?:个\s*)?(?:新?章|小节|插曲))/u
+const englishInsertBeforePosition = /\b(?:insert|add|write|draft|create|place)\s+[^,.;!?]*\b(?:chapters?|interludes?)\s*$/i
+const englishInsertAfterPosition = /^\s*,?\s*(?:please\s+|then\s+)?(?:insert|add|write|draft|create|place)\s+[^,.;!?]*\b(?:chapters?|interludes?)\b/i
+
+function isEnglishInsertion(text: string, match: RegExpMatchArray) {
+  const start = match.index!
+  return englishInsertBeforePosition.test(text.slice(0, start)) ||
+    englishInsertAfterPosition.test(text.slice(start + match[0].length))
+}
+
 export function placementsFromRequest(message: string, chapterId: string | null, directory: readonly {
   id: string; chapterInVolume: number | null; volumeNumber: number | null
 }[]) {
@@ -73,8 +87,8 @@ export function placementsFromRequest(message: string, chapterId: string | null,
   }
   const positions: RequestedPlacement[] = []
   const ranges = [
-    ...text.matchAll(/(?:在|于)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:和|与|、)\s*第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章\s*(?:之)?间/g),
-    ...text.matchAll(/\bbetween\s+chapters?\s+(\d+)\s+and\s+(?:chapter\s+)?(\d+)\b/gi),
+    ...[...text.matchAll(chineseRange)].filter(match => chineseInsertAfterPosition.test(text.slice(match.index! + match[0].length))),
+    ...[...text.matchAll(englishRange)].filter(match => isEnglishInsertion(text, match)),
   ]
   for (const [, left, right] of ranges) {
     const first = directoryNumber(left)
@@ -85,12 +99,15 @@ export function placementsFromRequest(message: string, chapterId: string | null,
       equivalentAfter: directory[first - 1]?.id,
     })
   }
-  const chinese = text.matchAll(/(?:第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*卷\s*(?:里的?|内的?|中的?|的)?\s*)?(?:本章|当前章(?:节)?|第\s*([0-9零〇一二三四五六七八九十百千两]+)\s*章)\s*(?:之|的)?([前后])(?!续|半|期)/g)
-  for (const [, volume, chapter, side] of chinese) {
+  for (const match of text.matchAll(chinesePosition)) {
+    // A chapter reference must govern a writing action, not describe existing material.
+    if (!chineseInsertAfterPosition.test(text.slice(match.index! + match[0].length))) continue
+    const [, volume, chapter, side] = match
     positions.push({ anchorId: anchor(chapter, volume), placement: side === "前" ? "before" : "after" })
   }
-  const english = text.matchAll(/\b(before|after)\s+(?:chapter\s+(\d+)\b(?:\s+in\s+volume\s+(\d+)\b)?|(this|the current)\s+chapter\b)/gi)
-  for (const [, side, chapter, volume] of english) {
+  for (const match of text.matchAll(englishPosition)) {
+    if (!isEnglishInsertion(text, match)) continue
+    const [, side, chapter, volume] = match
     positions.push({ anchorId: anchor(chapter, volume), placement: side.toLowerCase() === "before" ? "before" : "after" })
   }
   const distinct = [...new Map(positions.map(position => [JSON.stringify(position), position])).values()]

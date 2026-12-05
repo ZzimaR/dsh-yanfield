@@ -212,7 +212,7 @@ function volumeFromRow(r: Row): Volume {
 }
 
 export function listVolumes(novelId: ID): Volume[] {
-  return all<Row>("SELECT * FROM volumes WHERE novel_id = ? ORDER BY order_index, created_at", [novelId]).map(volumeFromRow);
+  return all<Row>("SELECT * FROM volumes WHERE novel_id = ? ORDER BY order_index, created_at, rowid", [novelId]).map(volumeFromRow);
 }
 
 export function getVolume(id: ID): Volume | undefined {
@@ -895,9 +895,14 @@ function archiveFromRow(r: Row): StoryArchive {
 }
 
 function chapterNumbers(novelId: ID): Map<ID, number> {
-  const tree = getNovelTree(novelId, false);
-  const chapters = tree ? [...tree.volumes.flatMap(volume => volume.chapters), ...tree.looseChapters] : [];
-  return new Map(chapters.map((chapter, index) => [chapter.id, index + 1]));
+  const chapters = all<{ id: ID }>(`
+    SELECT c.id
+    FROM chapters c
+    LEFT JOIN volumes v ON v.id = c.volume_id AND v.novel_id = c.novel_id
+    WHERE c.novel_id = ? AND (c.volume_id IS NULL OR v.id IS NOT NULL)
+    ORDER BY c.volume_id IS NULL, v.order_index, v.created_at, v.rowid, c.order_index, c.created_at, c.id
+  `, [novelId]);
+  return new Map(chapters.map(({ id }, index) => [id, index + 1]));
 }
 
 function archiveWithChapterNumber(row: Row, numbers?: ReadonlyMap<ID, number>): StoryArchive {
@@ -913,6 +918,10 @@ export function listArchives(novelId: ID): StoryArchive[] {
   if (!rows.length) return [];
   const numbers = chapterNumbers(novelId);
   return rows.map(row => archiveWithChapterNumber(row, numbers)).sort((left, right) => left.orderIndex - right.orderIndex);
+}
+
+export function hasArchiveByChapter(chapterId: ID): boolean {
+  return Boolean(get("SELECT 1 FROM story_archives WHERE chapter_id = ? LIMIT 1", [chapterId]));
 }
 
 export function getArchiveByChapter(chapterId: ID): StoryArchive | undefined {
@@ -937,7 +946,7 @@ export function upsertArchive(
     patch("story_archives", existing.id, ARCHIVE_COLS, { ...input, orderIndex }, [
       "characterStates", "settingStates", "ledger", "timeline", "foreshadows", "conflicts",
     ], true, nextUpdateStamp(existing.updated_at));
-    return getArchive(existing.id)!;
+    return archiveFromRow(get<Row>("SELECT * FROM story_archives WHERE id = ?", [existing.id])!);
   }
   const now = nowIso();
   const data: StoryArchive = {

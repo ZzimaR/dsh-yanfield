@@ -29,7 +29,7 @@ export function chapterDependencies(id: string): string[] {
   const labels: string[] = []
   if (hasChapterVersions(id)) labels.push("章节版本历史")
   if (repo.hasChapterBlueprintContent(id)) labels.push("章纲")
-  if (repo.getArchiveByChapter(id)) labels.push("故事档案")
+  if (repo.hasArchiveByChapter(id)) labels.push("故事档案")
   if (get("SELECT id FROM foreshadows WHERE planted_chapter_id = ? OR payoff_chapter_id = ?", [id, id])) labels.push("伏笔")
   if (get("SELECT id FROM chat_sessions WHERE chapter_id = ?", [id])) labels.push("会话")
   return labels

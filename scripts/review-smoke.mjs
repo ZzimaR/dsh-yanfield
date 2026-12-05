@@ -26,6 +26,42 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   const applyFixture = (run, changes = run.changes) =>
     api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, selections: changes.map(({ id }) => ({ id })) })
   const undoFixture = run => api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, op: "undo" })
+  const referenceOnly = [
+    "写一个新章节，参考第2章前面的伏笔。",
+    "新建一章，承接第3章后面的剧情。",
+    "新写一章，第3章后的那场战斗要呼应。",
+    "在本卷卷末新建一章，参考第2章前面的伏笔。",
+    "新建一章，呼应第2章前面的伏笔和第3章后的战斗。",
+    "Draft a chapter that recalls the battle after chapter 2.",
+  ]
+  for (const request of referenceOnly) {
+    const title = "Ordinary new chapter"
+    const result = await agentRun(request, [
+      tool("edit_prose", { mode: "rewrite", title, instruction: "Draft a short chapter.", volumeId: firstVolume }),
+      "This chapter recalls the battle.", reply,
+    ], insertionContext)
+    assert.equal(result.changes.length, 1, request)
+    assert.equal(result.changes[0].chapterInsertion, undefined, request)
+    assert.equal((await applyFixture(result)).status, 200, request)
+    assert.deepEqual(await fixtureOrder(), [...initialFixtureOrder, title], request)
+    assert.equal((await undoFixture(result)).status, 200, request)
+  }
+
+  const anchored = [
+    ["在第一章和第二章之间加一章，参考第3章后的战斗。", anchorTwo, "before"],
+    ["请在第一卷里的第二章后插一章，呼应第3章后的战斗。", anchorTwo, "after"],
+    ["After chapter 2 in volume 1, add a chapter about the battle after chapter 3.", anchorTwo, "after"],
+  ]
+  for (const [request, anchor, placement] of anchored) {
+    const result = await agentRun(request, [
+      tool("edit_prose", { mode: "rewrite", title: "Anchored draft", instruction: "Draft a short chapter." }),
+      "The scouts heard a bell.", reply,
+    ], insertionContext)
+    assert.equal(result.changes.length, 1, request)
+    assert.equal(result.changes[0].chapterInsertion?.anchorId, anchor.id, request)
+    assert.equal(result.changes[0].chapterInsertion?.placement, placement, request)
+  }
+
   const multiPosition = await agentRun("在第一章后插入一章，第三章后再插入一章。", [
     insertAt("Middle", anchorOne.id), "The bell rang.",
     insertAt("Ending", appended.id), "The ocean was calm.", reply,
@@ -103,6 +139,15 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
     return archivePayload
   })
   assert.equal((await preview(laterChapterFixture.id)).data.chapterIndex, 4)
+  const archiveListing = () => api("GET", `/archives?novelId=${reviewBook}&chapterId=${laterChapterFixture.id}`)
+  assert.equal((await archiveListing()).data.item.orderIndex, 4)
+  assert.equal((await api("PATCH", `/volumes/${secondVolume}`, { orderIndex: 0 })).status, 200)
+  const reordered = (await archiveListing()).data
+  assert.equal(reordered.item.orderIndex, 1)
+  assert.deepEqual(reordered.item, reordered.items[0])
+  assert.equal((await api("PATCH", `/volumes/${secondVolume}`, { orderIndex: 1 })).status, 200)
+  assert.equal((await archiveListing()).data.item.orderIndex, 4)
+
 
   assert.equal((await createArchive(anchorOne.id, "First author summary.")).status, 201)
   assert((await extractArchiveFixture(anchorOne.id, archivePayload)).some(event => event.type === "action"))
