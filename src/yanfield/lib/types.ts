@@ -9,3 +9,4 @@ export * from "./types/workspace";
 export * from "./types/ai";
 export * from "./types/settings";
 export * from "./types/constants";
+export * from "./types/memory";

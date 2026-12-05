@@ -2,6 +2,15 @@
  * 作品 / 卷 / 章节 / 三级大纲 仓储
  */
 import { all, get, nowIso, parseJson, run, toJson, tx, type Row } from "../db";
+import { hasBookMemoryDb, hasBookWorkspace, removeBookWorkspaceDir } from "../memory/db";
+import { writeChapterMarkdown } from "../memory/disk-writer";
+import { stripHtmlToPlainText } from "../memory/markdown";
+import {
+  deleteMemoryChapterIfIndexed,
+  notifyMemoryChapterContentEditedIfIndexed,
+  reorderMemoryChapters,
+  upsertMemoryChapter,
+} from "../memory/repo";
 import type {
   Chapter,
   ChapterBlueprint,
@@ -107,6 +116,7 @@ export function updateNovel(id: ID, data: Partial<Novel>): Novel {
 
 export function deleteNovel(id: ID): void {
   run("DELETE FROM novels WHERE id = ?", [id]);
+  removeBookWorkspaceDir(id);
 }
 
 export function touchNovel(id: ID): void {
@@ -180,6 +190,9 @@ export function moveVolume(id: ID, orderIndex: number): Volume {
   });
   const next = getVolume(id);
   if (!next) throw new Error(`volume not found: ${id}`);
+  if (hasBookWorkspace(current.novelId)) {
+    syncNovelChaptersOrderToMemoryWorkspace(current.novelId);
+  }
   return next;
 }
 
@@ -197,7 +210,11 @@ export function updateVolume(id: ID, data: Partial<Volume>): Volume {
 }
 
 export function deleteVolume(id: ID): void {
+  const current = getVolume(id);
   run("DELETE FROM volumes WHERE id = ?", [id]);
+  if (current && hasBookWorkspace(current.novelId)) {
+    syncNovelChaptersOrderToMemoryWorkspace(current.novelId);
+  }
 }
 
 /* ============================== 章 ============================== */
@@ -249,10 +266,61 @@ export function getChaptersByIds(ids: ID[]): Chapter[] {
   return all<Row>(`SELECT * FROM chapters WHERE id IN (${marks}) ORDER BY order_index`, ids).map(chapterFromRow);
 }
 
+function syncNovelChaptersOrderToMemoryWorkspace(novelId: ID): void {
+  if (!hasBookWorkspace(novelId)) return;
+  const tree = getNovelTree(novelId, true);
+  if (!tree) return;
+  const flat: Array<{ chapter: Chapter; seqOrder: number; volumeNo: number }> = [];
+  let seq = 0;
+  tree.volumes.forEach((vol, vIdx) => {
+    const volumeNo = vIdx + 1;
+    for (const chapter of vol.chapters) {
+      seq += 1;
+      flat.push({ chapter, seqOrder: seq, volumeNo });
+    }
+  });
+  const looseVolNo = Math.max(1, tree.volumes.length + (tree.looseChapters.length > 0 ? 1 : 0));
+  for (const chapter of tree.looseChapters) {
+    seq += 1;
+    flat.push({ chapter, seqOrder: seq, volumeNo: looseVolNo });
+  }
+
+  if (hasBookMemoryDb(novelId)) {
+    const targetIds = new Set(flat.map((item) => item.chapter.id));
+    for (const item of flat) {
+      upsertMemoryChapter(novelId, {
+        id: item.chapter.id,
+        seqOrder: item.seqOrder,
+        volumeNo: item.volumeNo,
+        title: item.chapter.title,
+        bodyText: stripHtmlToPlainText(item.chapter.content),
+        wordCount: item.chapter.wordCount,
+      });
+    }
+    if (flat.length > 0) {
+      reorderMemoryChapters(
+        novelId,
+        flat.filter((i) => targetIds.has(i.chapter.id)).map((i) => i.chapter.id),
+      );
+    }
+    return;
+  }
+
+  for (const item of flat) {
+    writeChapterMarkdown(novelId, {
+      id: item.chapter.id,
+      seqOrder: item.seqOrder,
+      volumeNo: item.volumeNo,
+      title: item.chapter.title,
+      bodyText: stripHtmlToPlainText(item.chapter.content),
+    });
+  }
+}
+
 export function createChapter(
   novelId: ID,
   input: { title?: string; volumeId?: ID | null; orderIndex?: number; content?: string } = {},
-  options: { trackWriting?: boolean } = {},
+  options: { trackWriting?: boolean; skipMemorySync?: boolean } = {},
 ): Chapter {
   const now = nowIso();
   const siblings = input.volumeId
@@ -273,17 +341,20 @@ export function createChapter(
     createdAt: now,
     updatedAt: now,
   };
-  restoreChapter(chapter);
+  restoreChapter(chapter, { skipMemorySync: options.skipMemorySync });
   if (options.trackWriting !== false && chapter.wordCount) recordWordDelta(chapter.wordCount, novelId);
   return chapter;
 }
 
-export function restoreChapter(chapter: Chapter): void {
+export function restoreChapter(chapter: Chapter, options: { skipMemorySync?: boolean } = {}): void {
   run(
     `INSERT INTO chapters (id,novel_id,volume_id,title,content,summary,status,order_index,word_count,notes,created_at,updated_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [chapter.id, chapter.novelId, chapter.volumeId, chapter.title, chapter.content, chapter.summary, chapter.status, chapter.orderIndex, chapter.wordCount, chapter.notes, chapter.createdAt, chapter.updatedAt],
   );
+  if (!options.skipMemorySync && hasBookWorkspace(chapter.novelId)) {
+    syncNovelChaptersOrderToMemoryWorkspace(chapter.novelId);
+  }
 }
 
 function nextChapterStamp(previous: string): string {
@@ -293,13 +364,24 @@ function nextChapterStamp(previous: string): string {
     : nowIso();
 }
 
-export function updateChapter(id: ID, data: Partial<Chapter>): Chapter {
+export function updateChapter(id: ID, data: Partial<Chapter>, options: { skipMemorySync?: boolean } = {}): Chapter {
   const current = getChapter(id);
   if (!current) throw new Error(`chapter not found: ${id}`);
   patch("chapters", id, CHAPTER_COLS, data as Record<string, unknown>, [], true, nextChapterStamp(current.updatedAt));
   const next = getChapter(id);
   if (!next) throw new Error(`chapter not found: ${id}`);
   if (next.wordCount !== current.wordCount) recordWordDelta(next.wordCount - current.wordCount, current.novelId);
+  if (!options.skipMemorySync && hasBookWorkspace(next.novelId)) {
+    if (data.orderIndex !== undefined || data.volumeId !== undefined) {
+      syncNovelChaptersOrderToMemoryWorkspace(next.novelId);
+    } else if (data.content !== undefined || data.title !== undefined) {
+      if (hasBookMemoryDb(next.novelId)) {
+        notifyMemoryChapterContentEditedIfIndexed(next.novelId, next.id, next.content, next.title);
+      } else {
+        syncNovelChaptersOrderToMemoryWorkspace(next.novelId);
+      }
+    }
+  }
   return next;
 }
 
@@ -307,12 +389,19 @@ export function deleteChapter(id: ID): void {
   const current = getChapter(id);
   run("DELETE FROM chapters WHERE id = ?", [id]);
   if (current?.wordCount) recordWordDelta(-current.wordCount, current.novelId);
+  if (current && hasBookWorkspace(current.novelId)) {
+    deleteMemoryChapterIfIndexed(current.novelId, current.id);
+    syncNovelChaptersOrderToMemoryWorkspace(current.novelId);
+  }
 }
 
 /** The caller owns the transaction for the manuscript and directory changes. */
 export function setChapterPositions(novelId: ID, positions: readonly Pick<Chapter, "id" | "volumeId" | "orderIndex">[]): void {
   for (const { id, volumeId, orderIndex } of positions) {
     run("UPDATE chapters SET volume_id = ?, order_index = ? WHERE novel_id = ? AND id = ?", [volumeId, orderIndex, novelId, id]);
+  }
+  if (hasBookWorkspace(novelId)) {
+    syncNovelChaptersOrderToMemoryWorkspace(novelId);
   }
 }
 

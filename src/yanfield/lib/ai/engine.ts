@@ -55,6 +55,7 @@ import {
   type ArchivePayload,
 } from "@/lib/ai/archive-extract";
 import { ApiError } from "@/lib/api-utils";
+import { hasBookMemoryDb } from "@/lib/memory/db";
 import { estimateTokens, uid } from "@/lib/ui/cn";
 import { appendTaskConstraint, resolveTaskAuthorText } from "@/lib/ai/assist-brief";
 import { assembleContext, isAiVisibleAtChapter, type AssembledContext } from "@/lib/ai/context";
@@ -951,7 +952,22 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
   });
   recordAiTokens(usage.totalTokens);
 
-  yield { type: "action", action: makeAction("save-archive", "写入第" + archive.orderIndex + "章档案", { archive, preservedManual: Boolean(manual), newConflicts }, true) };
+  const memoryEngineActive = hasBookMemoryDb(params.novelId);
+  yield {
+    type: "action",
+    action: makeAction(
+      "save-archive",
+      "写入第" + archive.orderIndex + "章档案",
+      {
+        archive,
+        preservedManual: Boolean(manual),
+        newConflicts,
+        legacyOnly: memoryEngineActive,
+        memoryEngineActive,
+      },
+      true,
+    ),
+  };
   yield { type: "done", usage };
 }
 

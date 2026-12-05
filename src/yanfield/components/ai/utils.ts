@@ -299,7 +299,12 @@ export function normalizeContextPreview(raw: unknown): ContextPreview {
     ? record.dropped.filter((item): item is string => typeof item === "string")
     : undefined;
 
-  return { sections, totalTokens, budget, dropped };
+  const memoryContext =
+    record.memoryContext && typeof record.memoryContext === "object"
+      ? (record.memoryContext as ContextPreview["memoryContext"])
+      : null;
+
+  return { sections, totalTokens, budget, dropped, memoryContext };
 }
 
 /* ---------------- 模式与请求体 ---------------- */

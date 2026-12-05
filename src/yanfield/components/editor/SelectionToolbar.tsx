@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Bold, BookmarkPlus, Copy, Highlighter, Italic, LockKeyhole, MoreHorizontal, Sparkles } from "lucide-react";
+import { Bold, BookmarkPlus, Copy, Highlighter, Italic, LockKeyhole, MoreHorizontal, Sparkles, UserCheck } from "lucide-react";
 import { apiGet, apiPatch, apiPost } from "@/lib/client/api";
+import { handToAssistant } from "@/lib/editor/hand-off";
 import { useToast } from "@/components/ui/kit";
-import type { AppSettings } from "@/lib/types";
+import type { AppSettings, EntityHoverEntry } from "@/lib/types";
 import type { Editor } from "@tiptap/react";
 import { cn } from "@/lib/ui/cn";
 import type { SelectionInfo } from "@/lib/editor/types";
@@ -27,6 +28,8 @@ interface SelectionToolbarProps {
   onAskAi: () => void;
   /** 窄屏抽屉或弹层打开时隐藏，避免浮在被覆盖的正文上 */
   hidden?: boolean;
+  /** 记忆引擎实体字典（用于「按角色认知重写」选择目标角色） */
+  entityHoverMap?: Record<string, EntityHoverEntry>;
 }
 
 const ACTION_CLASS =
@@ -37,7 +40,15 @@ const TOUCH_ACTION_CLASS = "min-h-10 min-w-10";
  * Floating selection toolbar. Geometry comes from ProseMirror's coordsAtPos
  * (Shadow DOM safe) and is clamped to the plugin panel ∩ visual viewport.
  */
-export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskAi, hidden = false }: SelectionToolbarProps) {
+export function SelectionToolbar({
+  editor,
+  selection,
+  chapterId,
+  novelId,
+  onAskAi,
+  hidden = false,
+  entityHoverMap,
+}: SelectionToolbarProps) {
   const tr = useT();
   const { toast } = useToast();
   const panel = useYanfieldPanelBounds();
@@ -46,10 +57,75 @@ export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskA
   const toolbarRef = React.useRef<HTMLDivElement>(null);
   const moreRef = React.useRef<HTMLSpanElement>(null);
   const moreMenuRef = React.useRef<HTMLDivElement>(null);
+  const epistemicMenuRef = React.useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = React.useState(false);
+  const [epistemicOpen, setEpistemicOpen] = React.useState(false);
   const [size, setSize] = React.useState<ToolbarSize>({ width: 0, height: 0 });
   const [placement, setPlacement] = React.useState<ToolbarPlacement | null>(null);
   const [geometryTick, setGeometryTick] = React.useState(0);
+
+  const characterCandidates = React.useMemo(() => {
+    const all = Object.values(entityHoverMap ?? {}).filter((e) => e.type === "character");
+    if (all.length === 0) return [];
+    const selText = selection.text ?? "";
+    const mentioned: EntityHoverEntry[] = [];
+    const others: EntityHoverEntry[] = [];
+    for (const c of all) {
+      const hit = selText.includes(c.name) || c.aliases.some((a) => a && selText.includes(a));
+      if (hit) mentioned.push(c);
+      else others.push(c);
+    }
+    return [...mentioned, ...others];
+  }, [entityHoverMap, selection.text]);
+
+  React.useEffect(() => {
+    setEpistemicOpen(false);
+  }, [selection.from, selection.to, selection.empty, hidden]);
+
+  const handleEpistemicRewrite = React.useCallback(
+    (char: EntityHoverEntry) => {
+      const text = currentText().trim();
+      if (!text || !editor) return;
+      const { from, to } = editor.state.selection;
+      const ep = char.epistemic;
+      const misinformedLines = (ep?.misinformedFacts ?? []).map((f) => f.evidenceExcerpt || f.summary);
+      const blindLines = (ep?.blindSpots ?? []).map((b) => b.summary);
+      const knownLines = (ep?.knownFacts ?? []).map((k) => k.summary);
+
+      const promptParts = [
+        `请严格以角色「${char.name}」此刻的认知边界重写选中片段（禁止直接覆写原文，请生成章节修订建议供审阅）：`,
+        char.location ? `- 当前位置：${char.location}` : "",
+        char.condition ? `- 体况/状态：${char.condition}` : "",
+        char.inventory.length > 0 ? `- 随身物品：${char.inventory.join("、")}` : "",
+        knownLines.length > 0 ? `- 角色已知事实：${knownLines.join("；")}` : "",
+        misinformedLines.length > 0
+          ? `- 【被误导认知（角色信以为真，严禁看穿真相）】：${misinformedLines.join("；")}`
+          : "",
+        blindLines.length > 0
+          ? `- 【绝对认知盲区（严禁提及、暗示或凭空推理）】：${blindLines.join("；")}`
+          : "",
+        "请剥离任何超出该角色认知范围的全知视角泄密，保持原有文风与叙事衔接。",
+      ].filter(Boolean);
+
+      setEpistemicOpen(false);
+      setMoreOpen(false);
+      handToAssistant({
+        mode: "character_epistemic_rewrite",
+        autoSend: true,
+        characterId: char.id,
+        characterName: char.name,
+        castEntityIds: [char.id],
+        selection: text,
+        range: { from: Math.min(from, to), to: Math.max(from, to) },
+        reference: { type: "character", id: char.id, label: char.name },
+        taskId: "character_epistemic_rewrite",
+        taskLabel: tr("按角色认知重写 · {name}", { name: char.name }),
+        prompt: promptParts.join("\n"),
+      });
+      onAskAi();
+    },
+    [editor, onAskAi, tr],
+  );
 
   const currentText = React.useCallback((): string => {
     if (!editor) return "";
@@ -314,6 +390,24 @@ export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskA
           >
             <Sparkles className="size-3.5" aria-hidden />
           </button>
+          {characterCandidates.length > 0 ? (
+            <button
+              type="button"
+              className={cn(
+                ACTION_CLASS,
+                "touch-manipulation text-accent",
+                epistemicOpen && "bg-accent-soft",
+              )}
+              title={tr("按角色认知重写")}
+              aria-label={tr("按角色认知重写")}
+              aria-haspopup="menu"
+              aria-expanded={epistemicOpen}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => setEpistemicOpen((v) => !v)}
+            >
+              <UserCheck className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
         </>
       ) : (
         <span ref={moreRef} className="relative inline-flex">
@@ -344,6 +438,19 @@ export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskA
               <button type="button" role="menuitem" className="flex min-h-10 w-full items-center gap-2 rounded-sm px-2.5 text-left text-[12px] text-accent hover:bg-surface-2" onClick={collectAsMeme}>
                 <Sparkles className="size-3.5" aria-hidden />{tr("收为热梗")}
               </button>
+              {characterCandidates.length > 0 ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-sm px-2.5 text-left text-[12px] text-accent hover:bg-surface-2"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setEpistemicOpen(true);
+                  }}
+                >
+                  <UserCheck className="size-3.5" aria-hidden />{tr("按角色认知重写")}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </span>
@@ -357,6 +464,50 @@ export function SelectionToolbar({ editor, selection, chapterId, novelId, onAskA
       >
         <Sparkles className="size-3.5" aria-hidden />
       </button>
+
+      {epistemicOpen && characterCandidates.length > 0 ? (() => {
+        const tbRect = toolbarRef.current?.getBoundingClientRect();
+        const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+        const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+        const popW = Math.min(230, vw - 16);
+        const left = Math.max(8, Math.min((tbRect?.left ?? 16), vw - popW - 8));
+        const top = tbRect ? Math.min(vh - 180, tbRect.bottom + 6) : 64;
+        return createPortal(
+          <div
+            ref={epistemicMenuRef}
+            role="menu"
+            data-yf-epistemic-picker
+            onPointerDown={(e) => e.preventDefault()}
+            style={{ position: "fixed", left, top, width: popW, zIndex: 70 }}
+            className="max-h-56 overflow-y-auto rounded-md border border-line bg-surface p-1.5 text-[12px] text-ink shadow-float"
+          >
+            <div className="px-2 py-1 text-[10.5px] font-medium text-ink-3">
+              {tr("选择视角角色（严格按其认知重写）")}
+            </div>
+            {characterCandidates.map((char) => (
+              <button
+                key={char.id}
+                type="button"
+                role="menuitem"
+                onClick={() => handleEpistemicRewrite(char)}
+                className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+              >
+                <span className="truncate font-medium text-ink">{char.name}</span>
+                {char.epistemic?.misinformedFacts.length ? (
+                  <span className="shrink-0 rounded bg-danger/15 px-1 py-0.5 text-[9.5px] text-danger">
+                    {tr("被误导")}
+                  </span>
+                ) : char.epistemic?.blindSpots.length ? (
+                  <span className="shrink-0 rounded bg-surface-2 px-1 py-0.5 text-[9.5px] text-ink-3">
+                    {tr("盲区 {count}", { count: char.epistemic.blindSpots.length })}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>,
+          yanfieldPortal(),
+        );
+      })() : null}
     </div>,
     yanfieldPortal(),
   );

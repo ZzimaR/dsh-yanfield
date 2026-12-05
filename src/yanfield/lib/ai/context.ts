@@ -8,7 +8,9 @@
  *
  * UI 的「上下文抽屉」直接消费 ContextSectionMeta[]，做到所见即所发。
  */
-import { BLUEPRINT_TENSION_LABEL, LOCATION_KIND_LABEL, type Chapter, type Character, type ContextConfig, type ID, type Location, type WorldSetting } from "@/lib/types";
+import { BLUEPRINT_TENSION_LABEL, LOCATION_KIND_LABEL, type AssembledMemoryContext, type Chapter, type Character, type ContextConfig, type ID, type Location, type WorldSetting } from "@/lib/types";
+import { hasBookMemoryDb } from "@/lib/memory/db";
+import { buildDeterministicMemoryContext } from "@/lib/memory/context-builder";
 import {
   getNovel,
   getChapter,
@@ -66,6 +68,7 @@ export interface AssembledContext {
   budget: number;
   chapterIndex: number | null;
   dropped: ContextSectionId[];
+  memoryContext?: AssembledMemoryContext;
 }
 
 export interface AssembledContextInput {
@@ -74,6 +77,9 @@ export interface AssembledContextInput {
   config: ContextConfig;
   selection?: string;
   mentions?: { type: "character" | "world" | "location" | "chapter" | "archive" | "foreshadow"; id: ID; label: string }[];
+  excludedTagIds?: string[];
+  castEntityIds?: string[];
+  contextWindow?: number;
 }
 
 export const DEFAULT_CONTEXT_BUDGET = 6000;
@@ -559,6 +565,23 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
   const { tokens, dropped } = trimContextSections(sections, budget);
   const text = renderContextSections(sections);
 
+  let memoryContext: AssembledMemoryContext | undefined;
+  if (hasBookMemoryDb(novelId)) {
+    const bp = currentChapter ? getBlueprint(currentChapter.id, false) : undefined;
+    const outlineHintText = bp
+      ? [bp.goal, bp.conflict, bp.pov, bp.notes, ...bp.plotPoints, ...bp.hooks, ...bp.scenes.map((s) => `${s.title} ${s.summary}`)].filter(Boolean).join("\n")
+      : "";
+    memoryContext = buildDeterministicMemoryContext({
+      novelId,
+      chapterId: currentChapter?.id ?? null,
+      targetSeq: chapterIndex ?? undefined,
+      contextWindow: input.contextWindow,
+      castEntityIds: input.castEntityIds,
+      excludedTagIds: input.excludedTagIds,
+      outlineHintText,
+    });
+  }
+
   return {
     text,
     sections,
@@ -566,6 +589,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
     budget,
     chapterIndex,
     dropped,
+    ...(memoryContext ? { memoryContext } : {}),
   };
 }
 

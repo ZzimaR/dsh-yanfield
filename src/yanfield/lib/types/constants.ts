@@ -330,6 +330,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   styleDna: { summary: "", forbiddenWords: [] },
   goldenSnippets: [],
   memes: DEFAULT_MEME_CONFIG,
+  memoryAutoExtractOnLeave: false,
+  memoryAutoExtractMinCharDelta: 150,
 };
 
 /** 预置封面渐变（不依赖外部图片） */

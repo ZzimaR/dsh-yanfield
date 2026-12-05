@@ -14,6 +14,11 @@ export interface HandOffDetail {
   reference: HandOffReference | null;
   taskId: string;
   taskLabel: string;
+  mode?: "character_epistemic_rewrite";
+  characterId?: string;
+  characterName?: string;
+  castEntityIds?: string[];
+  range?: { from: number; to: number };
   selection?:string;
   autoSend?:boolean;
   referenceOnly?:boolean;

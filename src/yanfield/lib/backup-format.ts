@@ -68,6 +68,7 @@ export interface RecoveryEntry {
 
 export interface BackupImportResult {
   books: number
+  rebuiltMemoryBooks?: number
   recoveryFile?: string
   preferences: BackupPreferences
   recoveryId?: string

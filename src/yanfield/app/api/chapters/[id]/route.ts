@@ -1,6 +1,9 @@
 import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import { tx } from "@/lib/db";
 import * as repo from "@/lib/repo";
+import { notifyMemoryChapterContentEditedIfIndexed } from "@/lib/memory/repo";
+import { hasBookMemoryDb } from "@/lib/memory/db";
+import { evaluateExtractionThrottle } from "@/lib/memory/extractor";
 import type { Chapter } from "@/lib/types";
 import { countWords } from "@/app/api/_lib/text";
 import { countProvenanceByChapter } from "@/lib/review/repo";
@@ -46,12 +49,29 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     }
     const next = repo.updateChapter(params.id, patch);
     let lockSummary: LockReanchorSummary | undefined;
+    let memoryExtractionHint: Record<string, unknown> | undefined;
     if (typeof patch.content === "string" && patch.content !== current.content) {
       repo.markArchiveStale(params.id);
       repo.markArchivesStaleAfter(current.novelId, current.orderIndex);
       lockSummary = reanchorChapterLocks(params.id);
+      notifyMemoryChapterContentEditedIfIndexed(current.novelId, params.id, next.content, next.title);
+      if (hasBookMemoryDb(current.novelId)) {
+        try {
+          const throttle = evaluateExtractionThrottle(current.novelId, params.id, "auto_switch");
+          memoryExtractionHint = {
+            autoExtractOnLeave: Boolean(repo.getSettings().memoryAutoExtractOnLeave),
+            ...throttle,
+          };
+        } catch {
+          /* ignore if chapter is not yet indexed in memory.db */
+        }
+      }
     }
-    return ok(lockSummary ? { ...next, lockSummary } : next);
+    return ok({
+      ...next,
+      ...(lockSummary ? { lockSummary } : {}),
+      ...(memoryExtractionHint ? { memoryExtractionHint } : {}),
+    });
   });
 });
 

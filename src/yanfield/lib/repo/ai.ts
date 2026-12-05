@@ -361,6 +361,11 @@ export function getSettings(): AppSettings {
     styleDna: { ...DEFAULT_APP_SETTINGS.styleDna, ...(stored.styleDna ?? {}) },
     memes: { ...DEFAULT_APP_SETTINGS.memes, ...(stored.memes ?? {}) },
     goldenSnippets: Array.isArray(stored.goldenSnippets) ? stored.goldenSnippets : [],
+    memoryAutoExtractOnLeave: typeof stored.memoryAutoExtractOnLeave === "boolean" ? stored.memoryAutoExtractOnLeave : false,
+    memoryAutoExtractMinCharDelta:
+      typeof stored.memoryAutoExtractMinCharDelta === "number" && Number.isFinite(stored.memoryAutoExtractMinCharDelta)
+        ? Math.min(2000, Math.max(50, Math.round(stored.memoryAutoExtractMinCharDelta)))
+        : 150,
   };
   merged.defaultContext.contextBudget = Math.min(merged.defaultContext.contextBudget, MAX_CONTEXT_BUDGET);
   merged.defaultContext.maxTokens = Math.min(merged.defaultContext.maxTokens, MAX_OUTPUT_TOKENS);

@@ -6,7 +6,7 @@ import { type TabItem } from "@/components/ui/kit";
 import type { EditorTab, NovelTree, TreeActions } from "@/lib/editor/types";
 import { cn } from "@/lib/ui/cn";
 import { ArchiveInlinePanel } from "./ArchiveInlinePanel";
-import { ChapterTree } from "./ChapterTree";
+import { ChapterTree, type ChapterMemoryStateMap } from "./ChapterTree";
 import { CodexPanel } from "./CodexPanel";
 import { OutlineInlinePanel } from "./OutlineInlinePanel";
 import { NarrativeWorkbenchPanel } from "@/components/narrative/NarrativeWorkbenchPanel";
@@ -34,6 +34,8 @@ interface LeftPanelProps {
   memeEnabled: boolean;
   memeConfig: AppSettings["memes"];
   onMemeInserted?: () => void;
+  memoryStates?: ChapterMemoryStateMap;
+  onOpenMemoryReview?: (chapterId: string) => void;
 }
 
 /** 编辑器左栏：目录 / 章纲 / 设定 / 档案 / 叙事 五个标签页 */
@@ -50,6 +52,8 @@ export const LeftPanel = React.memo(function LeftPanel({
   memeEnabled,
   memeConfig,
   onMemeInserted,
+  memoryStates,
+  onOpenMemoryReview,
 }: LeftPanelProps) {
   const tr = useT();
 
@@ -108,6 +112,8 @@ export const LeftPanel = React.memo(function LeftPanel({
               currentVolumeId={currentVolumeId}
               actions={actions}
               onSelectChapter={onSelectChapter}
+              memoryStates={memoryStates}
+              onOpenMemoryReview={onOpenMemoryReview}
             />
           </div>
         ) : null}

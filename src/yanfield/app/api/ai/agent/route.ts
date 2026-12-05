@@ -21,6 +21,8 @@ export const POST=handle(async request=>{
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     scenePackText:z.string().max(12000).optional(),
+    excludedTagIds:z.array(z.string().min(1).max(160)).max(200).optional(),
+    castEntityIds:z.array(z.string().min(1).max(128)).max(60).optional(),
     memes:z.object({
       ids:z.array(z.string().min(1)).min(1).max(20),
       intensity:z.enum(["light","medium","heavy"]).optional(),

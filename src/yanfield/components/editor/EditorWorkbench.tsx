@@ -6,7 +6,7 @@ import type { Editor } from "@tiptap/react";
 import { Feather, Plus } from "lucide-react";
 import { Button, EmptyState, useToast } from "@/components/ui/kit";
 import { AiTaskBar } from "@/components/ai/AiTaskBar";
-import { useApi } from "@/lib/client/api";
+import { apiPost, notifyDataChanged, useApi, useDataChanged } from "@/lib/client/api";
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
 import { emitFocusAi } from "@/lib/editor/events";
@@ -26,7 +26,7 @@ import { useVisualViewportVars } from "@/lib/ui/use-visual-viewport-vars";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { useAmbientSprint } from "@/lib/ui/use-ambient-sprint";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
-import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter } from "@/lib/types";
+import { DEFAULT_MEME_CONFIG, type AppSettings, type Chapter, type EntityHoverEntry, type MemoryChapterState } from "@/lib/types";
 import { listenUniverseWorkbench } from "@/components/universe/open";
 import { type ReviewLocateTarget } from "@/components/review/ReviewWorkbenchHost";
 import { listenReviewWorkbench } from "@/components/review/open";
@@ -38,6 +38,7 @@ import { EditorErrorBoundary } from "./EditorErrorBoundary";
 import { EditorError, EditorLoading, EditorNotFound } from "./EditorStates";
 import { EditorWorkbenchOverlays, useWorkbenchDeepLinks } from "./EditorWorkbenchOverlays";
 import { LeftPanel, type EditorLeftTab } from "./LeftPanel";
+import type { ChapterMemoryStateMap } from "./ChapterTree";
 import { useAgentReview } from "./use-agent-review";
 import { useChapterSave } from "./use-chapter-save";
 import { useEditorShortcuts } from "./use-editor-shortcuts";
@@ -104,6 +105,22 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   const settingsApi = useApi<unknown>("/api/settings");
   const settings = toOne<AppSettings>(settingsApi.data);
+
+  const memorySnapshotApi = useApi<{
+    chapters?: Array<{ id: string; state: MemoryChapterState; dirtyReason?: string | null }>;
+    entityHoverMap?: Record<string, EntityHoverEntry>;
+  }>(novelId ? `/api/memory/snapshot?novelId=${encodeURIComponent(novelId)}` : null);
+  useDataChanged(() => {
+    void memorySnapshotApi.refresh();
+  }, ["memory", "chapters", "characters"]);
+
+  const memoryChapterStates = React.useMemo<ChapterMemoryStateMap>(() => {
+    const map: ChapterMemoryStateMap = {};
+    for (const ch of memorySnapshotApi.data?.chapters ?? []) {
+      map[ch.id] = { state: ch.state, dirtyReason: ch.dirtyReason ?? null };
+    }
+    return map;
+  }, [memorySnapshotApi.data]);
   const memeConfig = settings?.memes ?? DEFAULT_MEME_CONFIG;
   const memeEnabled = memeConfig.enabled;
   React.useEffect(() => {
@@ -198,9 +215,24 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     setPendingCommentLocation(null);
     try {
       if (nextId !== chapterId) {
+        const leavingChapterId = chapterId;
         await flush();
         if (selectionId !== chapterSelection.current) return false;
         setChapterId(nextId);
+        // 切章自动抽取严格默认关闭；仅当作者显式开启 memoryAutoExtractOnLeave 时静默后台触发 auto_switch 节流
+        if (leavingChapterId && settings?.memoryAutoExtractOnLeave === true) {
+          void apiPost<{ skipped?: boolean }>("/api/memory/extract", {
+            novelId,
+            chapterId: leavingChapterId,
+            trigger: "auto_switch",
+          })
+            .then((res) => {
+              if (res && !res.skipped) notifyDataChanged("memory");
+            })
+            .catch(() => {
+              /* 后台静默忽略节流或网络异常，不打扰写作 */
+            });
+        }
       }
       syncChapterRoute(nextId);
       dispatchNarrowDrawer({ type: "close" });
@@ -208,7 +240,16 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     } catch {
       return false;
     }
-  }, [chapterId, flush, setChapterId, syncChapterRoute]);
+  }, [chapterId, flush, novelId, setChapterId, settings?.memoryAutoExtractOnLeave, syncChapterRoute]);
+
+  const handleOpenMemoryReview = React.useCallback(
+    async (targetChapterId: string) => {
+      await selectChapter(targetChapterId);
+      if (isWide) setRightOpen(true);
+      else dispatchNarrowDrawer({ type: "open", side: "right" });
+    },
+    [isWide, selectChapter, setRightOpen],
+  );
 
   const locateComment = React.useCallback(async (target: ReviewLocateTarget): Promise<boolean> => {
     if (!chapters.some((item) => item.id === target.chapterId)) return false;
@@ -487,6 +528,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                   memeEnabled={memeEnabled}
                   memeConfig={memeConfig}
                   onMemeInserted={closeNarrowDrawerAfterInsert}
+                  memoryStates={memoryChapterStates}
+                  onOpenMemoryReview={(id) => void handleOpenMemoryReview(id)}
                 />
               </aside>
               {leftInlineVisible ? (
@@ -564,6 +607,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 onAskAi={requestAiFocus}
                 selectionToolbarHidden={narrowDrawer !== "none"}
                 memeEnabled={memeEnabled}
+                entityHoverMap={memorySnapshotApi.data?.entityHoverMap}
                 onExitImmersive={exitImmersive}
                 onSave={saveChapter}
                 review={review}
