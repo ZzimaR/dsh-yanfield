@@ -96,7 +96,7 @@ Pick a model in Yanfield's Model services or in the writing assistant. Models ar
 - Three-level outline: book / volume / chapter blueprints (goal, conflict, scene beats, hooks)
 - Character cards, world settings, foreshadowing, story archive (chapter summary, character states, setting changes, timeline, unresolved conflicts)
 - Settings stay hidden from the AI until their reveal chapter; turning off "AI visibility" hides them even from explicit `@` references
-- TXT import (chapter titles detected, preview before writing), Markdown / TXT export, and EPUB 3 export for the whole book or a chosen chapter
+- Manuscript import (TXT / Markdown / ZIP / GZ / EPUB / DOCX with encoding detection, volume/chapter splitting, and a preview before creating or appending), Markdown / TXT export, and EPUB 3 export for the whole book or a chosen chapter
 
 **AI assistant**
 

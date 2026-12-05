@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { BookOpenText, Plus, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { BookOpenText, Plus, RotateCcw, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button, ConfirmDialog, EmptyState, useToast } from "@/components/ui/kit";
 import { apiDelete, apiGet, apiPost, notifyDataChanged, useApi, useDataChanged } from "@/lib/client/api";
@@ -13,6 +13,7 @@ import { LibraryToolbar } from "@/components/library/LibraryToolbar";
 import { NovelGrid, NovelGridSkeleton } from "@/components/library/NovelGrid";
 import { CreateNovelDialog } from "@/components/library/CreateNovelDialog";
 import { EditNovelDialog } from "@/components/library/EditNovelDialog";
+import { ImportDialog } from "@/components/import/ImportDialog";
 import { filterAndSortNovels } from "@/components/library/utils";
 import {
   GENRE_ALL,
@@ -46,6 +47,7 @@ export default function LibraryPage() {
   const [sort, setSort] = React.useState<SortKey>("recent");
   const [metaById, setMetaById] = React.useState<Record<string, NovelMeta>>({});
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<NovelListItem | null>(null);
   const [deleting, setDeleting] = React.useState<NovelListItem | null>(null);
   const [deleteLoading, setDeleteLoading] = React.useState(false);
@@ -154,6 +156,13 @@ export default function LibraryPage() {
     router.push(`/novel/${novel.id}`);
   };
 
+  const handleImported = async (result: { novelId: string }) => {
+    setImportOpen(false);
+    await refresh();
+    toast({ title: tr("导入完成"), tone: "success" });
+    router.push(`/novel/${result.novelId}`);
+  };
+
   const hasAnyNovel = (data?.items ?? []).length > 0;
 
   return (
@@ -176,6 +185,14 @@ export default function LibraryPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              icon={<Upload className="size-4" />}
+              onClick={() => setImportOpen(true)}
+              data-yf-import-entry="library"
+            >
+              {tr("导入书稿")}
+            </Button>
             <Button
               variant="secondary"
               icon={<Sparkles className="size-4" />}
@@ -234,6 +251,9 @@ export default function LibraryPage() {
                     <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreateOpen(true)}>
                       {tr("新建作品")}
                     </Button>
+                    <Button variant="secondary" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>
+                      {tr("导入书稿")}
+                    </Button>
                     <Button variant="secondary" icon={<Sparkles className="size-4" />} onClick={createDemo} loading={demoLoading}>
                       {tr("创建示例作品")}
                     </Button>
@@ -267,6 +287,12 @@ export default function LibraryPage() {
       </div>
 
       <CreateNovelDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreated={handleCreated} />
+      <ImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        defaultTargetMode="new"
+        onImported={(result) => void handleImported(result)}
+      />
       <EditNovelDialog
         open={editing !== null}
         novel={editing ?? undefined}

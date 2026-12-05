@@ -158,7 +158,7 @@ export async function* runSandboxGeneration(request: SandboxRequest, signal?: Ab
     const runningSandbox = sandboxRepo.updateSandbox(sandbox.id, { status: "running", error: "", inputFingerprint, contextSnapshot: snapshot });
     yield { type: "sandbox-start", sandboxId: sandbox.id };
     yield { type: "sandbox-progress", text: locale === "en" ? "Exploring branches from the saved manuscript." : "正在基于已保存正文推演分支。" };
-    const allRoles = request.mode === "roundtable"
+    const allRoles: Array<string | null> = request.mode === "roundtable"
       ? (locale === "en" ? ["lead editor", "fiction writer", "continuity editor"] : ["主编", "写手", "设定编辑"])
       : [null];
     const requestedRoles = (request.roles ?? []).filter((role) => allRoles.includes(role));

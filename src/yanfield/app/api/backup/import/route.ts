@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { ApiError, handle, ok } from "@/lib/api-utils"
 import { MAX_BACKUP_FILE } from "@/lib/backup-format"
 import { importSnapshot, previewDecodedBackup, previewSnapshot, readSnapshot, selectBackupBooks } from "@/lib/db/backup"
-import { decodeBackup, invalidBackup } from "@/lib/db/backup-file"
+import { decodeBackupAsync, invalidBackup } from "@/lib/db/backup-file"
 import { hasActiveAiStreams } from "../../ai/sse"
 import { mcpManager } from "@/lib/mcp/manager"
 import { tryAcquireWorkspaceMutationLock } from "@/lib/workspace/mutation-lock"
@@ -41,7 +41,7 @@ export const POST = handle(async request => {
     throw workspaceBusy("WORKSPACE_MUTATION_IN_PROGRESS", "runtime.workspaceLock", "工作区正在恢复或回滚，请稍后再试")
   }
   try {
-    const { value, encrypted } = decodeBackup(buffer, password)
+    const { value, encrypted } = await decodeBackupAsync(buffer, password)
     let snapshot: ReturnType<typeof readSnapshot>
     try {
       snapshot = readSnapshot(value, encrypted)

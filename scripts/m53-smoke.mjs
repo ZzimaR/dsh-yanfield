@@ -65,18 +65,20 @@ let stdout = ""
 let stderr = ""
 child.stdout.on("data", (chunk) => { stdout += String(chunk) })
 child.stderr.on("data", (chunk) => { stderr += String(chunk) })
-const base = `${await new Promise((resolve, reject) => {
+const ready = await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error(`M5.3 server not ready\n${stdout}\n${stderr}`)), 30000)
   const check = () => {
     for (const line of stdout.split(/\r?\n/)) {
-      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return } } catch { /* log */ }
+      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return } } catch { /* log */ }
     }
   }
   child.stdout.on("data", check)
   check()
-})}/yanfield/api`
+})
+const base = `${ready.url}/yanfield/api`
+const authHeaders = { "x-yanfield-token": ready.token }
 const request = async (route, options = {}) => {
-  const response = await fetch(base + route, options)
+  const response = await fetch(base + route, { ...options, headers: { ...authHeaders, ...(options.headers ?? {}) } })
   const bytes = Buffer.from(await response.arrayBuffer())
   return { status: response.status, bytes, headers: response.headers, text: bytes.toString("utf8") }
 }
@@ -100,7 +102,7 @@ const importPreview = async (bytes, password) => {
   form.append("file", new Blob([bytes]), "m53.yanfield")
   form.append("mode", "preview")
   if (password) form.append("password", password)
-  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { "x-yanfield-backup": "1" }, body: form })
+  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { ...authHeaders, "x-yanfield-backup": "1" }, body: form })
   const text = await response.text()
   return { status: response.status, value: text.startsWith("{") ? JSON.parse(text) : text }
 }

@@ -4,25 +4,31 @@ Instructions for AI coding agents working on **Yanfield / dsh-yanfield**. Read t
 
 ## 1. What this project is
 
-Yanfield is a **DeepSeek Harness (DSH) plugin**, not a standalone web app. It adds a long-form fiction writing desk to the Harness sidebar: a shelf of books, a three-column editor (contents · prose · AI assistant), outlines, character/world/foreshadowing notes, story archives, and an AI assistant whose prose and note changes are reviewed before they are written.
+Yanfield is a local-first long-form fiction writing desk built around three shared runtime targets:
+1. **DeepSeek Harness (DSH) plugin** (`src/host.ts`, `client/`): adds a shelf of books, three-column editor (contents · prose · AI assistant), outlines, character/world/location/foreshadowing notes, story archives, and reviewable AI revisions to the Harness sidebar.
+2. **Standalone local web server** (`standalone/server.ts`, `standalone/cli.ts`, `standalone/main.tsx`): runs the same `/yanfield/api/*` route table and React/Shadow-DOM UI on a loopback HTTP server (`127.0.0.1`) protected by a per-run CSPRNG session token (`yf_session` cookie / `x-yanfield-token`).
+3. **Electron desktop shell** (`desktop/main.ts`, `electron-builder.yml`): embeds the standalone local server inside a sandboxed `BrowserWindow` with tray, single-instance lock, `.yanfield` file association, OS keychain encryption (`safeStorage`), portable data mode, and opt-in GitHub Releases update checks (`origin` = `duxiangli/dsh-yanfield` for desktop releases; `upstream` = `ZzimaR/dsh-yanfield` for DSH plugin metadata).
 
-The product is **bilingual (Simplified Chinese and English)**. The UI follows the DSH language setting (`Settings → General → Language`); the sidebar entry is 「砚田」 in Chinese and **Yanfield** in English. Manuscripts, book titles, chapter titles, and other author content are never translated. The AI replies in the language the author writes in.
+The product is **bilingual (Simplified Chinese and English)**. The UI follows the DSH or app language setting; the sidebar/app entry is 「砚田」 in Chinese and **Yanfield** in English. Manuscripts, book titles, chapter titles, and other author content are never translated. The AI replies in the language the author writes in.
 
-Data is local-first: a SQLite database stores books, notes, conversations, AI runs, and settings. The model comes from the DeepSeek service already configured in Harness, so the plugin does not manage a second API key.
+Data is local-first: SQLite (`node:sqlite`, WAL, versioned migrations) stores books, notes, conversations, AI runs, and settings; provider API keys live in an independent encrypted vault (`secrets.enc.json` via OS keychain or local AES-256-GCM master key) or DSH host credentials, never in plaintext database backups or snapshots.
 
 ## 2. Repository structure
 
 ```
-client/                 Browser half: Shadow DOM mount, slot registration, CSS entry
+client/                 DSH browser half: Shadow DOM mount, slot registration, CSS entry
   index.tsx             Attaches the shadow root, injects CSS, mounts React, registers slots
   app.tsx               Root React tree: toast/save-guard providers, page routing
   app.css               Tailwind entry + generated styles import
+standalone/             Standalone local server (HTTP + loopback session token) and web entry
+desktop/                Electron desktop shell (main, preload, preferences, update-policy)
+site/                   Static landing/marketing site build inputs
 src/
-  host.ts               Host half: plugin manifest, /yanfield router, model/account bridge
-  http.ts               HTTP plumbing: auth, JSON, errors, SSE
+  host.ts               DSH host half: plugin manifest, /yanfield router, model/account bridge
+  http.ts               HTTP plumbing: auth, JSON, errors, SSE backpressure
   generated/routes.js   Generated route table (git-ignored, do not edit)
   yanfield/
-    app/                  Next.js-style pages and API route files
+    app/                  Pages and API route files
       api/**/route.ts     GET/POST/PATCH/DELETE handlers, discovered at build time
       library/            Shelf page
       novel/[novelId]/    Book overview
@@ -31,47 +37,61 @@ src/
     components/           UI by domain: ai, editor, library, outline, cards, archives,
                           settings, layout, ui (shared kit), brand, diff, landing, home
     lib/                  Domain logic; no JSX except a few helpers
-      ai/                 Agent loop, prompts, providers, presets, cost, errors
-      db/                 SQLite schema and repositories
+      ai/                 Agent loop, prompts, providers, probes, RAG, presets, cost, errors
+      backup/             Recovery journal, atomic restore transactions, preflight checks
+      db/                 SQLite schema/migrations (WAL + SAVEPOINT tx) and repositories
       i18n/               Runtime + English dictionaries (see §5.4)
+      import/             Multi-format / zip-bomb-safe manuscript import pipeline
+      locks/              Locked-quote anchors and mutation guards
+      mcp/                Read-only stdio MCP manager (realpath + shell-wrapper guards)
+      memes/              Meme library, subscriptions, and triggers
+      secrets/            Encrypted provider vault (secrets.enc.json) and legacy migration
       client/api.ts       Browser API client (REST + SSE, ApiError)
       types.ts            Shared domain types
       defaults.ts         Built-in presets, demo data, provider defaults
       seed.ts             Demo books
-scripts/                build.mjs, check.mjs, check-i18n.mjs, smoke.mjs, reinstall.mjs
+scripts/                build*, check*, check-i18n, check-arch, smoke*, unit tests
 locale/{en,zh}.json     Plugin-market metadata (title/description)
 docs/                   Chinese docs; docs/en/ English docs; docs/screenshots/
 dist/                   Build output (git-ignored, never edit by hand)
 cordis.patch.yml        DSH composition patch (plugin id: yanfield)
+electron-builder.yml    Electron NSIS packaging & desktop update feed config
+tsconfig.json           Strict full-repo TypeScript check config (`noEmit`)
 ```
 
 Path alias: `@/` means `src/yanfield/`. Use this alias for imports from the writing desk.
 
 ## 3. How it runs
 
-- **Browser half** (`client/index.tsx`): attaches an open Shadow DOM to the host element, injects compiled CSS, mounts React, and registers the `main`, `sidebar.panellist`, and right-pane tab slots. Menus, dialogs, and toasts render into a portal inside the shadow root. Clicks outside overlays use `composedPath()` because Shadow DOM retargets `event.target`.
-- **Host half** (`src/host.ts`): exports `{ name, apply }`; mounts `/yanfield/*` on the DSH `webServer`, reuses Harness session auth, and bridges models/account lazily via `ctx.inject(["llm"], …)`.
+- **Browser half** (`client/index.tsx` / `standalone/main.tsx`): attaches an open Shadow DOM to the host element, injects compiled CSS, mounts React, and registers DSH slots (or owns the window in standalone/desktop). Menus, dialogs, and toasts render into `.yf-portal` inside the shadow root. Clicks outside overlays use `composedPath()` because Shadow DOM retargets `event.target`.
+- **Host / Server**:
+  - DSH (`src/host.ts`): exports `{ name, apply }`; mounts `/yanfield/*` on the DSH `webServer`, reuses Harness session auth, and bridges models/account lazily via `ctx.inject(["llm"], …)`.
+  - Standalone (`standalone/server.ts`): serves static shell with strict CSP + security headers and enforces loopback Host, Origin, `Sec-Fetch-Site`, and per-run CSPRNG token (`yf_session` cookie or `x-yanfield-token`).
 - **Routes**: `src/yanfield/app/api/**/route.ts` are scanned by `scripts/build.mjs` into `src/generated/routes.js`. `src/http.ts` dispatches to them.
-- **Database**: SQLite, default `$DSH_HOME/yanfield/yanfield.db` (override with `YANFIELD_DB_PATH` or the plugin `dataDir` config). The database is the source of truth; the UI does not keep a separate draft copy.
-- **AI flow**: SSE endpoint → `runAgent` native tool loop (max 20 rounds) → search/read material and stage changes → candidates streamed to the UI → the author keeps or reverts each prose block or note change. Accepted changes are written by explicit API calls.
+- **Database & Recovery**: SQLite (`$DSH_HOME/yanfield/yanfield.db` in DSH, userData in standalone/desktop, override with `YANFIELD_DB_PATH` or `dataDir`) with `busy_timeout = 5000`, `WAL`, and `SAVEPOINT`-reentrant `tx()`. Whole-workspace restores use Recovery Journal + `WorkspaceMutationLock`.
+- **AI & MCP flow**: SSE endpoint → `runAgent` native tool loop (max 20 rounds) → search/read material and stage changes → candidates streamed to the UI → the author keeps or reverts each prose block or note change. Stdio MCP tools are strictly read-only, require `enabled && trusted`, validate `realpath()` against Windows wrappers/shells, and treat tool output as untrusted data.
 
 ## 4. Build, test, and local development
 
-Requirements: Node.js ≥ 22.19 and a DSH install ≥ 0.2.1-rc.5.
+Requirements: Node.js ≥ 22.19 and (for DSH mode) DSH ≥ 0.2.1-rc.5.
 
 ```bash
 npm ci
-npm run build      # routes → CSS → dist/host.js + dist/client.js
-npm run check      # manifest, README commands, artefacts, i18n dictionaries
-npm run smoke      # boots the host handler in a temp dir and exercises endpoints
-npm test           # build + check + smoke (use this before handing work back)
+npm run build             # routes → CSS → dist/host.js + dist/client.js
+npm run typecheck         # strict tsc --noEmit across src/, client/, standalone/, desktop/
+npm run check             # manifest, README, i18n, architecture boundaries, typecheck
+npm run smoke             # boots the DSH host handler in a temp dir and exercises endpoints
+npm test                  # unit tests + build + check + DSH smoke
+npm run test:p0           # P0 lock, recovery journal/transaction, trial-pack, vault, import tests
+npm run test:standalone   # standalone build + M3–M5.3, meme, import, recovery, offline smokes
+npm run test:desktop      # desktop build + Electron smoke (keychain, portable, single-instance)
 ```
 
 - `npm run build` writes `src/generated/routes.js`, `client/styles.generated.css`, and `dist/`. These are generated; never edit or commit them.
 - The DSH dev server caches the loaded client bundle. After `npm run build`, restart the dev instance and disable the browser cache before judging UI changes.
-- `node scripts/check-i18n.mjs` is part of `npm run check`. It fails on missing English entries and duplicate keys in one dictionary file.
+- `node scripts/check-i18n.mjs` and `node scripts/check-arch.mjs` are part of `npm run check`. They fail on missing English entries, duplicate dictionary keys, browser imports of server/SQLite modules, raw `node:sqlite` in routes, or new circular imports in `src/yanfield/lib/`.
 - When patching files with Python, always write `newline="\n"`. Python text mode otherwise flips files to CRLF and creates huge diffs.
-- Keep pure helpers free of `node:sqlite`/server imports, or the browser bundle fails with `Could not resolve "node:sqlite"`.
+- Keep pure/client helpers free of `node:sqlite`/server imports, or the browser bundle and `check-arch.mjs` will fail.
 
 ## 5. Engineering rules
 

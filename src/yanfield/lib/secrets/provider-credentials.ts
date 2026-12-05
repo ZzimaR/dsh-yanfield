@@ -1,9 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { getDb } from "@/lib/db";
 import { decodeSecret } from "@/lib/secrets";
 import { getProviderSecret, deleteProviderSecret, setProviderSecret, SecretStoreError } from "./store";
 
 type DbHandle = Pick<DatabaseSync, "prepare" | "exec">;
+let defaultDbGetter: (() => DbHandle) | undefined;
+
+export function registerDefaultDbGetter(getter: () => DbHandle): void {
+  defaultDbGetter = getter;
+}
 
 function officialDeepSeek(kind: string, baseUrl: string): boolean {
   if (kind !== "deepseek") return false;
@@ -43,30 +47,46 @@ export function forgetProviderApiKey(providerId: string): void {
   deleteProviderSecret(providerId);
 }
 
+let unrecoverableLegacyProviderIds: string[] = [];
+
+export function getUnrecoverableLegacyProviderIds(): string[] {
+  return [...unrecoverableLegacyProviderIds];
+}
+
 /**
  * Move legacy providers.api_key values into the vault before the database is read.
  * Callers that already hold the raw handle (the migration path) pass it in so the
  * function never re-enters getDb().
  */
-export function migrateLegacyProviderKeys(handle?: DbHandle): { migrated: number; cleared: number } {
-  const db = handle ?? getDb();
+export function migrateLegacyProviderKeys(handle?: DbHandle): { migrated: number; cleared: number; unrecoverable: number } {
+  unrecoverableLegacyProviderIds = [];
+  const db = handle ?? defaultDbGetter?.();
+  if (!db) throw new Error("数据库尚未初始化");
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'providers'").get();
-  if (!exists) return { migrated: 0, cleared: 0 };
+  if (!exists) return { migrated: 0, cleared: 0, unrecoverable: 0 };
   const columns = db.prepare("PRAGMA table_info(providers)").all() as Array<{ name?: string }>;
-  if (!columns.some(column => column.name === "api_key")) return { migrated: 0, cleared: 0 };
+  if (!columns.some(column => column.name === "api_key")) return { migrated: 0, cleared: 0, unrecoverable: 0 };
   const rows = db.prepare("SELECT id,kind,base_url,api_key FROM providers WHERE api_key <> ''").all() as Array<{
     id: string; kind: string; base_url: string; api_key: string;
   }>;
   let migrated = 0;
   let cleared = 0;
+  let unrecoverable = 0;
   for (const row of rows) {
-    let legacy: string;
+    let legacy = "";
     try {
       legacy = decodeSecret(row.api_key);
     } catch {
-      throw new SecretStoreError("历史凭据无法解密，请重新填写 API Key", "SECRET_DECRYPT_FAILED");
+      legacy = "";
     }
-    if (!legacy) throw new SecretStoreError("历史凭据无法解密，请重新填写 API Key", "SECRET_DECRYPT_FAILED");
+    if (!legacy) {
+      unrecoverableLegacyProviderIds.push(row.id);
+      unrecoverable += 1;
+      db.prepare("UPDATE providers SET api_key = '' WHERE id = ?").run(row.id);
+      cleared += 1;
+      console.warn("[yanfield] cleared unrecoverable legacy provider credential:", row.id);
+      continue;
+    }
     const envKey = process.env.YANFIELD_IN_DSH === "1" ? process.env.DEEPSEEK_API_KEY?.trim() : "";
     if (!(envKey && officialDeepSeek(row.kind, row.base_url) && legacy === envKey)) {
       setProviderSecret(row.id, legacy);
@@ -83,5 +103,5 @@ export function migrateLegacyProviderKeys(handle?: DbHandle): { migrated: number
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     db.exec("VACUUM");
   }
-  return { migrated, cleared };
+  return { migrated, cleared, unrecoverable };
 }

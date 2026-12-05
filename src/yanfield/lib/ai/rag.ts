@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ApiError } from "@/lib/api-utils";
 import { flattenChapters } from "@/lib/ai/context";
-import { resolveBaseUrl } from "@/lib/ai/provider";
+import { assertProviderTransport, openAiEndpointUrl, ProviderError } from "@/lib/ai/provider";
 import { replaceNovelIndex, listVectorRows, ragStatus } from "@/lib/db/rag";
 import * as repo from "@/lib/repo";
 import { stripHtml } from "@/lib/ui/cn";
@@ -53,13 +53,21 @@ function embeddingProvider(config: RagConfig): { provider: ProviderConfig; model
 }
 
 async function embed(provider: ProviderConfig, model: string, inputs: string[]): Promise<number[][]> {
+  try {
+    assertProviderTransport(provider);
+  } catch (error) {
+    if (error instanceof ProviderError) throw new ApiError(error.message, 400);
+    throw error;
+  }
   const output: number[][] = [];
+  const url = openAiEndpointUrl(provider, "embeddings");
   for (let offset = 0; offset < inputs.length; offset += BATCH_SIZE) {
     const batch = inputs.slice(offset, offset + BATCH_SIZE);
-    const response = await fetch(`${resolveBaseUrl(provider)}/embeddings`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json", ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}) },
       body: JSON.stringify({ model, input: batch }),
+      redirect: "error",
       signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) throw new ApiError("embedding 服务请求失败", 502);
@@ -100,7 +108,8 @@ export async function rebuildNovelIndex(novelId: string): Promise<{ status: Retu
   const vectors = await embed(provider, model, texts);
   const dimension = vectors[0]?.length ?? 0;
   if (!dimension || vectors.some((vector) => vector.length !== dimension)) throw new ApiError("embedding 向量维度不一致", 502);
-  const current = new Map(chapters.map(({ chapter }) => [chapter.id, hash(stripHtml(chapter.content).replace(/\s+/g, " ").trim())]));
+  const latestChapters = flattenChapters(novelId, true);
+  const current = new Map(latestChapters.map(({ chapter }) => [chapter.id, hash(stripHtml(chapter.content).replace(/\s+/g, " ").trim())]));
   const kept: typeof pending = [];
   const skipped = new Set<string>()
   pending.forEach((chunk, index) => {

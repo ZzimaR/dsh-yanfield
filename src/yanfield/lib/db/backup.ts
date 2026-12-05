@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { closeSync, openSync, unlinkSync } from "node:fs"
+import { chmodSync, closeSync, openSync, unlinkSync } from "node:fs"
 import path from "node:path"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import { ApiError } from "@/lib/api-utils"
@@ -350,7 +350,7 @@ function verifyJson(rows: Rows): void {
   }
   for (const row of rows.writing_daily) {
     if (typeof row.novel_id !== "string" || !row.novel_id || typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)
-      || !Number.isInteger(row.words) || row.words < 0 || typeof row.created_at !== "string" || typeof row.updated_at !== "string") throw invalidBackup()
+      || typeof row.words !== "number" || !Number.isInteger(row.words) || row.words < 0 || typeof row.created_at !== "string" || typeof row.updated_at !== "string") throw invalidBackup()
   }
   for (const row of rows.story_sandboxes) {
     if (!["draft", "running", "complete", "failed", "aborted"].includes(String(row.status))
@@ -483,7 +483,7 @@ export function readSnapshot(value: unknown, encrypted: boolean): Snapshot {
 
 export function previewDecodedBackup(value: unknown, _encrypted: boolean, fingerprint: string): BackupPreview {
   const preflight = preflightBackup(value, { targetSchema: SCHEMA_VERSION })
-  const schema = object(value) && Number.isInteger(value.schema) ? value.schema : 0
+  const schema = object(value) && typeof value.schema === "number" && Number.isInteger(value.schema) ? value.schema : 0
   const scope = object(value) && value.scope === "books" ? "books" : "all"
   const createdAt = object(value) && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt))
     ? value.createdAt
@@ -639,6 +639,7 @@ function recoverySnapshot(): string {
     closeSync(openSync(file, "wx", 0o600))
     created = true
     reader.prepare("VACUUM INTO ?").run(file)
+    if (process.platform !== "win32") chmodSync(file, 0o600)
     return name
   } catch {
     if (created) {

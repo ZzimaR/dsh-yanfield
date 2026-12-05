@@ -41,21 +41,23 @@ const ready = await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error(`M4 server not ready\n${stdout}\n${stderr}`)), 30000)
   const check = () => {
     for (const line of stdout.split(/\r?\n/)) {
-      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return } } catch { /* log */ }
+      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return } } catch { /* log */ }
     }
   }
   child.stdout.on("data", check)
   check()
 })
-const base = `${ready}/yanfield/api`
+const base = `${ready.url}/yanfield/api`
+const authHeaders = { "x-yanfield-token": ready.token }
+const apiFetch = (target, init = {}) => fetch(target, { ...init, headers: { ...authHeaders, ...(init.headers ?? {}) } })
 const post = async (route, body) => {
-  const response = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+  const response = await apiFetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
   const text = await response.text()
   if (!response.ok) throw new Error(`${route} ${response.status}: ${text}`)
   return text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text
 }
 const patch = async (body) => {
-  const response = await fetch(base + "/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+  const response = await apiFetch(base + "/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
   if (!response.ok) throw new Error(await response.text())
   return response.json()
 }
@@ -66,14 +68,14 @@ try {
   const chapter = await post("/chapters", { novelId: novel.id, title: "第一章", content: "<p>测试正文。</p>" })
   const globalSpark = await post("/spark", { content: "全局闪念", source: "manual" })
   const bookSpark = await post("/spark", { content: "章节闪念", novelId: novel.id, chapterId: chapter.id, source: "voice" })
-  const list = await (await fetch(`${base}/spark?novelId=${novel.id}`)).json()
+  const list = await (await apiFetch(`${base}/spark?novelId=${novel.id}`)).json()
   assert.ok(list.items.some((item) => item.id === globalSpark.id))
   assert.ok(list.items.some((item) => item.id === bookSpark.id))
-  const updated = await fetch(`${base}/spark/${bookSpark.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "converted" }) }).then((r) => r.json())
+  const updated = await apiFetch(`${base}/spark/${bookSpark.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "converted" }) }).then((r) => r.json())
   assert.equal(updated.status, "converted")
-  const invalid = await fetch(`${base}/spark`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "非法关联", chapterId: chapter.id }) })
+  const invalid = await apiFetch(`${base}/spark`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "非法关联", chapterId: chapter.id }) })
   assert.equal(invalid.status, 400)
-  const missing = await fetch(`${base}/spark/missing`, { method: "DELETE" })
+  const missing = await apiFetch(`${base}/spark/missing`, { method: "DELETE" })
   assert.equal(missing.status, 404)
 
   const snippet = { id: "gs-m4", tag: "测试", text: "潮水停在倒数第三级。", createdAt: new Date().toISOString() }
@@ -90,8 +92,8 @@ try {
   assert.ok(sent.includes("潮水停在倒数第三级"), "golden snippet missing from agent prompt")
   assert.ok(sent.includes("不禁"), "forbidden words missing from agent prompt")
 
-  await fetch(`${base}/spark/${bookSpark.id}`, { method: "DELETE" })
-  await fetch(`${base}/spark/${globalSpark.id}`, { method: "DELETE" })
+  await apiFetch(`${base}/spark/${bookSpark.id}`, { method: "DELETE" })
+  await apiFetch(`${base}/spark/${globalSpark.id}`, { method: "DELETE" })
   console.log("[yanfield] M4 smoke ok (spark CRUD/validation, style assets persistence, agent prompt injection)")
 } catch (error) {
   failed = true

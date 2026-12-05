@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
   Button,
@@ -30,6 +31,7 @@ import { sameListOrderIndex } from "@/lib/editor/reorder";
 import { volumeWordCount, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { STATUS_DOT_CLASS } from "./StatusMenu";
 import { PromptDialog } from "./PromptDialog";
+import { ImportDialog } from "@/components/import/ImportDialog";
 import { useT } from "@/lib/i18n";
 
 interface ChapterTreeProps {
@@ -106,6 +108,7 @@ export function ChapterTree({
   const [descending, setDescending] = useLocalStorageState<boolean>(`yanfield:editor:toc-desc:${novelId}`, false);
   const [prompt, setPrompt] = React.useState<PromptState | null>(null);
   const [confirm, setConfirm] = React.useState<ConfirmState | null>(null);
+  const [importOpen, setImportOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [drop, setDrop] = React.useState<DropTarget | null>(null);
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
@@ -640,6 +643,9 @@ export function ChapterTree({
         >
           {tr("新建章")}
         </Button>
+        <IconButton label={tr("导入书稿")} size="sm" onClick={() => setImportOpen(true)} data-yf-import-entry="chapter-tree">
+          <Upload className="size-3.5" />
+        </IconButton>
         <div className="ml-auto flex items-center">
           <Button
             variant="ghost"
@@ -750,6 +756,20 @@ export function ChapterTree({
       </div>
 
       {/* 新建 / 重命名弹窗 */}
+      <ImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        lockedNovelId={novelId}
+        defaultTargetMode="existing"
+        onImported={(result) => {
+          setImportOpen(false);
+          void actions.refresh().then(() => {
+            const first = result.chapterIds[0];
+            if (first) void onSelectChapter(first);
+          });
+        }}
+      />
+
       <PromptDialog
         open={prompt !== null}
         title={promptMeta.title}

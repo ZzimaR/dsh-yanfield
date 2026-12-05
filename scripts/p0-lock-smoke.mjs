@@ -19,7 +19,7 @@ let stderr = ""
 child.stdout.on("data", (chunk) => { stdout += String(chunk) })
 child.stderr.on("data", (chunk) => { stderr += String(chunk) })
 
-const base = `${await new Promise((resolve, reject) => {
+const ready = await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error(`P0 lock server not ready\n${stdout}\n${stderr}`)), 30000)
   const check = () => {
     for (const line of stdout.split(/\r?\n/)) {
@@ -27,7 +27,7 @@ const base = `${await new Promise((resolve, reject) => {
         const parsed = JSON.parse(line)
         if (parsed.event === "yanfield-standalone-ready") {
           clearTimeout(timer)
-          resolve(parsed.url)
+          resolve(parsed)
           return
         }
       } catch { /* log line */ }
@@ -35,12 +35,13 @@ const base = `${await new Promise((resolve, reject) => {
   }
   child.stdout.on("data", check)
   check()
-})}/yanfield/api`
+})
+const base = `${ready.url}/yanfield/api`
 
 async function call(route, method = "GET", body) {
   const response = await fetch(base + route, {
     method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
+    headers: { "x-yanfield-token": ready.token, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await response.text()

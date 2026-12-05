@@ -100,7 +100,7 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   {
     key: "data",
     label: "数据",
-    description: "备份、导出、导入 TXT",
+    description: "备份、导出、导入书稿",
     icon: <Database className="size-3.5" aria-hidden />,
   },
   {

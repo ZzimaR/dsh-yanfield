@@ -103,6 +103,30 @@ function headersOf(req: NodeRequest): Headers {
   return headers
 }
 
+function waitDrain(res: NodeResponse): Promise<void> {
+  if (res.destroyed) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      res.off?.("drain", done)
+      res.off?.("close", done)
+      res.off?.("error", done)
+      resolve()
+    }
+    if (typeof res.once === "function") {
+      res.once("drain", done)
+      res.once("close", done)
+      res.once("error", done)
+    } else {
+      res.on("drain", done)
+      res.on("close", done)
+      res.on("error", done)
+    }
+  })
+}
+
 async function writeWebResponse(res: NodeResponse, response: Response): Promise<void> {
   res.statusCode = response.status
   response.headers.forEach((value, key) => {
@@ -129,10 +153,8 @@ async function writeWebResponse(res: NodeResponse, response: Response): Promise<
       if (res.destroyed) return
       const chunk = Buffer.from(value)
       if (!res.write(chunk)) {
-        await new Promise<void>((resolve) => {
-          if (typeof res.once === "function") res.once("drain", resolve)
-          else res.on("drain", resolve)
-        })
+        await waitDrain(res)
+        if (res.destroyed) return
       }
     }
   } finally {
@@ -185,7 +207,7 @@ export async function handleHttp(
     const request = new Request(url, {
       method,
       headers: headersOf(req),
-      body: body && body.length > 0 ? body : undefined,
+      body: body && body.length > 0 ? new Uint8Array(body) : undefined,
       signal: controller.signal,
     })
     const response = await handler(request, { params: Promise.resolve(params) })

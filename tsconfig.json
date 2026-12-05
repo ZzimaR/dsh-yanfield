@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "allowJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/yanfield/*"],
+      "@/package.json": ["./package.json"],
+      "next/link": ["./client/shims/link.tsx"],
+      "next/navigation": ["./client/shims/navigation.ts"],
+      "next/server": ["./src/shims/next-server.ts"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "client/**/*.ts",
+    "client/**/*.tsx",
+    "standalone/**/*.ts",
+    "standalone/**/*.tsx",
+    "desktop/**/*.ts",
+    "src/yanfield-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "release",
+    "site-dist",
+    "src/generated"
+  ]
+}

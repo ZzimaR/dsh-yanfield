@@ -4,6 +4,7 @@ import type { SystemInfo } from "@/lib/types";
 import { ApiError, handle, ok } from "@/lib/api-utils";
 import { getDbPath, getWorkspaceRevision, hasCustomDbPath, SCHEMA_VERSION } from "@/lib/db";
 import { getSecretStorageMode } from "@/lib/secrets/store";
+import { getUnrecoverableLegacyProviderIds } from "@/lib/secrets/provider-credentials";
 import { openFolder } from "@/app/api/_lib/open-folder";
 
 export const runtime = "nodejs";
@@ -19,6 +20,7 @@ function systemInfo(): SystemInfo {
     dbPath,
     dataDir: path.dirname(dbPath),
     customDbPath: hasCustomDbPath(),
+    unrecoverableLegacyCredentials: getUnrecoverableLegacyProviderIds().length,
   };
 }
 

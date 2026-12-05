@@ -13,6 +13,7 @@ try {
     stdin: {
       contents: [
         'export * from "@/lib/ai/provider"',
+        'export * from "@/lib/ai/provider-probe"',
         'export * from "@/lib/ai/endpoint-policy"',
         'export * from "@/lib/ai/stream-protocol"',
         'export * from "@/lib/ai/async-timeouts"',
@@ -30,6 +31,8 @@ try {
   });
   const {
     streamCompletion,
+    openAiEndpointUrl,
+    probeProvider,
     providerEndpointScope,
     providerTransportIssue,
     classifyProviderNetworkError,
@@ -122,6 +125,48 @@ try {
   globalThis.fetch = async () => new Response('data: {"type":"delta","text":"x"}\n\ndata: {"type":"done","usage":{}}\n\n', { status: 200, headers: { "content-type": "text/event-stream" } });
   try {
     await streamAiChat({ novelId: "n", message: "hi" }, { onEvent: () => undefined });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(openAiEndpointUrl({ ...provider, baseUrl: "https://api.deepseek.com" }, "embeddings"), "https://api.deepseek.com/v1/embeddings");
+  assert.equal(openAiEndpointUrl({ ...provider, baseUrl: "https://api.deepseek.com/v1" }, "embeddings"), "https://api.deepseek.com/v1/embeddings");
+  assert.equal(openAiEndpointUrl({ ...provider, baseUrl: "https://api.deepseek.com/v1/models" }, "models"), "https://api.deepseek.com/v1/models");
+
+  const insecureProbe = await probeProvider({ ...provider, baseUrl: "http://example.com/v1" }, "m");
+  assert.equal(insecureProbe.ok, false);
+  assert.match(insecureProbe.message, /HTTPS/);
+
+  let seenRedirectMode = "";
+  globalThis.fetch = async (_url, init) => {
+    seenRedirectMode = init?.redirect ?? "";
+    return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  try {
+    await probeProvider(provider, "m");
+    assert.equal(seenRedirectMode, "error", "provider-probe must set redirect: error");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  let attempts429 = 0;
+  globalThis.fetch = async () => {
+    attempts429 += 1;
+    if (attempts429 === 1) {
+      return new Response("rate limited", { status: 429, headers: { "retry-after": "0" } });
+    }
+    return new Response('data: {"choices":[{"delta":{"content":"retried"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+  };
+  try {
+    const retriedChunks = [];
+    for await (const chunk of streamCompletion({ provider, model: "m", messages: [{ role: "user", content: "hi" }] })) {
+      retriedChunks.push(chunk);
+    }
+    assert.equal(attempts429, 2, "transient 429 before first chunk should retry");
+    assert.ok(retriedChunks.some((chunk) => chunk.type === "delta" && chunk.text === "retried"));
   } finally {
     globalThis.fetch = originalFetch;
   }

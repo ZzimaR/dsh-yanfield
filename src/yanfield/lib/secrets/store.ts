@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { getDbPath } from "@/lib/db";
+import { getDbPath } from "@/lib/db/path";
 import { decodeSecret, encodeSecret, hasSecretCodec } from "@/lib/secrets";
 
 export type SecretStorageMode = "os_keychain" | "local_encrypted_vault" | "env_master_key" | "host_env";
@@ -23,11 +23,13 @@ interface VaultFile {
 let dataDirOverride: string | undefined;
 let desktopMode = false;
 let masterKeyCache: Buffer | undefined;
+let masterKeyEnvSnapshot: string | undefined;
 
 export function configureSecretStore(options: { dataDir?: string; desktop?: boolean } = {}): void {
   dataDirOverride = options.dataDir;
   desktopMode = options.desktop === true;
   masterKeyCache = undefined;
+  masterKeyEnvSnapshot = undefined;
 }
 
 export function secretStoreDataDir(): string {
@@ -56,8 +58,12 @@ function masterKeyPath(): string {
 }
 
 function loadMasterKey(): Buffer {
-  if (masterKeyCache) return masterKeyCache;
   const envKey = process.env.YANFIELD_SECRET_KEY?.trim();
+  if (envKey !== masterKeyEnvSnapshot) {
+    masterKeyCache = undefined;
+    masterKeyEnvSnapshot = envKey;
+  }
+  if (masterKeyCache) return masterKeyCache;
   if (envKey) {
     masterKeyCache = scryptSync(envKey, "yanfield-secrets-v1", 32);
     return masterKeyCache;

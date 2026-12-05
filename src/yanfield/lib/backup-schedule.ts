@@ -11,9 +11,9 @@ import { randomUUID } from "node:crypto"
 import { ApiError } from "@/lib/api-utils"
 import { BACKUP_EXTENSION } from "@/lib/backup-format"
 import { createSnapshot } from "@/lib/db/backup"
-import { encodeBackup } from "@/lib/db/backup-file"
+import { encodeBackupAsync } from "@/lib/db/backup-file"
 import { get, getDbPath, nowIso, run } from "@/lib/db"
-import { isWorkspaceMutationLocked } from "@/lib/workspace/mutation-lock"
+import { tryAcquireWorkspaceMutationLock } from "@/lib/workspace/mutation-lock"
 
 const KEY = "backup-schedule"
 
@@ -95,26 +95,31 @@ let inFlight: Promise<BackupSchedule> | null = null
 
 export function runBackupNow(): Promise<BackupSchedule> {
   if (inFlight) return inFlight
-  if (isWorkspaceMutationLocked()) {
+  const lock = tryAcquireWorkspaceMutationLock("scheduled-backup")
+  if (!lock) {
     return Promise.reject(new ApiError("工作区正在恢复或回滚，暂时不能执行备份", 409, {
       code: "WORKSPACE_BUSY",
       errors: [{ code: "WORKSPACE_MUTATION_IN_PROGRESS", path: "runtime.workspaceLock", message: "workspace mutation is in progress" }],
     }))
   }
   inFlight = (async () => {
-    const schedule = getBackupSchedule()
-    const dir = backupDirectory()
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const snapshot = await createSnapshot(null, false, undefined)
-    const file = encodeBackup(snapshot, "")
-    const stamp = snapshot.createdAt.replace(/[:.]/g, "-")
-    const filename = `yanfield-schedule-${stamp}-${randomUUID().slice(0, 8)}${BACKUP_EXTENSION}`
-    const target = path.join(dir, filename)
-    const temp = `${target}.tmp`
-    fs.writeFileSync(temp, file, { mode: 0o600 })
-    fs.renameSync(temp, target)
-    prune(dir, schedule.retention)
-    return saveBackupSchedule({ lastRunAt: snapshot.createdAt, lastFile: filename })
+    try {
+      const schedule = getBackupSchedule()
+      const dir = backupDirectory()
+      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+      const snapshot = await createSnapshot(null, false, undefined)
+      const file = await encodeBackupAsync(snapshot, "")
+      const stamp = snapshot.createdAt.replace(/[:.]/g, "-")
+      const filename = `yanfield-schedule-${stamp}-${randomUUID().slice(0, 8)}${BACKUP_EXTENSION}`
+      const target = path.join(dir, filename)
+      const temp = `${target}.tmp`
+      await fs.promises.writeFile(temp, file, { mode: 0o600 })
+      await fs.promises.rename(temp, target)
+      prune(dir, schedule.retention)
+      return saveBackupSchedule({ lastRunAt: snapshot.createdAt, lastFile: filename })
+    } finally {
+      lock.release()
+    }
   })().finally(() => { inFlight = null })
   return inFlight
 }

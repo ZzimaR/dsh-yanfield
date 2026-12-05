@@ -28,6 +28,7 @@ import { sandbox } from "./en/sandbox"
 import { exportUi } from "./en/export"
 import { statsUi } from "./en/stats"
 import { memes } from "./en/memes"
+import { importUi } from "./en/import"
 
 export const en: Record<string, TranslateValue> = {
   ...common,
@@ -48,4 +49,5 @@ export const en: Record<string, TranslateValue> = {
   ...exportUi,
   ...statsUi,
   ...memes,
+  ...importUi,
 }

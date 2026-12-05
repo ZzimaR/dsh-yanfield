@@ -55,15 +55,16 @@ const ready = await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error(`M4.4 server not ready\n${stdout}\n${stderr}`)), 30000)
   const check = () => {
     for (const line of stdout.split(/\r?\n/)) {
-      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed.url); return } } catch { /* log */ }
+      try { const parsed = JSON.parse(line); if (parsed.event === "yanfield-standalone-ready") { clearTimeout(timer); resolve(parsed); return } } catch { /* log */ }
     }
   }
   child.stdout.on("data", check)
   check()
 })
-const base = `${ready}/yanfield/api`
+const base = `${ready.url}/yanfield/api`
+const authHeaders = { "x-yanfield-token": ready.token }
 const call = async (route, { method = "GET", body, raw = false } = {}) => {
-  const response = await fetch(base + route, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const response = await fetch(base + route, { method, headers: { ...authHeaders, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) })
   if (raw) return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()), headers: response.headers }
   const text = await response.text()
   let data = text
@@ -75,7 +76,7 @@ const patch = async (route, body) => { const result = await call(route, { method
 const get = async (route) => { const result = await call(route); if (result.status !== 200) throw new Error(`${route} ${result.status}: ${result.text}`); return result.data }
 const del = async (route) => { const result = await call(route, { method: "DELETE" }); if (result.status !== 200) throw new Error(`${route} ${result.status}: ${result.text}`); return result.data }
 const sse = async (route, body, signal) => {
-  const response = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })
+  const response = await fetch(base + route, { method: "POST", headers: { ...authHeaders, "content-type": "application/json" }, body: JSON.stringify(body), signal })
   const text = await response.text()
   if (!response.ok) throw new Error(`${route} ${response.status}: ${text}`)
   return text.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => JSON.parse(line.slice(5).trim()))
@@ -90,7 +91,7 @@ const importBackup = async (bytes, mode, novelIds = []) => {
   form.append("mode", mode)
   form.append("fingerprint", createHash("sha256").update(bytes).digest("hex"))
   for (const id of novelIds) form.append("novelId", id)
-  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { "x-yanfield-backup": "1" }, body: form })
+  const response = await fetch(`${base}/backup/import`, { method: "POST", headers: { ...authHeaders, "x-yanfield-backup": "1" }, body: form })
   const text = await response.text()
   return { status: response.status, data: text.startsWith("{") ? JSON.parse(text) : text }
 }

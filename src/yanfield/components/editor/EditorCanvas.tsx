@@ -190,7 +190,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
   const [selection, setSelection] = React.useState<SelectionInfo>(EMPTY_SELECTION);
   const selectionSetterRef = React.useRef(setSelection);
   selectionSetterRef.current = setSelection;
-  const [memeTrigger, setMemeTriggerState] = React.useState<(MemeTriggerMatch & { anchor: { left: number; top: number; right: number; bottom: number } }) | null>(null);
+  const [memeTrigger, setMemeTriggerState] = React.useState<(MemeTriggerMatch & { from: number; to: number; anchor: { left: number; top: number; right: number; bottom: number } }) | null>(null);
   const memeTriggerRef = React.useRef<typeof memeTrigger>(null);
   const setMemeTrigger = React.useCallback((next: typeof memeTrigger) => {
     memeTriggerRef.current = next;
@@ -558,7 +558,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId} novelId={novelId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
+      <SelectionToolbar editor={editor} selection={selection} chapterId={chapterId ?? ""} novelId={novelId} onAskAi={onAskAi} hidden={selectionToolbarHidden} />
       {memeTrigger && memeEnabled && editor ? (
         <MemePicker
           novelId={novelId}
