@@ -565,6 +565,56 @@ try {
   const snapAfterStale = await api(`/api/memory/snapshot?novelId=${encodeURIComponent(novelId)}`);
   assert.equal(snapAfterStale.json.chapters.find((c) => c.id === ch2Id)?.state, "dirty");
 
+  // 6c. Edit & save chapter while diff is open (pre-rejects diff on save) -> confirm still returns 409 STALE_CONTENT_HASH (not 404);
+  // and re-submitting an already verified diffId returns 409 INVALID_STATE_TRANSITION.
+  mockQueue.push({
+    time_cursor_delta: null,
+    touched_entity_ids: [],
+    entity_ops: [],
+    new_facts: [],
+    knowledge_edges: [],
+    hook_ops: [],
+    proposed_summary_200: "第二章审阅期改稿测试摘要：正文保存后再点确认应返回 409 STALE_CONTENT_HASH。",
+  });
+  const extEditDuringReview = await api("/api/memory/extract", {
+    method: "POST",
+    body: JSON.stringify({ novelId, chapterId: ch2Id, trigger: "manual" }),
+  });
+  assert.equal(extEditDuringReview.status, 200);
+  await api(`/api/chapters/${ch2Id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ content: "<p>第二章正文在审阅卡片打开期间被作者保存改写，应触发 409 STALE_CONTENT_HASH。</p>" }),
+  });
+  const staleAfterSaveRes = await api(`/api/memory/diffs/${ch2Id}`, {
+    method: "POST",
+    body: JSON.stringify({
+      novelId,
+      diffId: extEditDuringReview.json.diffId,
+      entity_ops: [],
+      new_facts: [],
+      knowledge_edges: [],
+      hook_ops: [],
+      summary_200: extEditDuringReview.json.proposal.proposed_summary_200,
+    }),
+  });
+  assert.equal(staleAfterSaveRes.status, 409);
+  assert.equal(staleAfterSaveRes.json.error?.code, "STALE_CONTENT_HASH");
+
+  const dupVerifiedRes = await api(`/api/memory/diffs/${ch1Id}`, {
+    method: "POST",
+    body: JSON.stringify({
+      novelId,
+      diffId: ext1Res.json.diffId,
+      entity_ops: [],
+      new_facts: [],
+      knowledge_edges: [],
+      hook_ops: [],
+      summary_200: "重复提交已 verified 提案应被状态冲突拒绝。",
+    }),
+  });
+  assert.equal(dupVerifiedRes.status, 409);
+  assert.equal(dupVerifiedRes.json.error?.code, "INVALID_STATE_TRANSITION");
+
   // 7. Hooks CRUD & Search API
   const createHookRes = await api("/api/memory/hooks", {
     method: "POST",

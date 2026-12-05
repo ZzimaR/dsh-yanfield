@@ -947,13 +947,6 @@ export function confirmChapterMemoryDiff(
   if (!chapterRow) {
     throw new MemoryApiError(404, "CHAPTER_NOT_FOUND", `章节 ${chapterId} 不存在`);
   }
-  if (chapterRow.state !== "pending_review") {
-    throw new MemoryApiError(
-      409,
-      "INVALID_STATE_TRANSITION",
-      `章节 ${chapterId} 当前状态为 '${chapterRow.state}'，仅 'pending_review' 状态可确认入账`,
-    );
-  }
 
   const diffRow = (input.diffId
     ? db.prepare("SELECT id, source_content_hash, status FROM chapter_diffs WHERE id = ? AND chapter_id = ?").get(input.diffId, chapterId)
@@ -963,18 +956,26 @@ export function confirmChapterMemoryDiff(
         )
         .get(chapterId)) as { id: string; source_content_hash: string; status: string } | undefined;
 
-  if (!diffRow || diffRow.status !== "proposed") {
+  if (!diffRow) {
     throw new MemoryApiError(404, "DIFF_NOT_FOUND", `章节 ${chapterId} 没有待确认的 proposed Diff`);
   }
+  if (diffRow.status === "verified" || diffRow.status === "superseded") {
+    throw new MemoryApiError(
+      409,
+      "INVALID_STATE_TRANSITION",
+      `提案 ${diffRow.id} 当前状态为 '${diffRow.status}'，不可重复入账`,
+    );
+  }
 
-  // 若正文在审阅期间被改写（或客户端持有的 expectedContentHash 已过期），先原子提交 rejected + dirty 状态，再抛 409
+  // 先核对双 Hash（仅针对 proposed 及审阅期改稿提前标为 rejected 的提案）：
+  // 先原子提交 rejected + dirty 状态，再抛 409 STALE_CONTENT_HASH，确保前端审阅卡稳定展示过期提示与「重新抽取」入口。
   const hashMismatch =
     diffRow.source_content_hash !== chapterRow.content_hash ||
     (input.expectedContentHash !== undefined && input.expectedContentHash !== chapterRow.content_hash);
   if (hashMismatch) {
     memoryTx(db, () => {
       const now = new Date().toISOString();
-      db.prepare("UPDATE chapter_diffs SET status = 'rejected', reviewed_at = ? WHERE id = ?").run(now, diffRow.id);
+      db.prepare("UPDATE chapter_diffs SET status = 'rejected', reviewed_at = ? WHERE id = ? AND status = 'proposed'").run(now, diffRow.id);
       db.prepare("UPDATE knowledge_edges SET status = 'retracted' WHERE chapter_id = ? AND status = 'proposed'").run(chapterId);
       db.prepare(
         "UPDATE chapters SET state = 'dirty', dirty_reason = 'self_edited', locked_by_job_id = NULL, updated_at = ? WHERE id = ?",
@@ -988,6 +989,18 @@ export function confirmChapterMemoryDiff(
       409,
       "STALE_CONTENT_HASH",
       `章节 ${chapterId} 正文在审阅期间已变更，提案已标为 rejected 且章节已退回 dirty`,
+    );
+  }
+
+  if (diffRow.status !== "proposed") {
+    throw new MemoryApiError(404, "DIFF_NOT_FOUND", `章节 ${chapterId} 没有待确认的 proposed Diff`);
+  }
+
+  if (chapterRow.state !== "pending_review") {
+    throw new MemoryApiError(
+      409,
+      "INVALID_STATE_TRANSITION",
+      `章节 ${chapterId} 当前状态为 '${chapterRow.state}'，仅 'pending_review' 状态可确认入账`,
     );
   }
 

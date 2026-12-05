@@ -339,6 +339,12 @@ try {
   const budgetCheck = mod.resolveAgentContextBudget(createdNovel.id, 128_000, 0, 1024);
   assert.equal(budgetCheck, 24_000);
 
+  // 32K window: memoryContext still strictly enforces 20% hardCap (6400), while agent loopBudget preserves headroom for native toolTokens (~5k)
+  const memBudget32k = mod.resolveAgentContextBudget(createdNovel.id, 32_000, 0, 8_000);
+  assert.equal(memBudget32k, 6_400);
+  const loopBudget32k = Math.max(memBudget32k, Math.floor(32_000 * 0.9) - 8_000);
+  assert.ok(loopBudget32k >= memBudget32k + 6_000, `32K loopBudget (${loopBudget32k}) must accommodate native toolTokens + memoryContext`);
+
   console.log("P1-1 memory-context-eval.test.mjs: ALL 6 ASSERTION GROUPS PASSED");
 } finally {
   if (closeAll) closeAll();

@@ -156,8 +156,16 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, selection,
           mentions: request.mentions, snapshot: request.snapshot, scenePackText: request.scenePackText, writingPreset: request.writingPreset },
       }
-      const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)
-      const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
+      // memoryContext 已由 buildDeterministicMemoryContext 严格双封顶（20% / 24K）；
+      // Agent 工具循环总预算还需容纳原生工具 schema（toolTokens）与对话轮次，避免 32K 窗口被工具定义挤爆。
+      const loopBudget = memoryEnabled
+        ? Math.max(
+            budget,
+            window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : budget + toolTokens + 2048,
+          )
+        : budget
+      const limits = historyLimitsFor(loopBudget ? Math.max(1, loopBudget - toolTokens) : 0)
+      const available = loopBudget ? Math.max(0, loopBudget - toolTokens - messageTokens(system) -
         messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
       const history = available > 0 ? trimChatHistory(request.history ?? [], {
         ...limits, maxChars: Math.min(limits.maxChars, Math.floor(available)),
@@ -170,7 +178,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           ...context,
         }) },
       ]
-      const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, signal)
+      const edit = proseEditor(novel, request, config, run, workspace, complete, loopBudget, priorRun, signal)
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }
         run.materialPolicy = "auto"
@@ -179,7 +187,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         let receipt: Fields
         try {
-          const { changes, skipped } = await organizeNotes(run, workspace, request, complete, budget, new Set([id]), signal)
+          const { changes, skipped } = await organizeNotes(run, workspace, request, complete, loopBudget, new Set([id]), signal)
           step.targets = changes.map(change => ({ kind: change.kind, id: change.targetId ?? change.id, title: change.title, changeId: change.id }))
           step.status = skipped ? changes.length ? "partial" : "error" : "complete"
           step.detail = "{accepted} 项候选已准备，{failed} 项未完成"
@@ -196,7 +204,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         return receipt
       }
-      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens,
+      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget: loopBudget, checkpoint, edit, organize, signal, toolTokens,
         allowedTools: chapterTool ? new Set(tools.map(tool => tool.name)) : undefined })
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : "complete"
