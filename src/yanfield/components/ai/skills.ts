@@ -1,5 +1,3 @@
-import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
-
 "use client";
 
 /**
@@ -12,6 +10,7 @@ import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
  * - deai → 去 AI 味
  * - diagnose → 章节体检
  */
+import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
 import type { PromptPreset } from "@/lib/types";
 
 export interface SkillCard {

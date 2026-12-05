@@ -82,7 +82,7 @@ export const server: Record<string, TranslateValue> = {
   "局部修改范围重叠，请合并后重试": "The edits overlap. Combine them and try again.",
   "局部修改需要指定已读取的章节或正文候选": "Read the target chapter or draft before making a local edit.",
   "这项请求只涉及局部修改，请用 patch 引用原句并提供替换文字": "For this local edit, quote the original text and provide the replacement.",
-  "本轮已达到处理步数上限。请审阅已生成的候选，也可以点「继续修改」。": "This run reached its step limit. Review the proposed changes or select Continue editing.",
+  "本轮已达到处理步数上限。请审阅已生成的候选，也可以点「继续修改」。": "This run reached its step limit. Review the proposed changes or select Keep editing.",
   "本轮已达到处理步数上限，尚未生成待审阅的候选。": "This run reached its step limit before preparing a change for review.",
   "数据库由更新版本的砚田创建，请升级砚田后再打开": "This database was created by a newer version of Yanfield. Update Yanfield before opening it.",
   "无法创建升级前的数据库备份，升级已停止。请检查磁盘空间和数据库目录的写入权限后重试": "The upgrade stopped because Yanfield could not back up the database. Check disk space and write permissions for the database folder, then try again.",
@@ -185,6 +185,9 @@ export const server: Record<string, TranslateValue> = {
   "对象不属于该作品": "The item does not belong to this book",
   "设定父级不属于该作品": "The parent entry does not belong to this book",
   "设定父级形成循环": "The entry hierarchy forms a cycle",
+  "请为卷末新章指定目标卷": "Specify the target volume for the new chapter.",
+  "所选章节操作无效": "The selected chapter operation is invalid.",
+  "任务参数无效": "The task parameters are invalid.",
   "所属卷无效": "The volume is invalid",
 
   // AI 可用的资料

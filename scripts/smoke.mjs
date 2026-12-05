@@ -471,7 +471,7 @@ try {
   assert.equal(duplicated.changes[0].after.content, repeatedHtml.replace("Same <strong>", "New <strong>"))
   const shortSelection = await agentRun("这里顺一点", [
     (messages) => {
-      assert.equal(JSON.parse(messages.at(-1).content[0].text).current.selection, "Same line.")
+      assert.equal(JSON.parse(messages[1].content[0].text).current.selection, "Same line.")
       return tool("edit_prose", { id: repeated.id, mode: "selection", instruction: "Smooth it" })
     },
     (messages) => {
@@ -501,7 +501,7 @@ try {
       { original: "Missing line.", replacement: "Unrequested change." },
     ] }),
     messages => {
-      assert.equal(JSON.parse(messages.at(-1).content[0].text).alreadyPrepared, true)
+      assert.equal(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).alreadyPrepared, true)
       return tool("edit_prose", { id: secondBlank.id, mode: "patch", instruction: "Revise again.", edits: [
         { original: "Missing line.", replacement: "Unrequested change." },
       ] })
@@ -571,7 +571,7 @@ try {
   const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
   const importedCards = await agentRun(cardImport, [
     (messages, tools) => {
-      const current = JSON.parse(messages.at(-1).content[0].text)
+      const current = JSON.parse(messages[1].content[0].text)
       assert.equal(current.current.request, cardImport)
       assert.equal(current.history[0].content, "不要动设定，只改第一章正文。")
       assert.equal(current.previousCandidates.length, 1)
@@ -730,7 +730,7 @@ try {
   assert.equal((await api("GET", `/ai/agent/${child.id}?novelId=${novelId}`)).data.changes[0].state, "pending")
   const childReplacement = await agentRun(revisePrompt, [
     readParent, proseChange(parentId, "Light on.", "Dim light."),
-    messages => `Ready (${JSON.parse(messages.at(-1).content[0].text).changeId}, pending).`,
+    messages => `Ready (${JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).changeId}, pending).`,
   ], retryChild)
   assert.equal(childReplacement.changes[0].after.content, "<p>Doors closed.</p><p><strong>Dim light.</strong></p>")
   assert.doesNotMatch(childReplacement.summary, /change_[a-f0-9]+/)
@@ -750,7 +750,7 @@ try {
       const context = JSON.parse(messages[1].content[0].text)
       assert.deepEqual(context.history, [])
       assert.deepEqual(context.current.mentions, [])
-      const receipt = JSON.parse(messages.at(-1).content[0].text)
+      const receipt = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
       assert.equal(receipt.empty, false)
       assert.equal(receipt.manuscriptOmitted, true)
       assert.equal(receipt.content, undefined)
@@ -1117,7 +1117,7 @@ try {
   async function draft(title) {
     const quote = "Gu wears a black coat."
     return agentRun("Draft a chapter and update the character card from it", [
-      tool("edit_prose", { title, mode: "rewrite", instruction: "Continue", outputLanguage: "English", insert: { placement: "end" }, organizeNotes: true }),
+      tool("edit_prose", { title, mode: "rewrite", instruction: "Continue", outputLanguage: "English", volumeId: qaVolume.id, insert: { placement: "end" }, organizeNotes: true }),
       (messages) => {
         assert.equal(JSON.parse(messages.at(-1).content[0].text).outputLanguage, "English")
         return `${quote}\nA child asked a question.`

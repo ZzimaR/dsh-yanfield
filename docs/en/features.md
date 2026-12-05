@@ -15,7 +15,7 @@ Everything the Yanfield plugin can do, by area. The interface follows the Harnes
 - Header with title, genre, status and a shortcut into the writing desk.
 - Stats: total words, volumes, chapters, today's words, archive coverage.
 - "Continue writing" jumps back to the most recently edited chapter.
-- Volume progress and recent chapters.
+- Volume progress and recent chapters. Recent chapters are sorted by edit time and use the same whole-book numbers as the editor contents.
 - Writing goal: target words, daily target, completion.
 - Story archive summary: latest archive, stale, pending extraction.
 
@@ -69,7 +69,7 @@ Panel layout:
 - Each assistant message has one **Reasoning** section. During generation, the collapsed section shows only the status. Expand it to read the latest three lines, or view the full reasoning after the reply ends.
 - Applying a change in the manuscript review updates its status in chat. Open **Activity log** to see individual tool results and the materials read.
 - In manuscript review, use **Previous change** and **Next change** to navigate across chapters changed in the same turn. You can preview a grouped proposal one change at a time and apply it as a whole.
-- New chapter proposals show the insertion point or the volume they will be appended to. The assistant asks for clarification if it cannot resolve the insertion point. Applying it inserts the chapter in the target volume and shifts later positions while preserving existing titles. You can specify multiple positions in one request. Chapters at the same position keep their reading order. Select neighboring prose revisions to apply them in the same batch.
+- New chapter proposals show the insertion point or the volume they will be appended to. Appending a chapter in a book with volumes requires a target volume. The assistant asks for clarification if it cannot resolve the insertion point. Applying it inserts the chapter in the target volume and shifts later positions while preserving existing titles. You can specify multiple positions in one request. Chapters at the same position keep their reading order. Select neighboring prose revisions to apply them in the same batch.
 - The contents show volume and chapter numbers separately from their titles. Chapter numbers continue across volumes and update after insertion, movement, or deletion. The contents and manuscript heading show the title as written. To clean up a saved prefix, open the rename dialog, preview the suggested title, and save.
 - Enter a number such as `7` in Quick Jump to open the seventh chapter in the contents. The writing assistant can also find chapters by this number.
 - Ask for “Chapter 1 in Volume 2” to target the first chapter of that volume, or “global Chapter 7” to use the book's continuous numbering. If “Volume 2, Chapter 4” matches two different chapters, the assistant asks which one you mean.

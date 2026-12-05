@@ -45,7 +45,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
   const started = Date.now()
   const run: AgentRun = {
-    id: uid("agent"), novelId: novel.id, chapterId: request.chapterId ?? null, request: request.message,
+    id: uid("agent"), novelId: novel.id, novelTitle: novel.title, chapterId: request.chapterId ?? null, request: request.message,
     status: "running", summary: "正在理解任务", error: "", steps: [], changes: [], references: [],
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: 0 },
     model: target.model, provider: target.provider.name, preview: "",
@@ -136,7 +136,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
-        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, selection,
+        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, novelTitle: novel.title, selection,
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }

@@ -34,7 +34,12 @@ export const POST=handle(async request=>{
       customInstruction:z.string().max(12000),
     }).partial().optional(),
   }).safeParse(body);
-  if(!params.success)throw new ApiError("任务参数无效："+params.error.issues[0].message,400);
+  if (!params.success) {
+    const issue = params.error.issues[0]
+    const field = issue.path[0]
+    console.warn("[yanfield] invalid agent request:", issue.path.join(".") || "(root)", issue.code)
+    throw new ApiError(field === "chapterOperation" ? "所选章节操作无效" : "任务参数无效", 400)
+  }
   const parsed=params.data;
   return sseResponse(signal=>runAgent({...parsed,agentId:parsed.agentId as AgentRequest["agentId"]},linkedSignal(request,signal)));
 });

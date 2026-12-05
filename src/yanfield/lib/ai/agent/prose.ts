@@ -55,6 +55,9 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       if (!placement) throw new Error("请为新章指定卷末或明确的插入位置")
       if (placement.placement === "end") {
         if (placement.anchorId) throw new Error("请核对新章的插入位置")
+        if (!input.volumeId && repo.listVolumes(novel.id).length) {
+          throw new Error("请为卷末新章指定目标卷")
+        }
         validateLinks("chapter", { volumeId: input.volumeId }, novel.id, null)
       } else {
         const anchor = workspace.chapters.find(({ chapter }) => chapter.id === placement.anchorId)?.chapter

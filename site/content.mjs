@@ -24,8 +24,8 @@ export const links = {
 export const sampleBook = {
   title: "潮信",
   volumes: [
-    { name: "第一卷 · 退潮", chapters: ["第一章 空信", "第二章 税册", "第三章 纸船"] },
-    { name: "第二卷 · 对岸", chapters: ["第四章 旧码头", "第五章 回程"] },
+    { name: "第一卷 · 退潮", chapters: ["空信", "税册", "纸船"] },
+    { name: "第二卷 · 对岸", chapters: ["旧码头", "回程"] },
   ],
 }
 

@@ -19,6 +19,7 @@ import { builtinAiPricing } from "./ai/deepseek-pricing";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
 import { countWords } from "./ui/cn";
+import { BLUEPRINT_DEFAULTS, hasBlueprintContent } from "./blueprint";
 import { DEFAULT_APP_SETTINGS, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS } from "./types";
 import type {
   AiFeature,
@@ -527,7 +528,7 @@ function blueprintFromRow(r: Row): ChapterBlueprint {
     hooks: parseJson<string[]>(r.hooks, []),
     suspense: tensionOf(r.suspense),
     twist: tensionOf(r.twist),
-    targetWords: n(r.target_words, 2500),
+    targetWords: n(r.target_words, BLUEPRINT_DEFAULTS.targetWords),
     notes: s(r.notes),
     updatedAt: s(r.updated_at),
   };
@@ -540,8 +541,7 @@ export function getBlueprint(chapterId: ID, persist = true): ChapterBlueprint {
   const now = nowIso();
   const data: ChapterBlueprint = {
     id: persist ? uid("bp") : chapterId, chapterId, novelId: ch?.novelId ?? "", goal: "", pov: "", conflict: "",
-    emotionalArc: "", scenes: [], plotPoints: [], hooks: [], suspense: "medium", twist: "medium",
-    targetWords: 2500, notes: "", updatedAt: now,
+    emotionalArc: "", scenes: [], plotPoints: [], hooks: [], ...BLUEPRINT_DEFAULTS, notes: "", updatedAt: now,
   };
   if (persist) run("INSERT INTO chapter_blueprints (id,chapter_id,novel_id,updated_at) VALUES (?,?,?,?)", [data.id, chapterId, data.novelId, now]);
   return data;
@@ -549,12 +549,7 @@ export function getBlueprint(chapterId: ID, persist = true): ChapterBlueprint {
 
 /** Older read paths could create rows containing only the default values. */
 export function hasChapterBlueprintContent(chapterId: ID): boolean {
-  const blueprint = getBlueprint(chapterId, false);
-  return Boolean(
-    blueprint.goal || blueprint.pov || blueprint.conflict || blueprint.emotionalArc ||
-    blueprint.scenes.length || blueprint.plotPoints.length || blueprint.hooks.length || blueprint.notes ||
-    blueprint.suspense !== "medium" || blueprint.twist !== "medium" || blueprint.targetWords !== 2500,
-  );
+  return hasBlueprintContent(getBlueprint(chapterId, false));
 }
 
 export function saveBlueprint(chapterId: ID, data: Partial<ChapterBlueprint>): ChapterBlueprint {

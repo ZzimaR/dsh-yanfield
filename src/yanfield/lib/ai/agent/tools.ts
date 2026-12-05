@@ -67,7 +67,7 @@ export const proseSchema = z.discriminatedUnion("mode", [
     ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, outputLanguage,
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
-    volumeId: id.nullable().optional(),
+    volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),
     insert: z.strictObject({ placement: z.enum(["end", "before", "after"]), anchorId: id.optional() }).optional()
       .describe("Required for new chapters. End appends; before/after requires anchorId."),
   }),

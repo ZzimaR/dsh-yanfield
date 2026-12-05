@@ -26,6 +26,56 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   const applyFixture = (run, changes = run.changes) =>
     api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, selections: changes.map(({ id }) => ({ id })) })
   const undoFixture = run => api("POST", `/ai/agent/${run.id}/apply`, { novelId: reviewBook, op: "undo" })
+  const invalidOperation = await api("POST", "/ai/agent", {
+    novelId: reviewBook, message: "Move a chapter", chapterOperation: "unknown_operation",
+  })
+  assert.equal(invalidOperation.status, 400)
+  assert.equal(invalidOperation.data.error, "所选章节操作无效")
+
+  const chineseMaterial = await reviewChapter(secondVolume, "渡口", "<p>江面升起薄雾。</p>")
+  const longRequest = `「${"江面升起薄雾。".repeat(70)}」Summarize the scene. Reply in English.`
+  for (const [locale, request] of [["zh", "Shorten it."], ["en", "把这一章缩短。"], ["zh", longRequest]]) {
+    const summary = await agentRun(request, [
+      tool("read", { kind: "chapter", id: chineseMaterial.id, field: "content" }),
+      messages => {
+        const context = JSON.parse(messages[1].content[0].text).current
+        const receipt = messages.findLast(message => message.role === "tool")
+        assert.match(receipt.content[0].text, /江面升起薄雾/)
+        assert.equal(messages.at(-1).role, "user")
+        // The reply language follows the author's words, not the UI locale or the material.
+        const reminder = JSON.parse(messages.at(-1).content[0].text).replyInstruction
+        if (locale === "zh") assert.match(reminder.rule, /^Reply in English\./)
+        else assert.match(reminder.rule, /the language of the author's instruction/)
+        if (request === longRequest) {
+          assert(reminder.authorRequest.endsWith("Summarize the scene. Reply in English."))
+          assert(reminder.authorRequest.length < request.length)
+        } else assert.equal(reminder.authorRequest, request)
+        assert.equal(context.novelTitle, "Directory and archive regression fixture")
+        return `In 《${context.novelId}》, mist rises on the river.`
+      },
+    ], { novelId: reviewBook, chapterId: chineseMaterial.id, locale })
+    assert.equal(summary.summary, "In 《Directory and archive regression fixture》, mist rises on the river.")
+  }
+
+  const endDraft = volumeId => tool("edit_prose", {
+    mode: "rewrite", title: "Volume ending", instruction: "Draft a short chapter.", volumeId, insert: { placement: "end" },
+  })
+  for (const volumeId of [undefined, null]) {
+    const result = await agentRun("Append a chapter to the second volume.", [endDraft(volumeId), reply], insertionContext)
+    assert.equal(result.steps[0].detail, "请为卷末新章指定目标卷")
+    assert.equal(result.changes.length, 0)
+  }
+  const volumeEnd = await agentRun("Append a chapter to the second volume.", [
+    endDraft(secondVolume), "The mist lifted.", reply,
+  ], insertionContext)
+  assert.equal(volumeEnd.changes[0].after.volumeId, secondVolume)
+  assert.equal((await applyFixture(volumeEnd)).status, 200)
+  const volumeTree = (await api("GET", `/novels/${reviewBook}/tree`)).data
+  assert.deepEqual(volumeTree.volumes[1].chapters.map(chapter => chapter.title), ["渡口", "Volume ending"])
+  assert.equal(volumeTree.looseChapters.length, 0)
+  assert.equal((await undoFixture(volumeEnd)).status, 200)
+  assert.equal((await api("DELETE", `/chapters/${chineseMaterial.id}`)).status, 200)
+
   const referenceOnly = [
     "写一个新章节，参考第2章前面的伏笔。",
     "新建一章，承接第3章后面的剧情。",
@@ -123,8 +173,8 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
     const storedBlueprint = () => inspectBlueprint.prepare("SELECT id FROM chapter_blueprints WHERE chapter_id = ?").get(insertedChapterId)
     assert.equal(storedBlueprint(), undefined)
     // Rows created by the old preview should not block undo either.
-    inspectBlueprint.prepare("INSERT INTO chapter_blueprints (id, chapter_id, novel_id, updated_at) VALUES (?, ?, ?, ?)")
-      .run("legacy-preview-blueprint", insertedChapterId, reviewBook, new Date().toISOString())
+    inspectBlueprint.prepare("INSERT INTO chapter_blueprints (id, chapter_id, novel_id, updated_at, notes) VALUES (?, ?, ?, ?, ?)")
+      .run("legacy-preview-blueprint", insertedChapterId, reviewBook, new Date().toISOString(), "  ")
     assert.equal((await undoFixture(insertion)).status, 200)
     assert.equal(storedBlueprint(), undefined)
   } finally {
