@@ -3,6 +3,8 @@ import type { TranslateValue } from "../core"
 /** Archives copy: chapter archives, manual editor, novel overview and block diff. */
 export const archives: Record<string, TranslateValue> = {
   // 档案详情
+  "未关联章节": "No linked chapter",
+  "未关联章节的档案": "Unlinked archives",
   "没有关联章节，无法重新提取": "No linked chapter to re-extract",
   "档案已更新，保留了你的手动修改": "Archive updated; your manual edits were kept",
   "有 {count} 处档案与正文不一致，已列入「待确认冲突」。如果你的校订是对的，记得同步修改正文。":

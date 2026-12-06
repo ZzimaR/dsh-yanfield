@@ -148,6 +148,13 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const restoredChapterId = undoDeletion.data.changes[0].appliedId
     assert.notEqual(restoredChapterId, chapterOperations.backupDeletion.changes[0].targetId)
     assert.equal((await api("GET", `/chapters/${restoredChapterId}`)).data.content, "<p>Restore me.</p>")
+    assert.equal((await api("GET", `/chapters/${restoredChapterId}/blueprint`)).data.goal, "Restore this blueprint")
+    const [restoredVersion] = (await api("GET", `/chapters/${restoredChapterId}/versions`)).data.items
+    assert.notEqual(restoredVersion.id, chapterOperations.backupDeletion.changes[0].chapterDirectory.impact.versions[0])
+    assert.equal((await api("GET", `/chapters/${restoredChapterId}/versions/${restoredVersion.id}`)).data.content, "<p>Restore me.</p>")
+    const restoredSession = (await api("GET", `/chat/sessions?novelId=${copyId}`)).data.items
+      .find(item => item.title === "Restore this conversation link")
+    assert.equal(restoredSession.chapterId, restoredChapterId)
     const copiedMerge = copiedRuns.find(run => run.request === chapterOperations.pairBackupMerge.request)
     const mergedAwayId = copiedMerge.changes[0].chapterPair.second.id
     assert.notEqual(mergedAwayId, chapterOperations.pairBackupMerge.changes[0].chapterPair.second.id)

@@ -1,10 +1,12 @@
 import { ApiError } from "@/lib/api-utils"
 import { get } from "@/lib/db"
+import { deleteChapterWithLinks, readChapterDeletionImpact, readDeletedChapterData, restoreDeletedChapterData } from "@/lib/db/chapter-deletion"
 import { hasChapterVersions } from "@/lib/db/chapter-versions"
 import * as repo from "@/lib/repo"
 import type { Chapter } from "@/lib/types"
 import { uid } from "@/lib/ui/cn"
 import { sameFields } from "./schema"
+import { isChapterOperation } from "./types"
 import type { AgentChange, AgentRun, ChapterDirectoryAction, ChapterPosition, Fields } from "./types"
 
 type DirectoryRequest = { id: string; reason: string } & (
@@ -69,7 +71,10 @@ export function stageChapterDirectoryAction(
   const volumes = new Set([source.volumeId])
   if (anchor) volumes.add(anchor.volumeId)
   const involvedIds = anchor ? [source.id, anchor.id] : [source.id]
-  if (hasChapterConflict(run, involvedIds, input.kind === "rename" ? new Set() : volumes)) {
+  const compatible = run.changes.filter(change => input.kind === "delete"
+    ? change.chapterDirectory?.kind === "delete" && change.targetId !== source.id
+    : input.kind === "rename" && !isChapterOperation(change) && !Object.hasOwn(change.after, "title"))
+  if (hasChapterConflict(run, involvedIds, input.kind === "rename" ? new Set() : volumes, compatible)) {
     throw new ApiError("这些章节已有待审改动，请先处理后再继续", 409)
   }
 
@@ -87,7 +92,7 @@ export function stageChapterDirectoryAction(
       (!title || title === source.title)) throw new ApiError("内容没有变化", 400)
     action = { kind: "move", anchorId: anchor.id, anchorTitle: anchor.title, volumeId: anchor.volumeId, placement: input.placement, orderBefore }
   } else if (input.kind === "delete") {
-    action = { kind: "delete", orderBefore: chapterPositions(run.novelId, volumes), blockers: chapterDependencies(source.id) }
+    action = { kind: "delete", orderBefore: chapterPositions(run.novelId, volumes), impact: readChapterDeletionImpact(source) }
   }
 
   const change: AgentChange = {
@@ -103,10 +108,23 @@ function actionVolumes(action: Exclude<ChapterDirectoryAction, { kind: "rename" 
   return new Set(action.orderBefore.map(entry => entry.volumeId))
 }
 
+function updatePendingDeletePositions(run: AgentRun, from: ChapterPosition[], to: ChapterPosition[], applied: AgentChange) {
+  for (const change of run.changes) {
+    const action = change.chapterDirectory
+    if (change === applied || change.state !== "pending" || action?.kind !== "delete" ||
+        !change.before || !sameFields(action.orderBefore, from)) continue
+    const position = to.find(entry => entry.id === change.targetId)
+    if (!position) continue
+    action.orderBefore = to
+    change.before = { ...change.before, orderIndex: position.orderIndex }
+  }
+}
+
 export function applyChapterDirectoryAction(run: AgentRun, change: AgentChange) {
   const action = change.chapterDirectory!
   const source = repo.getChapter(change.targetId!)
-  if (source?.novelId !== run.novelId || !sameFields(source, change.before)) {
+  if (source?.novelId !== run.novelId ||
+      (action.kind === "rename" ? source.title !== change.before?.title : !sameFields(source, change.before))) {
     throw new ApiError("章节在候选生成后发生变化，请重新准备候选", 409)
   }
   if (action.kind !== "rename" &&
@@ -116,8 +134,13 @@ export function applyChapterDirectoryAction(run: AgentRun, change: AgentChange) 
 
   const title = typeof change.after.title === "string" ? change.after.title : source.title
   if (action.kind === "delete") {
-    if (chapterDependencies(source.id).length) throw new ApiError("章节仍有关联资料或会话，请先处理关联后再删除", 409)
-    repo.deleteChapter(source.id)
+    const impact = readChapterDeletionImpact(source)
+    if (action.impact ? !sameFields(action.impact, impact) : chapterDependencies(source.id).length > 0) {
+      throw new ApiError("章节的删除影响已有变化，请重新准备候选", 409)
+    }
+    action.impact = impact
+    action.deletedData = readDeletedChapterData(source)
+    deleteChapterWithLinks(source)
     reindexChapters(run.novelId, action.orderBefore.filter(entry => entry.id !== source.id))
   } else {
     assertChapterTitle(run.novelId, action.kind === "move" ? action.volumeId : source.volumeId, title, source.id)
@@ -139,6 +162,9 @@ export function applyChapterDirectoryAction(run: AgentRun, change: AgentChange) 
   if (saved) change.saved = { ...saved }
   if (action.kind !== "rename") {
     action.orderAfter = chapterPositions(run.novelId, actionVolumes(action))
+    if (action.kind === "delete") {
+      updatePendingDeletePositions(run, action.orderBefore, action.orderAfter, change)
+    }
     repo.markArchivesStaleAfter(run.novelId)
   } else {
     repo.markArchiveStale(source.id)
@@ -151,17 +177,25 @@ export function undoChapterDirectoryAction(run: AgentRun, change: AgentChange) {
   const action = change.chapterDirectory!
   const before = change.before as unknown as Chapter
   const current = repo.getChapter(change.appliedId!)
-  if (before.novelId !== run.novelId || (current && current.novelId !== run.novelId) || !sameFields(current, change.saved) ||
+  if (before.novelId !== run.novelId || (current && current.novelId !== run.novelId) ||
+      (action.kind === "rename" ? !current || current.title !== change.saved?.title : !sameFields(current, change.saved)) ||
       (action.kind !== "rename" && !sameFields(chapterPositions(run.novelId, actionVolumes(action)), action.orderAfter))) {
     throw new ApiError("章节或目录已有后续修改，不能覆盖撤回", 409)
   }
-  if (before.volumeId !== null && repo.getVolume(before.volumeId)?.novelId !== run.novelId) {
+  const volumeId = action.kind === "rename" && current ? current.volumeId : before.volumeId
+  if (volumeId !== null && repo.getVolume(volumeId)?.novelId !== run.novelId) {
     throw new ApiError("所属卷无效", 409)
   }
-  assertChapterTitle(run.novelId, before.volumeId, before.title, before.id)
-  if (action.kind === "delete") repo.restoreChapter(before)
+  assertChapterTitle(run.novelId, volumeId, before.title, before.id)
+  if (action.kind === "delete") {
+    repo.restoreChapter(before)
+    if (action.impact && action.deletedData) restoreDeletedChapterData(before, action.impact, action.deletedData)
+  }
   if (action.kind !== "rename") {
     repo.setChapterPositions(run.novelId, action.orderBefore)
+    if (action.kind === "delete" && action.orderAfter) {
+      updatePendingDeletePositions(run, action.orderAfter, action.orderBefore, change)
+    }
     repo.markArchivesStaleAfter(run.novelId)
   }
   if (current && current.title !== before.title) {

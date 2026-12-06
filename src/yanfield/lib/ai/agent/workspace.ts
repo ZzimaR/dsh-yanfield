@@ -156,15 +156,19 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const directChapter = chapters.find(entry => entry.chapter.id === id)
       const byArchiveId = directChapter ? undefined : repo.getArchive(id)
       const chapter = directChapter ?? chapters.find(entry => entry.chapter.id === byArchiveId?.chapterId)
-      const chapterId = chapter?.chapter.id ?? id
-      const archive = chapter && (byArchiveId ?? repo.getArchiveByChapter(chapterId))
+      const archive = byArchiveId ?? (chapter && repo.getArchiveByChapter(chapter.chapter.id))
       const explicit = mentioned("archive", id) || Boolean(archive && mentioned("archive", archive.id))
       if (!config.includeArchives && !explicit) throw new ApiError("故事档案已在上下文设置中关闭", 400)
-      if (!chapter) throw new ApiError("档案查询需要本作品的章节 ID，请从章节目录选择", 400)
-      if ((chapterIndex === null || chapter.index >= chapterIndex) && !explicit) throw new ApiError("不能读取当前章节及之后的故事档案", 400)
-      const title = chapter.chapter.title
-      if (!archive) return { kind, id, chapterId, title, missing: true }
-      row = { ...archive, title }
+      if (!chapter) {
+        if (!explicit || byArchiveId?.novelId !== novel.id || byArchiveId.chapterId !== null) {
+          throw new ApiError("档案查询需要本作品的章节 ID，请从章节目录选择", 400)
+        }
+        row = { ...byArchiveId, title: byArchiveId.chapterTitle }
+      } else {
+        if ((chapterIndex === null || chapter.index >= chapterIndex) && !explicit) throw new ApiError("不能读取当前章节及之后的故事档案", 400)
+        if (!archive) return { kind, id, chapterId: chapter.chapter.id, title: chapter.chapter.title, missing: true }
+        row = { ...archive, title: chapter.chapter.title }
+      }
       materials.set(`archive:${id}`, row)
     } else {
       row = read(kind, id, kind !== "chapter")

@@ -152,7 +152,8 @@ export function propose(
   const after = validatePatch(kind,patch);
   if (targetId && run.changes.some(c=>c.op==="delete" && c.kind===kind && c.targetId===targetId && c.state==="pending")) throw new ApiError("这张资料已有待确认的删除；如需改为修改，请先丢弃删除候选",409);
   if (kind === "chapter" && targetId &&
-    (run.changes.some(c => c.chapterDirectory && c.targetId === targetId && c.state === "pending") ||
+    (run.changes.some(c => c.chapterDirectory && c.targetId === targetId && c.state === "pending" &&
+      (c.chapterDirectory.kind !== "rename" || Object.hasOwn(after, "title"))) ||
     run.changes.some(c => c.chapterSplit && c.state === "pending" &&
       (c.targetId === targetId || c.chapterSplit.existing?.id === targetId)) ||
     run.changes.some(c => c.chapterPair && c.state === "pending" &&
@@ -161,7 +162,7 @@ export function propose(
       c.chapterBatch.entries.some(entry => entry.before.id === targetId || entry.duplicateIn?.id === targetId)))) {
     throw new ApiError("这些章节已有待审改动，请先处理后再继续", 409);
   }
-  const existing = run.changes.find(c=>!c.op && c.kind===kind && c.targetId===targetId && c.state==="pending" && (targetId || c.title === title));
+  const existing = run.changes.find(c=>!c.op && !isChapterOperation(c) && c.kind===kind && c.targetId===targetId && c.state==="pending" && (targetId || c.title === title));
   let before: Fields | null = existing?.before ?? null;
   const dependency = targetId ? run.changes.find(c=>c.id===targetId && c.kind==="chapter" && !c.targetId) : undefined;
   if (targetId && !dependency && !existing) {
@@ -398,8 +399,12 @@ export function undoChanges(id: string): AgentRun {
   return tx(()=>{
     const value=getRun(id);
     const deleted:AgentChange[]=[];
-    const reversed = [...value.changes].reverse();
-    const undoOrder = [...reversed.filter(change => !change.chapterInsertion), ...reversed.filter(change => change.chapterInsertion)];
+    // Each deletion snapshot is one chapter shorter than the previous one in its volume.
+    const chapterDeletes = value.changes.flatMap(change => change.state === "applied" && change.chapterDirectory?.kind === "delete"
+      ? [{ change, length: change.chapterDirectory.orderBefore.length }] : []).sort((a, b) => a.length - b.length);
+    const reversed = [...value.changes].reverse().filter(change => change.chapterDirectory?.kind !== "delete");
+    const undoOrder = [...chapterDeletes.map(entry => entry.change),
+      ...reversed.filter(change => !change.chapterInsertion), ...reversed.filter(change => change.chapterInsertion)];
     for (const c of undoOrder) {
       if (c.state!=="applied" || !c.appliedId) continue;
       if (c.chapterSplit) { undoChapterSplit(value, c); continue; }

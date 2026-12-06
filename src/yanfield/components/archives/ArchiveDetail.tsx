@@ -156,8 +156,8 @@ export function ArchiveDetail({
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[14px] font-medium text-ink">
               <Archive className="size-3.5 shrink-0 text-ink-3" />
-              {tr("第 {n} 章", { n: chapterNo ?? (archive.orderIndex || 1) })} ·{" "}
-              {stripChapterNumber(archive.chapterTitle || chapter?.title || "")}
+              {archive.chapterId ? tr("第 {n} 章", { n: chapterNo ?? (archive.orderIndex || 1) }) : tr("未关联章节")} ·{" "}
+              {stripChapterNumber(archive.chapterTitle || chapter?.title || "") || tr("未命名档案")}
             </div>
             <p className="mt-1 text-[11.5px] text-ink-3">
               {tr("{words} 正文", { words: formatWords(archive.sourceWordCount) })} · {archive.generatedBy === "ai" ? tr("AI 提取") : tr("手动维护")}
@@ -168,7 +168,7 @@ export function ArchiveDetail({
             <Badge tone={stale ? "gold" : archive.status === "pending" ? "danger" : "jade"}>
               {archive.status === "fresh" ? tr("最新档案") : tr(ARCHIVE_STATUS_LABEL[archive.status])}
             </Badge>
-            <Button
+            {archive.chapterId ? <Button
               variant="ghost"
               size="sm"
               icon={<RefreshCw className="size-3.5" />}
@@ -176,7 +176,7 @@ export function ArchiveDetail({
               onClick={() => void reextract()}
             >
               {tr("重新提取")}
-            </Button>
+            </Button> : null}
             <Button variant="ghost" size="sm" icon={<Pencil className="size-3.5" />} onClick={() => setEditorOpen(true)}>
               {tr("编辑")}
             </Button>
@@ -193,7 +193,7 @@ export function ArchiveDetail({
         </div>
       </Card>
 
-      {archive.generatedBy === "manual" ? (
+      {archive.generatedBy === "manual" && archive.chapterId ? (
         <div className="flex items-start gap-2 rounded-md border border-line bg-surface-2 px-3.5 py-2.5">
           <Pencil className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
           <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink-2">
@@ -202,7 +202,7 @@ export function ArchiveDetail({
         </div>
       ) : null}
 
-      {stale ? (
+      {stale && archive.chapterId ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-gold-soft px-3.5 py-2.5">
           <FileWarning className="size-4 shrink-0 text-gold" />
           <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink-2">

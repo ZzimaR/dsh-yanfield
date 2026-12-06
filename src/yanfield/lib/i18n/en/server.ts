@@ -40,6 +40,8 @@ export const server: Record<string, TranslateValue> = {
   "请选择另一章作为移动位置": "Choose another chapter as the placement reference.",
   "章节在候选生成后发生变化，请重新准备候选": "The chapter changed after the proposal was prepared. Prepare a new proposal.",
   "章节仍有关联资料或会话，请先处理关联后再删除": "This chapter still has linked materials or conversations. Resolve those links before deleting it.",
+  "章节的删除影响已有变化，请重新准备候选": "What this deletion would affect has changed. Request a new proposal.",
+  "章节的关联资料已有后续变动，无法一起恢复": "A linked item has since been removed or reassigned. The chapter and its links could not be restored together.",
   "章节或目录已有后续修改，不能覆盖撤回": "The chapter or directory has newer changes. Undo would overwrite them.",
   "备份文件损坏或数据不完整": "The backup is damaged or contains incomplete data.",
   "备份文件过大，请分批导出作品": "The backup is too large. Export your books in smaller batches.",

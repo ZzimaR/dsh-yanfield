@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, useDataChanged } from "@/lib/client/api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, notifyDataChanged, useDataChanged } from "@/lib/client/api";
 import type { Chapter, Volume } from "@/lib/types";
 import type { MoveTarget, NovelTree, TreeActions, TreeVolume } from "./types";
 
@@ -210,6 +210,7 @@ export function useNovelTree({ novelId, initialChapterId, onError, onSuccess }: 
         try {
           await apiDelete(`/api/chapters/${chapterId}`);
           await load(true);
+          notifyDataChanged("archives");
           onSuccessRef.current?.("已删除章节");
           return true;
         } catch (err) {

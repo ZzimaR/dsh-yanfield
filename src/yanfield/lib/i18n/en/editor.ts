@@ -299,7 +299,7 @@ export const editor: Record<string, TranslateValue> = {
   "章待提取": { one: "chapter to extract", other: "chapters to extract" },
   "章纲": "Outline",
   "章纲 · {ref}": "Chapter outline · {ref}",
-  "章节“{title}”的正文、章纲与版本历史将一起删除。": "The manuscript, blueprint, and version history for “{title}” will be deleted.",
+  "章节“{title}”的正文、章纲与版本历史将一起删除。故事档案、会话和伏笔会保留并解除关联。": "This deletes the manuscript, blueprint, and version history for “{title}”. Story archives, conversations, and foreshadowing entries will be kept and unlinked.",
   "章节加载失败：{error}": "Failed to load chapters: {error}",
   "章节名": "Chapter name",
   "章节操作": "Chapter actions",
