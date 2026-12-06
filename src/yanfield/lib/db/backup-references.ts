@@ -31,9 +31,29 @@ function remapLinks(value: unknown, ids: IdMap): unknown {
 
 export function restoreAgentRun(value: AgentRun, ids: IdMap): AgentRun {
   const run = remapLinks(value, ids) as AgentRun
-  for (const { chapterBatch } of run.changes) {
+  for (const { chapterBatch, chapterDirectory } of run.changes) {
     if (chapterBatch) chapterBatch.titles = Object.fromEntries(Object.entries(chapterBatch.titles)
       .map(([id, title]) => [remapId(id, ids), title]))
+    if (chapterDirectory?.kind === "delete") {
+      const { impact, deletedData } = chapterDirectory
+      if (impact) {
+        chapterDirectory.impact = {
+          blueprint: impact.blueprint && { ...impact.blueprint, id: remapId(impact.blueprint.id, ids) },
+          versions: impact.versions.map(id => remapId(id, ids)),
+          archives: impact.archives.map(id => remapId(id, ids)),
+          sessions: impact.sessions.map(id => remapId(id, ids)),
+          planted: impact.planted.map(id => remapId(id, ids)),
+          payoff: impact.payoff.map(id => remapId(id, ids)),
+        }
+      }
+      if (deletedData) {
+        const restoreRow = (row: typeof deletedData.versions[number]) => ({ ...row, id: remapId(row.id, ids) })
+        chapterDirectory.deletedData = {
+          blueprint: deletedData.blueprint && restoreRow(deletedData.blueprint),
+          versions: deletedData.versions.map(restoreRow),
+        }
+      }
+    }
   }
   if (run.linkTitles && ids.size) {
     run.linkTitles = Object.fromEntries(Object.entries(run.linkTitles).map(([key, title]) => {

@@ -354,6 +354,18 @@ try {
   ], {})
   assert.equal(cardWithoutReply.recap, true)
   assert.deepEqual(cardWithoutReply.changes[0].after, { summary: "A useful rule." })
+  const outlineRecap = await agentRun("请准备一项总纲调整", [
+    tool("read", { kind: "outline", id: novelId }),
+    tool("write", { items: [{ kind: "outline", id: novelId, fields: { mainPlot: "An outline fixture." } }] }),
+    '总纲候选已准备（premise、mainPlot）。保留原书名《theme》和原文片段 "The theme"。',
+  ])
+  assert.equal(outlineRecap.summary, '总纲候选已准备（一句话故事、主线）。保留原书名《theme》和原文片段 "The theme"。')
+  const englishOutlineRecap = await agentRun("Update the outline in English", [
+    tool("read", { kind: "outline", id: novelId }),
+    tool("write", { items: [{ kind: "outline", id: novelId, fields: { theme: "A theme." } }] }),
+    "The theme is ready for review for 砚田.",
+  ])
+  assert.equal(englishOutlineRecap.summary, "The theme is ready for review for 砚田.")
   const asksForAdvice = await agentRun("你觉得这个规则有什么问题？怎么改比较自然？", [
     tool("reject_change", { changeId: cardWithoutReply.changes[0].id }),
     tool("write", { items: [{ kind: "world", id: cardWithoutReply.changes[0].id, fields: { summary: "Do not stage this." } }] }),
@@ -415,8 +427,12 @@ try {
   assert.equal((await api("GET", versionsRoute)).data.items.length, 2)
   assert.equal((await api("DELETE", restorePointRoute)).status, 200)
   assert.equal((await api("GET", restorePointRoute)).status, 404)
+  const manualDeletionForeshadow = (await api("POST", "/foreshadows", {
+    novelId, title: "Keep this foreshadowing", plantedChapterId: concurrentChapter.id,
+  })).data
   assert.equal((await api("DELETE", chapterRoute)).status, 200)
   assert.equal((await api("GET", versionRoute)).status, 404)
+  assert.equal((await api("GET", `/foreshadows/${manualDeletionForeshadow.id}`)).data.plantedChapterId, null)
 
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
   const selectionRun = await agentRun("Only replace the selected text", [
@@ -1314,6 +1330,34 @@ try {
   assert.equal((await getChapter(existingTail.id)).title, "Second half renamed")
   assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id, following.id])
   assert.equal((await undo(rename)).status, 200)
+  const reviseSecondHalf = tool("edit_prose", { id: existingTail.id, mode: "patch", instruction: "Change the first sentence",
+    edits: [{ original: "Carryover.", replacement: "A revised opening." }] })
+  const renameSecondHalf = tool("rename_chapter", { id: existingTail.id, title: "New title and prose" })
+  for (const operations of [[reviseSecondHalf, renameSecondHalf], [renameSecondHalf, reviseSecondHalf]]) {
+    const rewriteAndRename = await agentRun("Revise and rename the second half", [readSaved(existingTail.id), ...operations, reply])
+    assert.equal(rewriteAndRename.incomplete, undefined)
+    assert.equal(rewriteAndRename.changes.length, 2)
+    assert.equal((await apply(rewriteAndRename, rewriteAndRename.changes)).status, 200)
+    assert.equal((await getChapter(existingTail.id)).title, "New title and prose")
+    assert.match((await getChapter(existingTail.id)).content, /A revised opening\./)
+    assert.equal((await undo(rewriteAndRename)).status, 200)
+    assert.equal((await getChapter(existingTail.id)).content, existingTail.content)
+    assert.equal((await getChapter(existingTail.id)).title, existingTail.title)
+  }
+  const separateVolume = (await api("POST", "/volumes", { novelId, title: "Rename undo destination" })).data
+  const chapterBeforeMove = (await api("POST", "/chapters", { novelId, volumeId: otherVolume.id, title: "Shared chapter title" })).data
+  const destinationChapter = (await api("POST", "/chapters", { novelId, volumeId: separateVolume.id, title: chapterBeforeMove.title })).data
+  const renameBeforeMove = await agentRun("Rename this chapter before moving it", [
+    readSaved(chapterBeforeMove.id), tool("rename_chapter", { id: chapterBeforeMove.id, title: "Temporary chapter title" }), reply,
+  ])
+  assert.equal((await apply(renameBeforeMove, renameBeforeMove.changes)).status, 200)
+  assert.equal((await api("POST", `/chapters/${chapterBeforeMove.id}/move`, { volumeId: separateVolume.id })).status, 200)
+  assert.equal((await undo(renameBeforeMove)).status, 409)
+  assert.equal((await getChapter(chapterBeforeMove.id)).title, "Temporary chapter title")
+  assert.equal((await api("PATCH", `/chapters/${destinationChapter.id}`, { title: "Free the original title" })).status, 200)
+  assert.equal((await undo(renameBeforeMove)).status, 200)
+  assert.equal((await getChapter(chapterBeforeMove.id)).volumeId, separateVolume.id)
+  assert.equal((await getChapter(chapterBeforeMove.id)).title, chapterBeforeMove.title)
   const removeChapter = id => agentRun("Delete chapter: Delete this saved chapter", [
     (_messages, tools) => {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "delete_chapter"])
@@ -1326,25 +1370,103 @@ try {
   assert.equal((await undo(deleteRun)).status, 200)
   assert.equal((await getChapter(existingTail.id)).content, existingTail.content)
   assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id, following.id])
-  const lateBlockedDelete = await removeChapter(existingTail.id)
-  assert.equal((await api("PATCH", `/chapters/${existingTail.id}/blueprint`, { goal: "A linked blueprint" })).status, 200)
-  const blockedDelete = await removeChapter(existingTail.id)
-  assert.deepEqual(blockedDelete.changes[0].chapterDirectory.blockers, ["章纲"])
-  assert.equal((await apply(lateBlockedDelete, lateBlockedDelete.changes)).status, 409)
-  assert.equal((await apply(blockedDelete, blockedDelete.changes)).status, 409)
-  assert.equal((await getChapter(existingTail.id)).content, existingTail.content)
+  const outdatedDelete = await removeChapter(existingTail.id)
+  const linkedBlueprint = (await api("PATCH", `/chapters/${existingTail.id}/blueprint`, { goal: "A linked blueprint" })).data
+  const linkedVersion = (await api("POST", `/chapters/${existingTail.id}/versions`, {
+    expectedUpdatedAt: (await getChapter(existingTail.id)).updatedAt,
+  })).data
+  const linkedArchive = (await api("POST", "/archives", {
+    novelId, chapterId: existingTail.id, chapterSummary: "Keep this archive",
+  })).data
+  const linkedSession = (await api("POST", "/chat/sessions", {
+    novelId, chapterId: existingTail.id, title: "Keep this conversation",
+  })).data
+  const linkedForeshadow = (await api("POST", "/foreshadows", {
+    novelId, title: "Keep both links", plantedChapterId: existingTail.id, payoffChapterId: splitSource.id,
+  })).data
+  const previewAfterLinkedChapter = (mentions = []) => api("POST", "/ai/context", {
+    novelId, chapterId: crossAnchor.id, context: { includeArchives: true, contextBudget: 0 }, mentions,
+  })
+  assert.match((await previewAfterLinkedChapter()).data.text, /Keep this archive/)
+  assert.equal((await apply(outdatedDelete, outdatedDelete.changes)).status, 409)
+  const batchDelete = await agentRun("Delete these three saved chapters", [
+    readSaved(existingTail.id), tool("delete_chapter", { id: existingTail.id }),
+    readSaved(splitSource.id), tool("delete_chapter", { id: splitSource.id }),
+    readSaved(following.id), tool("delete_chapter", { id: following.id }),
+    reply,
+  ], { chapterOperation: "delete_chapter" })
+  const [linked, firstDelete, secondDelete] = batchDelete.changes
+  assert.equal(batchDelete.changes.length, 3)
+  assert.equal(batchDelete.incomplete, undefined)
+  assert.deepEqual(linked.chapterDirectory.impact, {
+    blueprint: { id: linkedBlueprint.id, updatedAt: linkedBlueprint.updatedAt },
+    versions: [linkedVersion.id], archives: [linkedArchive.id], sessions: [linkedSession.id],
+    planted: [linkedForeshadow.id], payoff: [],
+  })
+  assert.equal((await apply(batchDelete, [secondDelete])).status, 200)
+  assert.equal((await apply(batchDelete, [firstDelete, linked])).status, 200)
+  assert.deepEqual(await orderedChapters(), [])
+  const getLinkedSession = async () => (await api("GET", `/chat/sessions?novelId=${novelId}`)).data.items.find(item => item.id === linkedSession.id)
+  const getLinkedArchive = async () => (await api("GET", `/archives?novelId=${novelId}`)).data.items.find(item => item.id === linkedArchive.id)
+  const linkedForeshadowRoute = `/foreshadows/${linkedForeshadow.id}`
+  assert.equal((await getLinkedArchive()).chapterId, null)
+  assert.equal((await getLinkedArchive()).chapterSummary, "Keep this archive")
+  const explicitArchive = [{ type: "archive", id: linkedArchive.id, label: linkedArchive.chapterTitle }]
+  assert.doesNotMatch((await previewAfterLinkedChapter()).data.text, /Keep this archive/)
+  assert.match((await previewAfterLinkedChapter(explicitArchive)).data.text, /未关联章节.*Keep this archive/)
+  const readDetachedArchive = await agentRun("Read the referenced archive", [
+    tool("read", { kind: "archive", id: linkedArchive.id }),
+    messages => {
+      const receipt = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+      assert.equal(receipt.chapterId, null)
+      assert.equal(receipt.chapterSummary, "Keep this archive")
+      return reply
+    },
+  ], { chapterId: crossAnchor.id, mentions: explicitArchive, context: { includeArchives: false } })
+  assert.equal(readDetachedArchive.steps[0].status, "complete")
+  assert.equal(readDetachedArchive.steps[0].targets, undefined)
+  assert.equal((await getLinkedSession()).chapterId, null)
+  assert.equal((await api("GET", linkedForeshadowRoute)).data.plantedChapterId, null)
+  assert.equal((await api("GET", linkedForeshadowRoute)).data.payoffChapterId, null)
+  assert.equal((await api("PATCH", linkedForeshadowRoute, { plantedChapterId: crossAnchor.id, notes: "Edited after deletion" })).status, 200)
+  assert.equal((await undo(batchDelete)).status, 409)
+  assert.deepEqual(await orderedChapters(), [])
+  assert.equal((await api("GET", linkedForeshadowRoute)).data.plantedChapterId, crossAnchor.id)
+  assert.equal((await api("PATCH", linkedForeshadowRoute, { plantedChapterId: null })).status, 200)
+  assert.equal((await undo(batchDelete)).status, 200)
+  assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id, following.id])
+  assert.deepEqual((await api("GET", `/chapters/${existingTail.id}/blueprint`)).data, linkedBlueprint)
+  assert.equal((await api("GET", `/chapters/${existingTail.id}/versions/${linkedVersion.id}`)).data.content, existingTail.content)
+  assert.equal((await getLinkedArchive()).chapterId, existingTail.id)
+  assert.match((await previewAfterLinkedChapter()).data.text, /Keep this archive/)
+  assert.equal((await getLinkedSession()).chapterId, existingTail.id)
+  const restoredForeshadow = (await api("GET", linkedForeshadowRoute)).data
+  assert.equal(restoredForeshadow.plantedChapterId, existingTail.id)
+  assert.equal(restoredForeshadow.payoffChapterId, splitSource.id)
+  assert.equal(restoredForeshadow.notes, "Edited after deletion")
+  const partialDelete = await agentRun("Delete these two saved chapters", [
+    readSaved(splitSource.id), tool("delete_chapter", { id: splitSource.id }),
+    readSaved(following.id), tool("delete_chapter", { id: following.id }), reply,
+  ])
+  const [firstPartialDelete, remainingDelete] = partialDelete.changes
+  assert.equal((await apply(partialDelete, [firstPartialDelete])).status, 200)
+  assert.equal((await undo(partialDelete)).status, 200)
+  assert.equal((await apply(partialDelete, [remainingDelete])).status, 200)
+  assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id])
+  assert.equal((await undo(partialDelete)).status, 200)
+  assert.deepEqual(await orderedChapters(), [existingTail.id, splitSource.id, following.id])
   const backupSplit = await requestRepair()
   const removedForBackup = (await api("POST", "/chapters", {
     novelId, volumeId: otherVolume.id, title: "Deleted chapter in backup", content: "<p>Restore me.</p>",
   })).data
-  const historyProtected = await api("POST", `/chapters/${removedForBackup.id}/versions`, {
+  const versionForBackup = await api("POST", `/chapters/${removedForBackup.id}/versions`, {
     expectedUpdatedAt: removedForBackup.updatedAt,
   })
-  assert.equal(historyProtected.status, 201)
-  const blockedByHistory = await removeChapter(removedForBackup.id)
-  assert.deepEqual(blockedByHistory.changes[0].chapterDirectory.blockers, ["章节版本历史"])
-  assert.equal((await apply(blockedByHistory, blockedByHistory.changes)).status, 409)
-  assert.equal((await api("DELETE", `/chapters/${removedForBackup.id}/versions/${historyProtected.data.id}`)).status, 200)
+  assert.equal(versionForBackup.status, 201)
+  assert.equal((await api("PATCH", `/chapters/${removedForBackup.id}/blueprint`, { goal: "Restore this blueprint" })).status, 200)
+  assert.equal((await api("POST", "/chat/sessions", {
+    novelId, chapterId: removedForBackup.id, title: "Restore this conversation link",
+  })).status, 201)
   const backupDeletion = await removeChapter(removedForBackup.id)
   assert.equal((await apply(backupDeletion, backupDeletion.changes)).status, 200)
 

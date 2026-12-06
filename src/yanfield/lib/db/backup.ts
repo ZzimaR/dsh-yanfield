@@ -251,6 +251,11 @@ function copyIds(rows: Rows): Map<string, string> {
       add(change.id)
       // A deleted chapter is absent from the table but an applied proposal can restore it.
       if (change.chapterDirectory?.kind === "delete" && change.state === "applied" && change.appliedId) add(change.appliedId)
+      if (change.chapterDirectory?.kind === "delete" && change.state === "applied" && change.chapterDirectory.deletedData) {
+        const { blueprint, versions } = change.chapterDirectory.deletedData
+        if (blueprint) add(blueprint.id)
+        for (const version of versions) add(version.id)
+      }
       if (change.chapterPair?.kind === "merge" && change.state === "applied") add(change.chapterPair.second.id)
     }
   }

@@ -419,7 +419,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
   // 4. 故事档案（按章抽取的事实）
   if (config.includeArchives && chapterIndex !== null) {
     const archives = listArchives(novelId)
-      .filter((archive) => archive.orderIndex < chapterIndex)
+      .filter((archive) => archive.chapterId !== null && archive.orderIndex < chapterIndex)
       .slice(-Math.max(1, config.archiveDepth));
     const blocks = archives.map((archive) => {
       const lines: string[] = [`【第${archive.orderIndex}章《${archive.chapterTitle}》档案】`];
@@ -621,7 +621,9 @@ function resolveMention(
     case "archive": {
       const archive = lookups.archives.get(mention.id);
       if (!archive) return "";
-      return `- 第${archive.orderIndex}章《${archive.chapterTitle}》档案：${preview(archive.chapterSummary, 200)}`;
+      const label = archive.chapterId ? `第${archive.orderIndex}章《${archive.chapterTitle}》档案`
+        : `故事档案《${archive.chapterTitle}》（未关联章节）`;
+      return `- ${label}：${preview(archive.chapterSummary, 200)}`;
     }
     case "foreshadow": {
       const foreshadow = lookups.foreshadows.get(mention.id);

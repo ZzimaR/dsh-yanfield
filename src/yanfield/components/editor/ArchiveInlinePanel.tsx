@@ -86,7 +86,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
 
   // 页签隐藏时也隐藏渲染在插件 portal 中的档案浮窗。
 
-  const [selectedChapterId, setSelectedChapterId] = React.useState<string | null>(null);
+  const [selected, setSelected] = React.useState<{ kind: "chapter" | "archive"; id: string } | null>(null);
   const [minimized, setMinimized] = React.useState(false);
   const [building, setBuilding] = React.useState(false);
   const [buildProgress, setBuildProgress] = React.useState<BuildProgress | null>(null);
@@ -103,6 +103,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
   const volumes = React.useMemo(() => toItems<Volume>(volumesApi.data), [volumesApi.data]);
   const chapters = React.useMemo(() => reindexChaptersByVolume(rawChapters, volumes), [rawChapters, volumes]);
   const archives = React.useMemo(() => toItems<StoryArchive>(archivesApi.data), [archivesApi.data]);
+  const unlinkedArchives = React.useMemo(() => archives.filter(archive => archive.chapterId === null), [archives]);
   const archivesReady = archivesApi.data !== undefined;
 
   const archivesByChapter = React.useMemo(() => {
@@ -169,11 +170,10 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
   const archivesWarning = archivesApi.error && archivesApi.data === undefined ? archivesApi.error : null;
   const canBuild = !chaptersLoading && archivesReady && missingChapters.length > 0;
 
-  const selectedChapter = React.useMemo(
-    () => (selectedChapterId ? chapters.find((chapter) => chapter.id === selectedChapterId) ?? null : null),
-    [chapters, selectedChapterId],
-  );
-  const selectedArchive = selectedChapter ? archivesByChapter.get(selectedChapter.id) : undefined;
+  const archiveBySelection = selected?.kind === "archive" ? archives.find(archive => archive.id === selected.id) : undefined;
+  const selectedChapterId = selected?.kind === "chapter" ? selected.id : archiveBySelection?.chapterId;
+  const selectedChapter = chapters.find(chapter => chapter.id === selectedChapterId) ?? null;
+  const selectedArchive = archiveBySelection ?? (selectedChapter ? archivesByChapter.get(selectedChapter.id) : undefined);
   const selectedHasContent = selectedChapter ? chaptersWithContent.has(selectedChapter.id) : false;
   const selectedExtracting = selectedChapter !== null && extractingOneId === selectedChapter.id;
 
@@ -201,7 +201,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
   }, []);
 
   React.useEffect(() => {
-    setSelectedChapterId(null);
+    setSelected(null);
     setMinimized(false);
     setExtractingOneId(null);
     setExtractError(null);
@@ -215,14 +215,14 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
 
   /* ---------- 浮窗开关 ---------- */
 
-  const openChapter = (chapter: Chapter) => {
+  const openSelection = (kind: "chapter" | "archive", id: string) => {
     if (oneAbortRef.current) {
       oneAbortRef.current.abort();
       oneAbortRef.current = null;
     }
     setExtractingOneId(null);
     setExtractError(null);
-    setSelectedChapterId(chapter.id);
+    setSelected({ kind, id });
     setMinimized(false);
   };
 
@@ -231,7 +231,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
       oneAbortRef.current.abort();
       oneAbortRef.current = null;
     }
-    setSelectedChapterId(null);
+    setSelected(null);
     setExtractingOneId(null);
     setExtractError(null);
   };
@@ -405,52 +405,50 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
 
   const detailTitle = selectedChapter
     ? tr("第 {n} 章 · {title}", { n: selectedChapter.orderIndex + 1, title: stripChapterNumber(selectedChapter.title) })
-    : tr("档案");
+    : selectedArchive?.chapterTitle || tr("未命名档案");
 
-  const detailBody = selectedChapter ? (
-      selectedArchive ? (
-        <div className="px-5 py-4">
-          <ArchiveDetail
-            inFloat
-            novelId={novelId}
-            archive={selectedArchive}
-            chapter={selectedChapter}
-            chapterNo={selectedChapter.orderIndex + 1}
-            onChanged={refreshArchives}
-          />
-        </div>
-      ) : (
-        <div className="p-4">
-          <EmptyState
-            className="px-0 py-4"
-            icon={<Archive className="size-5" />}
-            title={tr("这一章还没有档案")}
-            description={
-              selectedHasContent
-                ? tr("从本章正文提取事实档案，供后续章节保持前后一致。")
-                : tr("本章还没有正文，先写一点内容再提取档案。")
-            }
-            action={
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Sparkles className="size-3.5" />}
-                loading={selectedExtracting}
-                disabled={!selectedHasContent || building}
-                onClick={() => void extractOne()}
-              >
-                {selectedExtracting ? tr("提取中…") : tr("提取本章档案")}
-              </Button>
-            }
-          />
-          {selectedExtracting ? (
-            <p className="mt-1 text-center text-[11px] text-ink-3">{tr("AI 正在按本章正文提取，可能需要几十秒。")}</p>
-          ) : null}
-          {extractError ? <InlineError message={extractError} onRetry={() => void extractOne()} /> : null}
-          {building ? <p className="mt-2 text-[11px] text-ink-3">{tr("正在补齐缺失档案，可等结束或先中止，再单独提取本章。")}</p> : null}
-        </div>
-      )
-    ) : null;
+  const detailBody = selectedArchive ? (
+    <div className="px-5 py-4">
+      <ArchiveDetail
+        inFloat
+        novelId={novelId}
+        archive={selectedArchive}
+        chapter={selectedChapter ?? undefined}
+        chapterNo={selectedChapter ? selectedChapter.orderIndex + 1 : undefined}
+        onChanged={refreshArchives}
+      />
+    </div>
+  ) : selectedChapter ? (
+    <div className="p-4">
+      <EmptyState
+        className="px-0 py-4"
+        icon={<Archive className="size-5" />}
+        title={tr("这一章还没有档案")}
+        description={
+          selectedHasContent
+            ? tr("从本章正文提取事实档案，供后续章节保持前后一致。")
+            : tr("本章还没有正文，先写一点内容再提取档案。")
+        }
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Sparkles className="size-3.5" />}
+            loading={selectedExtracting}
+            disabled={!selectedHasContent || building}
+            onClick={() => void extractOne()}
+          >
+            {selectedExtracting ? tr("提取中…") : tr("提取本章档案")}
+          </Button>
+        }
+      />
+      {selectedExtracting ? (
+        <p className="mt-1 text-center text-[11px] text-ink-3">{tr("AI 正在按本章正文提取，可能需要几十秒。")}</p>
+      ) : null}
+      {extractError ? <InlineError message={extractError} onRetry={() => void extractOne()} /> : null}
+      {building ? <p className="mt-2 text-[11px] text-ink-3">{tr("正在补齐缺失档案，可等结束或先中止，再单独提取本章。")}</p> : null}
+    </div>
+  ) : null;
 
   /* ---------- 渲染 ---------- */
 
@@ -556,7 +554,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
               <Skeleton key={index} className={cn("h-8", index % 3 === 2 ? "w-4/5" : "w-full")} />
             ))}
           </div>
-        ) : chapters.length === 0 ? (
+        ) : chapters.length === 0 && unlinkedArchives.length === 0 && archivesReady ? (
           <EmptyState
             className="px-2 py-8"
             icon={<Archive className="size-5" />}
@@ -604,7 +602,7 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
                           type="button"
                           title={tr("{status} · 点击查看档案", { status: tr(DOT_TEXT[dot]) })}
                           aria-label={tr("第 {n} 章 {title}，{status}", { n: chapter.orderIndex + 1, title: stripChapterNumber(chapter.title), status: tr(DOT_TEXT[dot]) })}
-                          onClick={() => openChapter(chapter)}
+                          onClick={() => openSelection("chapter", chapter.id)}
                           className={cn(
                             "flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-left transition-colors",
                             "hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
@@ -640,12 +638,32 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
                 </ul>
               </section>
             ))}
+            {unlinkedArchives.length > 0 ? (
+              <section>
+                <h3 className="flex items-center gap-1.5 px-1.5 pb-1.5 pt-3 text-[11.5px] font-medium text-ink-3">
+                  <FolderOpen className="size-3 shrink-0" aria-hidden />
+                  {tr("未关联章节的档案")}
+                </h3>
+                <ul>
+                  {unlinkedArchives.map(archive => (
+                    <li key={archive.id}>
+                      <button type="button" onClick={() => openSelection("archive", archive.id)}
+                        className={cn("flex w-full items-center gap-2 rounded-md px-1.5 py-2 text-left text-[13px] text-ink hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50",
+                          selectedArchive?.id === archive.id && "bg-accent-soft/60")}>
+                        <Archive className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+                        <span className="min-w-0 break-words">{archive.chapterTitle || tr("未命名档案")}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </div>
         )}
       </div>
 
       <FloatWindow
-        open={selectedChapter !== null}
+        open={selectedChapter !== null || Boolean(selectedArchive)}
         title={detailTitle}
         minimized={minimized}
         onMinimizedChange={setMinimized}

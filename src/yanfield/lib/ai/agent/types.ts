@@ -1,4 +1,5 @@
 import type { ChapterOperation } from "./chapter-tool";
+import type { ChapterDeletionImpact, DeletedChapterData } from "@/lib/db/chapter-deletion";
 import type { AiUsage, ContextConfig } from "@/lib/types";
 
 export type EntityKind = "chapter" | "blueprint" | "character" | "world" | "location" | "foreshadow" | "outline" | "volume-outline";
@@ -15,7 +16,8 @@ export interface ChapterSplit {
 export type ChapterDirectoryAction =
   | { kind: "move"; anchorId: string; anchorTitle: string; placement: "before" | "after"; volumeId: string | null; orderBefore: ChapterPosition[]; orderAfter?: ChapterPosition[] }
   | { kind: "rename" }
-  | { kind: "delete"; orderBefore: ChapterPosition[]; orderAfter?: ChapterPosition[]; blockers: string[] }
+  | { kind: "delete"; orderBefore: ChapterPosition[]; orderAfter?: ChapterPosition[];
+      blockers?: string[]; impact?: ChapterDeletionImpact; deletedData?: DeletedChapterData }
 export type ChapterPairAction = {
   second: import("@/lib/types").Chapter
   firstLinks: string[]

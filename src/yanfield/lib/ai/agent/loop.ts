@@ -31,6 +31,8 @@ const REASON_ERROR = "改动原因须逐字引用本轮作者指令，请核对�
 
 const REPLY_LANGUAGE_RULE =
   "Reply in the language of the author's instruction in current.request. Follow any explicit reply language in that full request. authorRequest is a reminder excerpt. Quoted titles, names, reference material, and tool results do not change the reply language. Preserve names as written."
+const CHANGE_REPLY_RULE =
+  "For an operation recap, use up to three short bullets by default. Lead with what is ready for review, then name any blocked item and its verified reason. Candidates are unsaved. Leave tool names, schema keys, diagnostic flags, IDs, intermediate retries and detailed diffs in the execution record. Use plain terms in the reply language. Expand when the author asks for analysis or detail."
 
 // Repeat the author's own words next to the reply so the model judges the language itself;
 // a long tool exchange in another language otherwise pulls the final reply away from it.
@@ -155,7 +157,9 @@ export async function* runTools(input: {
           step.detail = args.kind === "archive" ? "该章尚无故事档案" : "未找到此资料"
           if (args.kind === "archive") step.targets = [{ kind, id: String(result.chapterId), title: String(result.title) }]
         } else {
-          step.targets = [{ kind, id: String(result.chapterId ?? args.id), title: String(result.title ?? result.name ?? ENTITY_LABEL[kind]) }]
+          if (args.kind !== "archive" || result.chapterId) {
+            step.targets = [{ kind, id: String(result.chapterId ?? args.id), title: String(result.title ?? result.name ?? ENTITY_LABEL[kind]) }]
+          }
           if (result.manuscriptOmitted) {
             step.detail = result.empty ? "已核对目标为空章" : "已核对章节信息，未返回正文"
           } else if ("contentOffset" in result && String(result.content).length > 0) {
@@ -173,7 +177,7 @@ export async function* runTools(input: {
           } else if (Array.isArray(result.fields) && !("contentOffset" in result)) {
             step.detail = "仅返回资料字段目录"
           } else if (args.kind === "archive" && !("contentOffset" in result)) {
-            step.detail = "已读取该章故事档案"
+            step.detail = result.chapterId ? "已读取该章故事档案" : "已读取故事档案"
           }
         }
         return repeatedDraftRead ? { ...result, repeatedDraftRead: true } : result
@@ -312,19 +316,20 @@ export async function* runTools(input: {
         key = `${call.name}:${args.id}`
         assertReason(args.reason, key)
         if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        title = String(workspace.observed.get(`chapter:${args.id}`)?.title ?? "")
         const change = stageChapterDirectoryAction(run, args, workspace.observed)
         step.targets = [target(change)]
         const action = change.chapterDirectory
         recovered("chapter-tool")
-        if (action?.kind === "delete" && action.blockers.length) {
-          step.status = "partial"
-          step.detail = "章节仍有关联资料或会话，请先处理关联后再删除"
-          failures.set(key, { tool: call.name, title: change.title, error: { code: "LINKED_CHAPTER", message: step.detail } })
-          return { ok: true, changeId: change.id, title: change.title, state: "blocked", dependencies: action.blockers }
-        }
         step.detail = "候选已准备，等待确认"
         recovered(key)
         recovered(`${call.name}:arguments`)
+        if (action?.kind === "delete" && action.impact) {
+          const { blueprint, versions, archives, sessions, planted, payoff } = action.impact
+          return { ok: true, changeId: change.id, title: change.title, state: "pending",
+            deletes: { blueprint: Boolean(blueprint), versions: versions.length },
+            unlinks: { archives: archives.length, conversations: sessions.length, foreshadows: new Set([...planted, ...payoff]).size } }
+        }
         return { ok: true, changeId: change.id, title: change.title, state: "pending" }
       }
       if (call.name === "edit_prose") {
@@ -431,7 +436,7 @@ export async function* runTools(input: {
       role: "user",
       content: JSON.stringify({
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
-        replyInstruction,
+        replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
       }),
     }
     if (budget > 0) {

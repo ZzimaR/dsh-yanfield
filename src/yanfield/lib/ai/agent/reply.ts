@@ -1,7 +1,8 @@
-import type { AgentReference, AgentRun } from "./types"
+import { FIELD_LABEL, type AgentReference, type AgentRun } from "./types"
 
 const identifier = /`?\b(?:ch|change|char|world|loc|fore|bp|arch|outline|vol|nov|agent|chat|msg|step|thought|progress|log|preset|prov)_[a-f0-9]{20}\b`?/gi
 const identifierLink = new RegExp(`\\[([^\\]\\n]+)\\]\\(<?${identifier.source}>?\\)`, "gi")
+const outlineKeys = /「[^」]*」|『[^』]*』|《[^》]*》|“[^”]*”|"[^"\n]*"|`?\b(premise|theme|tone|mainPlot|subplots|characterArcs|worldRules|ending|hooks|summary|arcGoal|keyEvents|foreshadowPlan|possiblyRemoved)\b`?/g
 
 type ReplyRun = Pick<AgentRun, "changes" | "references" | "steps"> & Partial<Pick<AgentRun, "novelId" | "novelTitle">>
 
@@ -30,7 +31,22 @@ export function formatAgentReply(text: string, run?: ReplyRun): string {
     if (change.targetId) titles.set(change.targetId, change.title)
     if (change.appliedId) titles.set(change.appliedId, change.title)
   }
-  return displayAgentReply(text).replace(identifierLink, "$1").replace(identifier, match => {
+  let reply = displayAgentReply(text)
+  if (run?.changes.some(change => change.kind === "outline" || change.kind === "volume-outline")) {
+    const knownTitles = new Set(titles.values())
+    reply = reply.split(/(\r?\n(?:\r?\n)+)/).map(paragraph => {
+      const prose = paragraph.replace(/「[^」]*」|『[^』]*』|《[^》]*》|“[^”]*”|"[^"\n]*"|砚田/g, "")
+      const han = prose.match(/\p{Script=Han}/gu)?.length ?? 0
+      const latinWords = prose.match(/\p{Script=Latin}+/gu)?.length ?? 0
+      if (han < 2 || han <= latinWords) return paragraph
+      return paragraph.replace(/“possiblyRemoved”/g, "“改写前的原句”")
+        .replace(outlineKeys, (match, key?: string) => {
+          if (!key || knownTitles.has(key)) return match
+          return key === "possiblyRemoved" ? "改写前的原句" : FIELD_LABEL[key]
+        })
+    }).join("")
+  }
+  return reply.replace(identifierLink, "$1").replace(identifier, match => {
     const id = match.replaceAll("`", "")
     const title = titles.get(id)
     return title && title !== id ? title : ""

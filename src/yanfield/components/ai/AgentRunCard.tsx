@@ -131,7 +131,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const chapters=live.filter(c=>c.kind==="chapter");
   const discussion = run.status==="complete" && !run.changes.length && !run.error;
   const isBlocked = (change: AgentChange) => Boolean(
-    (change.chapterDirectory?.kind === "delete" && change.chapterDirectory.blockers.length) ||
+    (change.chapterDirectory?.kind === "delete" && change.chapterDirectory.blockers?.length) ||
     (change.chapterPair?.kind === "merge" && change.chapterPair.blockers.length),
   );
   const isPicked=(change:AgentChange)=>!isBlocked(change) && (picked[change.id]??!change.evidence?.length);
@@ -222,6 +222,15 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       : action?.kind === "move" ? tr("移动章节「{title}」", { title: c.title })
       : tr("重命名章节「{title}」", { title: c.title });
     const nextTitle = typeof c.after.title === "string" ? c.after.title : null;
+    const impact = action?.kind === "delete" ? action.impact : undefined;
+    const removed = impact ? [tr("正文"), impact.blueprint && tr("章纲"),
+      impact.versions.length > 0 && tr("{count} 个章节版本", { count: impact.versions.length })].filter(Boolean) : [];
+    const foreshadows = impact ? new Set([...impact.planted, ...impact.payoff]).size : 0;
+    const detached = impact ? [
+      impact.archives.length > 0 && tr("{count} 条故事档案", { count: impact.archives.length }),
+      impact.sessions.length > 0 && tr("{count} 个会话", { count: impact.sessions.length }),
+      foreshadows > 0 && tr("{count} 条伏笔", { count: foreshadows }),
+    ].filter(Boolean) : [];
     return <div key={c.id} className="space-y-2 border-t border-line/70 px-4 py-4 text-[12px]">
       <div className="flex items-center gap-2">
         {pending && showBatchApply ? <input type="checkbox" aria-label={tr("选择{title}", { title: c.title })} checked={isPicked(c)} disabled={busy || running || disabled || blocked} onChange={event => setPicked(value => ({ ...value, [c.id]: event.target.checked }))} /> : null}
@@ -279,7 +288,11 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       </> : null}
       {action?.kind === "move" ? <p className="break-words text-ink-3">{tr(action.placement === "before" ? "移到「{title}」之前。" : "移到「{title}」之后。", { title: action.anchorTitle })}</p> : null}
       {nextTitle ? <p className="break-words text-ink-3">{tr("新标题为「{title}」。", { title: nextTitle })}</p> : null}
-      {action?.kind === "delete" && blocked ? <p className="text-danger">{tr("请先处理以下关联，再重新发起删除。{items}", { items: action.blockers.map(item => tr(item)).join(tr("、")) })}</p> : null}
+      {action?.kind === "delete" && blocked ? <p className="text-danger">{tr("此候选来自旧版，请重新发起删除以查看影响。")}</p> : null}
+      {impact ? <div className="space-y-1 break-words text-ink-3">
+        <p>{tr("随章节删除：{items}", { items: removed.join(tr("、")) })}</p>
+        {detached.length ? <p>{tr("保留内容并解除章节关联：{items}", { items: detached.join(tr("、")) })}</p> : null}
+      </div> : null}
       {batch && chapterReviewSections(c).length ? <Button size="sm" variant="ghost" className="w-full justify-center" disabled={busy || disabled}
         onClick={() => openAgentReview(run, c.id)}>{pending ? tr("在正文中审阅改动") : tr("查看历史改动")}</Button> : null}
       {pending ? <div className="flex flex-wrap items-center gap-2">
@@ -462,7 +475,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
         ?confirmation.changes.some(c => c.chapterPair?.kind === "merge")
           ?tr("合并将保留前章并移除后章。确认后会一起保存所选改动，可以撤回本轮。")
           :confirmation.changes.some(c => c.chapterDirectory?.kind === "delete")
-          ?tr("应用后将删除选中的章节及其他待删除项。可以撤回本轮。")
+          ?tr("选中的章节及其章纲和版本历史将一起删除。故事档案、会话和伏笔会保留并解除关联。其他选中的删除项也会应用。可以撤回本轮。")
           :tr("应用这些改动将删除 {count} 条资料。应用后可以撤回本轮。",{count:confirmation.changes.filter(c=>c.op==="delete").length})
         :tr("丢弃「{title}」的候选改动？",{title:confirmation.changes[0].title||tr(ENTITY_LABEL[confirmation.changes[0].kind])})}
       confirmText={confirmation.op==="delete"?(confirmation.changes.some(c => c.chapterPair?.kind === "merge") ? "确认合并章节" : "确认删除"):"丢弃此项"}
