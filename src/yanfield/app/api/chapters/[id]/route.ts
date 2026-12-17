@@ -51,6 +51,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
       repo.markArchiveStale(params.id);
       repo.markArchivesStaleAfter(current.novelId, current.id);
     }
+    if (patch.orderIndex !== undefined && patch.orderIndex !== current.orderIndex) repo.markArchivesStaleAfter(current.novelId)
     return ok(next);
   });
 });

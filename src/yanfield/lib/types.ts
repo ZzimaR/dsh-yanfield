@@ -663,6 +663,8 @@ export interface AppSettings {
   /** 正文最大行宽（px；0 = 自适应容器） */
   maxContentWidth: number;
   defaultContext: ContextConfig;
+  agentTokenLimit: number
+  agentCostLimit: number
   dailyWordGoal: number;
   /** 双模型分工：对话/大纲模型 vs 正文模型 */
   models: ModelSetting;
@@ -1000,6 +1002,8 @@ export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  agentTokenLimit: 0,
+  agentCostLimit: 0,
   theme: "light",
   uiFont: "standard",
   editorFontSize: 18,

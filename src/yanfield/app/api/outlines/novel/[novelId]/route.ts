@@ -1,3 +1,4 @@
+import { tx } from "@/lib/db"
 import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { NovelOutline } from "@/lib/types";
@@ -35,5 +36,12 @@ export const PATCH = handle<{ novelId: string }>(async (request, { params }) => 
   if (patch.characterArcs !== undefined && invalidCharacterArcs(patch.characterArcs)) {
     return bad("characterArcs 格式不正确");
   }
-  return ok(repo.saveNovelOutline(params.novelId, patch));
+  return tx(() => {
+    const current = repo.getNovelOutline(params.novelId, false)
+    const revision = current.id === params.novelId ? null : current.updatedAt
+    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== revision) {
+      return bad("资料已有新修改，请重新打开并核对后保存", 409)
+    }
+    return ok(repo.saveNovelOutline(params.novelId, patch))
+  })
 });

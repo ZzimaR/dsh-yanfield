@@ -30,6 +30,8 @@ const SIMPLE_FIELDS: FieldSpec = {
   showInlineHints: "bool",
   motionEnabled: "bool",
   dailyWordGoal: "num",
+  agentTokenLimit: "num",
+  agentCostLimit: "num",
 };
 
 const THEMES = ["light", "dark", "system"] as const;
@@ -182,6 +184,12 @@ export function buildSettingsPatch(current: AppSettings, body: Json): Partial<Ap
     patch.editorLineHeight = Math.min(3, Math.max(1.2, Math.round(patch.editorLineHeight * 100) / 100));
   }
   if (patch.autoSaveDelayMs !== undefined) patch.autoSaveDelayMs = clampInt(patch.autoSaveDelayMs, 200, 10000);
+  if (patch.agentTokenLimit !== undefined && (!Number.isSafeInteger(patch.agentTokenLimit) || patch.agentTokenLimit < 0 || patch.agentTokenLimit > 10000000)) {
+    throw new ApiError("单任务用量上限应为 0 到 10000000 之间的整数", 400)
+  }
+  if (patch.agentCostLimit !== undefined && (patch.agentCostLimit < 0 || patch.agentCostLimit > 10000)) {
+    throw new ApiError("单任务费用上限应为 0 到 10000 元", 400)
+  }
   if (patch.dailyWordGoal !== undefined) patch.dailyWordGoal = clampInt(patch.dailyWordGoal, 0, 100000);
   if (patch.editorFontWeight !== undefined) {
     const allowed = [300, 400, 500, 600];

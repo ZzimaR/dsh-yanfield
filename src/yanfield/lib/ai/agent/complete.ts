@@ -5,6 +5,7 @@ import { withLanguageDirective } from "@/lib/ai/prompts"
 import { estimateTokens } from "@/lib/ui/cn"
 import type { ContextConfig } from "@/lib/types"
 import type { AgentRequest, AgentRun } from "./types"
+import { getEffectiveAiPricing, getSettings } from "@/lib/repo"
 import { agentTools } from "./tools"
 
 export function messageTokens(message: AiMessage): number {
@@ -13,6 +14,9 @@ export function messageTokens(message: AiMessage): number {
 }
 export function createCompletion(target: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
   run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal) {
+  const settings = getSettings()
+  const price = getEffectiveAiPricing(settings)
+  const spent = run.spending ??= { tokens: 0, cny: 0, calls: 0 }
   let calls = 0
   let pricedCalls = 0
   const thinking = thinkingProfile(target.provider, target.model)
@@ -29,7 +33,19 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
     const tools = options.tools ? availableTools : undefined
     let usage: Extract<ProviderChunk, { type: "usage" }> | undefined
     let outputTokens = 0
-    const maxTokens = config.maxTokens || undefined
+    const prompt = input.reduce((sum, message) => sum + messageTokens(message), 0) + (tools ? toolTokens : 0)
+    let remaining = settings.agentTokenLimit ? settings.agentTokenLimit - spent.tokens - prompt : Infinity
+    if (settings.agentCostLimit) {
+      if (!(price.inputPerMillion > 0 && price.outputPerMillion > 0)) {
+        throw new TaskBudgetError("无法估算当前模型费用，请设置单价或关闭费用限制。")
+      }
+      const balance = (settings.agentCostLimit - spent.cny) * 1e6 - prompt * price.inputPerMillion
+      remaining = Math.min(remaining, Math.floor(balance / price.outputPerMillion))
+    }
+    if (remaining < 1) throw new TaskBudgetError("预算不足以继续调用模型，已保留本轮成果。")
+    const requested = config.maxTokens || undefined
+    const modelLimit = target.provider.models.find(item => item.id === target.model)?.maxOutputTokens
+    const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested
     try {
       for await (const chunk of streamCompletion({
         provider: target.provider, model: target.model, messages: input, maxTokens, signal, tools,
@@ -47,6 +63,14 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
       if (isOutputLimitError(error) && maxTokens) outputTokens = maxTokens
       throw error
     } finally {
+      const inputUsed = usage?.promptTokens ?? prompt
+      const outputUsed = usage?.completionTokens ?? outputTokens
+      spent.calls++
+      spent.tokens += inputUsed + outputUsed
+      const cached = Math.min(inputUsed, usage?.cachedInputTokens ?? 0)
+      spent.cny += usage?.cost?.currency === "CNY" ? usage.cost.amount :
+        ((inputUsed - cached) * price.inputPerMillion + cached * (price.cachedInputPerMillion ?? price.inputPerMillion) +
+          outputUsed * price.outputPerMillion) / 1e6
       calls++
       if (usage?.cost && (!run.usage.reportedCost || run.usage.reportedCost.currency === usage.cost.currency)) {
         pricedCalls++
@@ -64,5 +88,7 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
     }
   }
 }
+
+export class TaskBudgetError extends Error {}
 
 export type Complete = ReturnType<typeof createCompletion>

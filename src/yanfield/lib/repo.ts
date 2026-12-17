@@ -2,6 +2,7 @@
  * 砚田 Yanfield — 服务端数据访问层（基于 node:sqlite，同步 API）
  * 所有 Route Handler 通过本文件读写数据库；客户端不要 import 本文件。
  */
+import { ApiError } from "./api-utils"
 import {
   all,
   boolOf,
@@ -260,6 +261,7 @@ export function moveVolume(id: ID, orderIndex: number): Volume {
   siblings.splice(index, 0, id);
   const now = nowIso();
   tx(() => {
+    markArchivesStaleAfter(current.novelId)
     siblings.forEach((volumeId, position) => {
       run("UPDATE volumes SET order_index = ?, updated_at = ? WHERE id = ?", [position, now, volumeId]);
     });
@@ -283,7 +285,12 @@ export function updateVolume(id: ID, data: Partial<Volume>): Volume {
 }
 
 export function deleteVolume(id: ID): void {
-  run("DELETE FROM volumes WHERE id = ?", [id]);
+  const volume = getVolume(id)
+  if (!volume) return
+  tx(() => {
+    run("DELETE FROM volumes WHERE id = ?", [id])
+    markArchivesStaleAfter(volume.novelId)
+  })
 }
 
 /* ============================== 章 ============================== */
@@ -409,6 +416,7 @@ export function moveChapter(id: ID, target: { volumeId?: ID | null; orderIndex?:
   siblings.splice(index, 0, id);
   tx(() => {
     run("UPDATE chapters SET updated_at = ? WHERE id = ?", [nextUpdateStamp(current.updatedAt), id]);
+    markArchivesStaleAfter(current.novelId)
     setChapterPositions(current.novelId, siblings.map((cid, orderIndex) => ({ id: cid, volumeId, orderIndex })));
   });
   return updateChapter(id, {});
@@ -474,7 +482,7 @@ const NOVEL_OUTLINE_COLS: Record<string, string> = {
 
 export function saveNovelOutline(novelId: ID, data: Partial<NovelOutline>): NovelOutline {
   const current = getNovelOutline(novelId);
-  patch("novel_outlines", current.id, NOVEL_OUTLINE_COLS, data as Record<string, unknown>, ["subplots", "characterArcs", "worldRules", "hooks"]);
+  patch("novel_outlines", current.id, NOVEL_OUTLINE_COLS, data as Record<string, unknown>, ["subplots", "characterArcs", "worldRules", "hooks"], true, nextUpdateStamp(current.updatedAt))
   return getNovelOutline(novelId);
 }
 
@@ -506,7 +514,7 @@ export function getVolumeOutline(volumeId: ID, persist = true): VolumeOutline {
 
 export function saveVolumeOutline(volumeId: ID, data: Partial<VolumeOutline>): VolumeOutline {
   const current = getVolumeOutline(volumeId);
-  patch("volume_outlines", current.id, { summary: "summary", arcGoal: "arc_goal", keyEvents: "key_events", foreshadowPlan: "foreshadow_plan" }, data as Record<string, unknown>, ["keyEvents", "foreshadowPlan"]);
+  patch("volume_outlines", current.id, { summary: "summary", arcGoal: "arc_goal", keyEvents: "key_events", foreshadowPlan: "foreshadow_plan" }, data as Record<string, unknown>, ["keyEvents", "foreshadowPlan"], true, nextUpdateStamp(current.updatedAt))
   return getVolumeOutline(volumeId);
 }
 
@@ -559,7 +567,7 @@ export function saveBlueprint(chapterId: ID, data: Partial<ChapterBlueprint>): C
     current.id,
     { goal: "goal", pov: "pov", conflict: "conflict", emotionalArc: "emotional_arc", scenes: "scenes", plotPoints: "plot_points", hooks: "hooks", suspense: "suspense", twist: "twist", targetWords: "target_words", notes: "notes" },
     data as Record<string, unknown>,
-    ["scenes", "plotPoints", "hooks"],
+    ["scenes", "plotPoints", "hooks"], true, nextUpdateStamp(current.updatedAt),
   );
   return getBlueprint(chapterId);
 }
@@ -684,6 +692,18 @@ export function listWorld(novelId: ID): WorldSetting[] {
 export function getWorld(id: ID): WorldSetting | undefined {
   const row = get<Row>("SELECT * FROM world_settings WHERE id = ?", [id]);
   return row ? worldFromRow(row) : undefined;
+}
+
+export function validateWorldParent(novelId: string, parentId: string, targetId: string | null) {
+  let parent = parentId
+  const seen = new Set<string>(targetId ? [targetId] : [])
+  while (parent) {
+    if (seen.has(parent)) throw new ApiError("设定父级形成循环", 400)
+    seen.add(parent)
+    const row = getWorld(parent)
+    if (!row || row.novelId !== novelId) throw new ApiError("设定父级不属于该作品", 400)
+    parent = row.parentId || ""
+  }
 }
 
 export function createWorld(novelId: ID, input: Partial<WorldSetting> & { title: string }, keep?: KeptIdentity): WorldSetting {

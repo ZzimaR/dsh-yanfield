@@ -435,6 +435,7 @@ function handleChunk(chunk: ProviderChunk, onText: (text: string) => void): AiSt
       return { type: "delta", text: chunk.text };
     case "reasoning":
       return { type: "reasoning", text: chunk.text };
+    case "tool-calls":
     case "usage":
     case "done":
       return null;
@@ -710,6 +711,7 @@ function getBlueprintGoal(chapterId: string): string {
 /* ============================== 故事档案抽取 ============================== */
 
 export interface ArchiveExtractParams {
+  locale?: "zh" | "en"
   novelId: string;
   chapterId: string;
   signal?: AbortSignal;
@@ -836,7 +838,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     yield { type: "delta", text: accumulated };
   } else {
     const presets = listPresets(params.novelId);
-    const preset = resolvePreset("archive-extract", presets);
+    const preset = resolvePreset("archive-extract", presets, undefined, params.locale);
     const config = mergeContextConfig({ includeChapterBlueprint: true, includeArchives: true });
     const windowBudget = model?.contextWindow ? Math.floor(model.contextWindow * 0.9) : Infinity;
     const contextBudget = config.contextBudget || Infinity;

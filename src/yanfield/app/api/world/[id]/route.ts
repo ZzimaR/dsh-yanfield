@@ -42,8 +42,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
   if (patch.parentId !== undefined) {
     if (patch.parentId === params.id) return bad("父级设定不能是自身");
     if (patch.parentId !== null) {
-      const parent = repo.getWorld(patch.parentId);
-      if (!parent || parent.novelId !== current.novelId) return bad("父级设定不存在或不属于该作品");
+      repo.validateWorldParent(current.novelId, patch.parentId, current.id)
     }
   }
   if (Object.keys(patch).length === 0) return bad("没有可更新的字段");
@@ -51,7 +50,11 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
 });
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {
-  if (!repo.getWorld(params.id)) return notFound("设定不存在");
+  const current = repo.getWorld(params.id)
+  if (!current) return notFound("设定不存在")
+  if (repo.listWorld(current.novelId).some(entry => entry.parentId === params.id)) {
+    return bad("该设定还有子设定，请先移走或删除子设定", 409)
+  }
   repo.deleteWorld(params.id);
   return ok({ ok: true });
 });

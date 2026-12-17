@@ -18,7 +18,7 @@ export const POST=handle(async request=>{
     novelId:z.string().min(1), chapterId:z.string().nullable().optional(), message:z.string().trim().min(1).max(60000),
     history:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(100000)})).max(50).optional(),
     snapshot:z.object({kind:z.enum(["world","character","location","foreshadow"]),id:z.string().nullable(),fields:z.record(z.string(),z.unknown())}).optional(),
-    retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
+    retryFailed: z.boolean().optional(), retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
     chapterOperation:z.enum(chapterOperations).nullable().optional(),
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),

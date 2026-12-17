@@ -48,7 +48,18 @@ export interface ChapterInsertion {
   volumeId: string | null;
   placement: "before" | "after";
 }
+export interface DraftCheck {
+  generated: number
+  minimum?: number
+  duplicate?: string
+  repeatedOpening?: string
+  forbidden: string[]
+  missing: string[]
+}
+
 export interface AgentChange {
+  check?: DraftCheck
+  drafts?: { content: string; check?: DraftCheck }[]
   id: string;
   kind: EntityKind;
   /** Omitted for create/update. Chapter deletion also records its directory position. */
@@ -89,11 +100,28 @@ export interface AgentDiagnostic {
   issues:{path:string;code:string;message:string}[];
   responsePreview:string;responseTail?:string;createdAt:string;
 }
+export const MAX_TASK_CHAPTERS = 10
+
+export interface TaskGoal {
+  targets?: { chapterId: string }[]
+  kind: EntityKind
+  label: string
+  expected: number
+  done: number
+}
+export interface FailedItem {
+  kind: EntityKind
+  targetId?: string
+  title: string
+  mode?: string
+}
 export interface AgentRun {
+  plan?: TaskGoal[]
+  failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
   requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
-  status: "running" | "ready" | "complete" | "aborted" | "error";
+  status: "running" | "ready" | "partial" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
   thoughts?: AgentThought[];
@@ -102,6 +130,17 @@ export interface AgentRun {
   summary: string; error: string; steps: AgentStep[]; changes: AgentChange[];
   recap?: boolean;
   incomplete?: number;
+  shortenedContext?: boolean
+  draftSwitched?: boolean
+  requirements?: string[]
+  spending?: { tokens: number; cny: number; calls: number }
+  review?: {
+    from: number
+    to: number
+    chapters: { chapterId: string; updatedAt: string; title: string; note?: string }[]
+    finished?: boolean
+  }
+  ownerPid?: number
   stoppedOnValidation?: boolean;
   answering?: boolean;
   replySources?: AgentReference[];
@@ -115,6 +154,7 @@ export interface AgentRequest {
   history?: { role: "user" | "assistant"; content: string }[];
   previousRunId?: string;
   retryRunId?: string;
+  retryFailed?: boolean
   continuesCandidate?: boolean;
   chapterOperation?: ChapterOperation | null;
   writingPreset?: "continue" | "expand" | "polish" | "deai";

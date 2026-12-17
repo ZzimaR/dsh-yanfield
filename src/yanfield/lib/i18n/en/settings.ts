@@ -5,6 +5,9 @@ import type { TranslateValue } from "../core"
  * key 是中文原文；英文缺失时回退到 key。
  */
 export const settings: Record<string, TranslateValue> = {
+  "单任务用量上限": "Tokens per task",
+  "单任务预估费用上限": "Estimated cost per task",
+  "写作助手每次调用前核对累计用量和预估费用。达到上限会停止并保留候选。估算可能与账单不同，设为 0 可关闭对应限制。": "Before each model call, the assistant checks usage and estimated cost. At the limit it stops and keeps proposals. Estimates can differ from the bill. Set either limit to 0 to disable it.",
   "砚田更新": "Yanfield updates",
   "砚田有新版本 v{version}": "Yanfield v{version} is available",
   "当前版本 v{version}": "Current version v{version}",

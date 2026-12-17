@@ -59,7 +59,28 @@ Writing features:
 - **Export backup**: in Settings → Data, export one, several, or all books. Book backups include outlines, story notes and their order, archives, conversations, and pending changes. A full backup also includes global settings, presets, model service configuration, and writing statistics. Set a password to transfer API keys stored in Yanfield.
 - **Import backup**: preview the file and select books to import as copies. A full backup can also replace your current library and settings. Yanfield saves a database snapshot in the data folder before replacing them.
 
+- TXT import saves the volume and chapters together. A failed write rolls back the import.
+- Saving a story, volume, or chapter outline checks its revision. If it changed elsewhere, copy your edits before reopening and merging. Move or delete child entries before deleting their parent.
+- Moving chapters or reordering volumes marks archives stale. Stale archives stay out of automatic context. You can still mention one with `@`.
+
 ## 6. AI assistant
+
+### Multi-chapter review
+
+Choose **Skills → Multi-chapter review** or enter `/review 1-3 Check character and timeline continuity`. Use book-wide numbering. The range includes both endpoints and allows up to 10 chapters. Turn off **Use outlines only** and include the review focus in the command.
+
+The assistant uses one model call per nonempty saved chapter and one final call to compare the notes. Expand **Chapter notes** to inspect the findings. The review leaves your manuscript unchanged. If interrupted, select **Resume review** in the original conversation to reuse notes for unchanged chapters. For ordinary writing tasks, **Regenerate** repeats the request and keeps the original reply if the new response omits a pending proposal.
+
+### Task checklist, drafts, and limits
+
+- Name the deliverables and counts, for example “Create two characters and update the story outline.” The checklist counts recognized types and quantities. Review the proposals yourself for intent and writing quality.
+- **Retry failed items** keeps existing proposals and the task budget. It is available for failed material or prose operations with identifiable targets. Handle unattempted work, deletions, chapter organization, and unidentified failures separately.
+- Drafts show the generated word count. Checks flag shortfalls against a minimum, new repeated paragraphs, added forbidden terms, and missing text from explicit instructions such as ‘keep "the old harbor"’. Writing and multi-chapter review can use relevant character states, timelines, and foreshadowing within context settings and budget. Verify any conflicts the model flags.
+- When drafting consecutive empty chapters, the assistant checks the opening against the preceding draft for repeated text. If it detects headings from other chapters, it retries once and withholds a draft that still mixes chapters.
+- **Keep editing** carries forward brief instructions from up to three earlier turns and pending proposal details. The latest request takes priority. Up to three earlier prose drafts are available for the same base text. Expand **Compare earlier draft** and select **Switch to this draft**. The manuscript stays unchanged until you apply the proposal.
+- Under **Settings → AI & context**, set **Tokens per task** and **Estimated cost per task**. Both default to 0 for unlimited use. The assistant checks before each call. A cost limit blocks calls when pricing is unavailable. Resuming a review or retrying failed items counts toward the same budget. Regenerating starts a new budget. The actual bill can differ from estimates.
+
+### Writing and editing
 
 Panel layout:
 
@@ -138,5 +159,5 @@ When prose is selected, a revision replaces only the selected text in the curren
 
 - Only DeepSeek official API and the DeepSeek service configured in Harness are supported; no third-party gateways.
 - The offline demo model only produces template text and cannot really perform multi-step edits.
-- One AI task is capped at 12 decision rounds; very large multi-chapter tasks may need several runs.
+- One writing task can generate prose for up to 10 chapters, with up to 24 decision rounds and 60 tool calls. Long chapters may require multiple reads. Split the task if it exceeds the budget.
 - Cost figures are estimates and may differ from the actual bill (cache hits, missing usage reports).

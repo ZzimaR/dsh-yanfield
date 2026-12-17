@@ -3,14 +3,16 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
+import { checkDraft, continuity, rememberDraft, repeatedOpening } from "./quality"
 import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
-import { applyProsePatches, editProse, prepareProseEdit, writerPlainText } from "./prose-edit"
+import { applyProsePatches, editProse, prepareProseEdit, singleChapterText, writerPlainText } from "./prose-edit"
 import { proseHtml } from "./schema"
 import { propose, validateLinks } from "./store"
 import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
+import { MAX_TASK_CHAPTERS } from "./types"
 import type { AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
 import type { Workspace } from "./workspace"
 
@@ -19,7 +21,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
   const appendBases = new Map<string, string>()
   const material = workspace.materials
   const read = workspace.read
-  let generations = 0
+  let attempts = 0
+  const generatedChapters = new Set(run.changes.filter(c => c.check).map(c => c.targetId ?? c.id))
 
   return async function* edit(input: z.infer<typeof proseSchema>): AsyncGenerator<AiStreamEvent, Fields> {
     const { id, mode, instruction } = input
@@ -34,6 +37,10 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const copiedPrior = draft && previous?.changes.includes(draft)
     const candidate = copiedPrior ? { ...structuredClone(draft), id: uid("change"), state: "pending" as const, supersededBy: undefined } : draft
     const actualId = candidate?.targetId ?? (candidate ? null : id ?? null)
+    const position = workspace.chapters.findIndex(entry => entry.chapter.id === actualId)
+    const precedingId = workspace.chapters[position - 1]?.chapter.id
+    const previousDraft = !config.outlineOnly && precedingId ? run.changes.find(c =>
+      c.state === "pending" && c.kind === "chapter" && c.targetId === precedingId && typeof c.after.content === "string") : undefined
     const seen = id ? workspace.observed.get(`chapter:${id}`) : undefined
     if (draft && !seen) throw new Error("修改前请先读取目标对象")
 
@@ -77,9 +84,14 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     }
 
     const proposedNewCount = run.changes.filter(change => change.kind === "chapter" && !change.targetId && change.state === "pending").length
-    const title = mode === "rewrite" && !actualId && !candidate ? newTitle ?? `第 ${workspace.chapters.length + proposedNewCount + 1} 章`
+    const number = workspace.chapters.length + proposedNewCount + 1
+    const title = mode === "rewrite" && !actualId && !candidate ? newTitle ?? (request.locale === "en" ? `Chapter ${number}` : `第 ${number} 章`)
       : String(source?.title ?? candidate?.title ?? "")
-    if (mode !== "patch" && generations++ >= 6) throw new Error("已达到本轮写作次数上限，请审阅现有候选")
+    if (mode !== "patch" && attempts++ >= MAX_TASK_CHAPTERS + 4) throw new Error("已达到本轮写作次数上限，请审阅现有候选")
+    const generationKey = actualId ?? candidate?.id
+    if (mode !== "patch" && generatedChapters.size >= MAX_TASK_CHAPTERS && (!generationKey || !generatedChapters.has(generationKey))) {
+      throw new Error("每次最多生成 10 章正文，请先审阅已有候选")
+    }
     const words = (mode === "patch" ? undefined : input.words) ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : 2000)
     const targetWords = mode === "append" || mode === "rewrite" ? input.words : undefined
     const minimumWords = mode === "append" || mode === "rewrite"
@@ -113,18 +125,71 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     } else {
       const feature = mode === "append" ? "continue" : mode === "selection" && request.writingPreset !== "continue" ? request.writingPreset : undefined
       const preset = !config.outlineOnly && feature && resolvePreset(feature, repo.listPresets(novel.id), undefined, request.locale)
+      const scope = mode !== "selection" && (run.plan?.some(g => g.kind === "chapter" && g.expected > 1) || previousDraft)
+        ? { title, number: position >= 0 ? position + 1 : undefined } : undefined
       const presetVars = {
-        words, ratio: 1.6, message: request.message, instruction, selection: proseSelection,
+        words, ratio: 1.6, message: scope ? instruction : request.message, instruction, selection: proseSelection,
         chapterTitle: typeof source?.title === "string" ? source.title : undefined,
         tail: mode === "append" && !config.outlineOnly ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
-      const writer=writerMessages({style:config.includeStyleGuide?novel.styleGuide:"",customInstruction:config.customInstruction,forbiddenWords:config.outlineOnly?[]:novel.forbiddenWords,materials:[...material.entries()],currentKey:actualId?`chapter:${actualId}`:undefined,current:writerSource,request:request.message,instruction,outputLanguage:input.outputLanguage,words,minimumWords,mode,appendDraft,selection:selectedEdit?.fragments,changes:run.changes.filter(c=>c.kind!=="chapter"&&c.state==="pending").map(c=>({kind:c.kind,...c.after})),preset: preset ? {
-        system: renderTemplate(preset.systemPrompt, presetVars),
-        user: renderTemplate(preset.userTemplate, presetVars),
-      } : undefined})
+      const references = new Map(material)
+      if (previousDraft) {
+        references.set("chapter:" + precedingId, {
+          title: previousDraft.title, source: "previousChapterEnding", excerpt: true,
+          content: stripHtml(String(previousDraft.after.content)).slice(-1200),
+        })
+      }
+      // Do not pull in later events when inserting before an existing chapter.
+      const sceneId = actualId ?? insertion?.anchorId ?? candidate?.chapterInsertion?.anchorId
+      const facts = sceneId && continuity(novel.id, config, sceneId,
+        request.message + " " + instruction + " " + JSON.stringify(writerSource), run.chapterId)
+      if (facts) references.set("continuity", facts)
+      if (run.requirements?.length) references.set("earlierRequests", run.requirements)
+      const buildWriter = () => {
+        const messages = writerMessages({
+          style: config.includeStyleGuide ? novel.styleGuide : "",
+          customInstruction: config.customInstruction,
+          forbiddenWords: config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords,
+          materials: [...references.entries()],
+          currentKey: generationKey ? "chapter:" + generationKey : undefined,
+          current: writerSource,
+          request: request.message,
+          instruction, outputLanguage: input.outputLanguage, words, minimumWords, mode, appendDraft,
+          selection: selectedEdit?.fragments,
+          changes: run.changes.filter(c => c.kind !== "chapter" && c.state === "pending").map(c => ({ kind: c.kind, ...c.after })),
+          preset: preset ? {
+            system: renderTemplate(preset.systemPrompt, presetVars),
+            user: renderTemplate(preset.userTemplate, presetVars),
+          } : undefined,
+        })
+        if (scope) messages.push({ role: "user", content: JSON.stringify({
+          onlyChapter: scope, words,
+          rule: "本次只生成 onlyChapter 这一章的正文。作者的多章请求是整项任务的背景，其他章节由单独调用完成。不要输出任何章号或标题，写到本章结尾立即停笔，不能提前写下一章。上一章的结尾已发生，不可重写。",
+        }) })
+        return messages
+      }
       const temperature = preset ? preset.temperature : undefined
-      if(budget>0&&writer.reduce((total, message) => total + messageTokens(message), 0)>budget) throw new Error("写作材料超过上下文预算，请提高预算或缩小范围")
+      let writer = buildWriter()
+      const overBudget = () => budget > 0 && writer.reduce((sum, message) => sum + messageTokens(message), 0) > budget
+      for (const key of ["continuity", "earlierRequests"]) {
+        if (overBudget() && references.delete(key)) {
+          run.shortenedContext = true
+          writer = buildWriter()
+        }
+      }
+      if (overBudget()) {
+        for (const [key, value] of references) {
+          if (!key.startsWith("chapter:") || key === "chapter:" + generationKey || workspace.mentioned("chapter", key.slice(8))) continue
+          const row = value as Fields
+          if (typeof row.content !== "string" || row.content.length <= 600) continue
+          references.set(key, { title: row.title, source: row.source, excerpt: true, content: stripHtml(row.content).slice(-600) })
+          run.shortenedContext = true
+          writer = buildWriter()
+          if (!overBudget()) break
+        }
+      }
+      if (overBudget()) throw new Error("写作材料超过上下文预算，请提高预算或缩小范围")
       const shortWrite = mode === "selection" || words <= 800
       let output=""
       if(selectedEdit) {
@@ -171,7 +236,16 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
             }
           }
           signal?.throwIfAborted()
-          const prose = writerPlainText(writerPlainText(output, mode === "rewrite" ? input.title ?? title : title), title)
+          const plain = writerPlainText(writerPlainText(output, mode === "rewrite" ? input.title ?? title : title), title)
+          const prose = scope ? singleChapterText(plain, title, scope.number ?? 0) : plain
+          if (prose === null) {
+            if (!attempt) {
+              writer.push({ role: "user", content: "上一次混入了章节标题或其他章节。只写指定的一章，不含标题。" })
+              continue
+            }
+            if (!best) throw new Error("生成结果混入其他章节或标题，请单独重试本章")
+            break
+          }
           if (countWords(prose) > countWords(best)) best = prose
           if (!minimumWords || countWords(best) >= minimumWords) break
           if (!attempt && best) {
@@ -196,7 +270,16 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const change = candidate ?? propose(run, "chapter", actualId, actualId
       ? { content } : { title, content, volumeId: insertion ? insertion.volumeId : mode === "rewrite" ? input.volumeId ?? null : null }, instruction, title, undefined, false)
     if (insertion) change.chapterInsertion = insertion
-    if (candidate) change.after = { ...change.after, content }
+    if (candidate) {
+      const old = { ...candidate }
+      change.after = { ...change.after, content }
+      rememberDraft(change, old)
+    }
+    change.check = checkDraft(String(change.before?.content ?? ""), content, request.message,
+      config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords, generated, minimumWords)
+    if (previousDraft && content !== sourceHtml && !stripHtml(sourceHtml).trim()) {
+      change.check.repeatedOpening = repeatedOpening(String(previousDraft.after.content), content)
+    }
     if (copiedPrior && previous && draft) {
       const dependents = previous.changes.filter(child => (child.state === "pending" || (request.retryRunId && child.supersededBy === request.retryRunId)) &&
         (child.targetId === draft.id || child.evidence?.some(evidence => evidence.candidate && evidence.sourceId === draft.id)))
@@ -216,11 +299,18 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     } else if (actualId && !candidate && source) {
       change.before = source
     }
+    if (mode !== "patch") generatedChapters.add(actualId ?? change.id)
+    if (!config.outlineOnly) {
+      // Subsequent chapters need the latest proposed ending, even before the author accepts it.
+      material.set("chapter:" + (actualId ?? change.id), {
+        title, source: "pending", content: stripHtml(content).slice(-2800), excerpt: true,
+      })
+    }
     if (mode === "append") appendBases.set(change.id, appendBase)
     workspace.chapterPages.delete(change.id)
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
-    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content), generatedWords: generated,
+    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content), generatedWords: generated, checks: change.check,
       ...(mode === "append" && !config.outlineOnly && stripHtml(appendBase) ? { usedManuscriptTail: true } : {}),
       ...(minimumWords ? { minimumWords, targetWords, mode } : {}) }
   }

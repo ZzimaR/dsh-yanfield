@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { Readable } from "node:stream"
 import assert from "node:assert/strict"
 import { DatabaseSync } from "node:sqlite"
+import { checkWriting } from "./writing-smoke.mjs"
 import { checkBackups } from "./backup-smoke.mjs"
 import { checkReviewRegressions } from "./review-smoke.mjs"
 
@@ -13,7 +14,7 @@ const dir = await mkdtemp(path.join(tmpdir(), "yanfield-dsh-"))
 const dbPath = path.join(dir, "custom.db")
 process.env.YANFIELD_DB_PATH = dbPath
 process.env.DSH_HOME = dir
-delete process.env.DEEPSEEK_API_KEY
+process.env.DEEPSEEK_API_KEY = "fake-host-key-for-isolation-test"
 
 const host = await import(pathToFileURL(path.join(root, "dist", "host.js")).href)
 const plugin = host.default ?? host
@@ -136,6 +137,13 @@ try {
   assert.equal(system.version, manifest.version)
   assert.equal((await api("GET", "/novels/%ZZ")).status, 400)
   const providers = await api("GET", "/providers")
+  const credentialDb = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    assert.equal(credentialDb.prepare("SELECT count(*) AS n FROM providers WHERE api_key=?")
+      .get(process.env.DEEPSEEK_API_KEY).n, 0, "DSH credentials must not be copied into plugin storage")
+  } finally {
+    credentialDb.close()
+  }
   const harness = providers.data.items.find((item) => item.kind === "harness")
   assert.equal(harness.baseUrl, "harness:deepseek-official", "首次初始化应选择有凭据的路由")
   assert.equal(harness.models[0].contextWindow, 32000)
@@ -670,9 +678,10 @@ try {
   const cappedPatch = await agentRun("Correct the place before reviewing the rest", [
     readLocalChapter,
     patchTool("in the village", "in town"),
-    ...Array.from({ length: 18 }, () => readLocalChapter),
+    ...Array.from({ length: 3 }, () => readLocalChapter),
   ], { chapterId: localChapter.id })
-  assert.equal(cappedPatch.summary, "本轮已达到处理步数上限。")
+  assert.equal(cappedPatch.summary, "重复读取未取得进展，已停止本轮任务。")
+  assert.equal(cappedPatch.incomplete, 1)
   assert.equal(cappedPatch.status, "ready")
   assert.deepEqual(cappedPatch.changes.map(change => [change.state, change.after]), [["pending", localRun.changes[0].after]])
   assert.equal((await api("GET", `/chapters/${localChapter.id}`)).data.content, localChapter.content)
@@ -735,6 +744,8 @@ try {
   const reviseContext = { ...revisionContext, previousRunId: parent.id, continuesCandidate: true }
   const readParent = tool("read", { kind: "chapter", id: parentId })
   const child = await agentRun(revisePrompt, [readParent, proseChange(parentId, "Light on.", "Lights out."), reply], reviseContext)
+  assert.deepEqual(child.requirements, ["Close the doors."])
+  assert.equal(child.changes[0].drafts[0].content, parent.changes[0].after.content)
   const retryChild = { ...revisionContext, retryRunId: child.id }
   const stoppedRetry = await agentRun(revisePrompt, [readParent, proseChange(parentId, "Light on.", "Dim light."),
     { thoughts: ["Stop here"], finish: "aborted" }], retryChild)
@@ -1438,7 +1449,9 @@ try {
   assert.deepEqual((await api("GET", `/chapters/${existingTail.id}/blueprint`)).data, linkedBlueprint)
   assert.equal((await api("GET", `/chapters/${existingTail.id}/versions/${linkedVersion.id}`)).data.content, existingTail.content)
   assert.equal((await getLinkedArchive()).chapterId, existingTail.id)
-  assert.match((await previewAfterLinkedChapter()).data.text, /Keep this archive/)
+  assert.equal((await getLinkedArchive()).status, "stale")
+  assert.doesNotMatch((await previewAfterLinkedChapter()).data.text, /Keep this archive/)
+  assert.match((await previewAfterLinkedChapter(explicitArchive)).data.text, /Keep this archive/)
   assert.equal((await getLinkedSession()).chapterId, existingTail.id)
   const restoredForeshadow = (await api("GET", linkedForeshadowRoute)).data
   assert.equal(restoredForeshadow.plantedChapterId, existingTail.id)
@@ -1708,9 +1721,21 @@ try {
 
   await checkReviewRegressions({ api, call, dbPath, agentRun, tool, reply, scriptedReplies })
 
+  await checkWriting({ api, dbPath, agentRun, tool, async restart() {
+    const fresh = await import(pathToFileURL(path.join(root, "dist", "host.js")).href + "?writing-restart")
+    fresh.apply(ctx)
+    handler = fresh.createHttpHandler(ctx)
+  } })
+
+  const deletedCard = (await api("POST", "/characters", { novelId, name: "Deleted before backup" })).data
+  const cardDeletion = await agentRun("Delete this character", [
+    tool("read", { kind: "character", id: deletedCard.id }),
+    tool("delete", { kind: "character", id: deletedCard.id }), reply,
+  ])
+  assert.equal((await apply(cardDeletion, cardDeletion.changes)).status, 200)
   await checkBackups({
     call, api, dbPath, novelId, chapter, qaVolume, archive, session, attemptedAgain, scriptedReplies,
-    chapterOperations: { backupSplit, backupDeletion, pairBackupMerge },
+    chapterOperations: { cardDeletion, backupSplit, backupDeletion, pairBackupMerge },
     async restart() {
       const freshHost = await import(`${pathToFileURL(path.join(root, "dist", "host.js")).href}?restart-after-restore`)
       freshHost.apply(ctx)

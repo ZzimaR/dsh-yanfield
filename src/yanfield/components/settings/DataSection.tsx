@@ -1,4 +1,5 @@
 "use client";
+import { getYanfieldLocale } from "@/lib/i18n/core"
 
 import * as React from "react";
 import Link from "next/link";
@@ -116,6 +117,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
       await apiPost<ImportApplyResponse>("/api/import/apply", {
         novelId,
         chapters: chapters.map((chapter) => ({ title: chapter.title, content: chapter.content })),
+        locale: getYanfieldLocale(),
         volumeTitle: volumeTitle.trim() || undefined,
       });
       notifyDataChanged("novels");
@@ -291,7 +293,8 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
                 <FileText className="size-3.5 shrink-0 text-ink-3" aria-hidden />
                 <Link
                   href={`/novel/${novel.id}`}
-                  onNavigate={(event) => {
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
                     event.preventDefault();
                     openNovel(novel.id);
                   }}

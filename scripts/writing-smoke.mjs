@@ -1,0 +1,215 @@
+import assert from "node:assert/strict"
+import { DatabaseSync } from "node:sqlite"
+
+export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
+  const novelId = (await api("POST", "/novels", { title: "Writing regression tests" })).data.id
+  const post = async (path, data) => {
+    const result = await api("POST", path, { novelId, ...data })
+    assert.ok(result.status < 300, result.body)
+    return result.data
+  }
+  const volume = await post("/volumes", { title: "Book I" })
+  const chapters = []
+  for (let n = 1; n <= 11; n++) {
+    chapters.push(await post("/chapters", { title: "Scene " + n, content: "<p>Scene " + n + " begins.</p>", volumeId: volume.id }))
+  }
+  const [first, second] = chapters
+  const hidden = await post("/characters", { name: "HiddenTwin", aiVisible: false })
+  await post("/characters", { name: "Visible", currentState: "Carries the compass", relations: [{ targetId: hidden.id, relation: "hidden relation" }] })
+  const preview = () => post("/ai/context", { chapterId: second.id, context: { includeArchives: true, includeCharacters: true } })
+  assert.doesNotMatch((await preview()).text, /HiddenTwin|hidden relation/)
+  const parent = await post("/world", { title: "Parent" })
+  const child = await post("/world", { title: "Child", parentId: parent.id })
+  assert.equal((await api("PATCH", "/world/" + parent.id, { parentId: child.id })).status, 400)
+  assert.equal((await api("DELETE", "/world/" + parent.id)).status, 409)
+  assert.equal((await api("GET", "/world/" + child.id)).status, 200)
+  for (const [route, field] of [
+    ["/chapters/" + first.id + "/blueprint", "goal"],
+    ["/outlines/novel/" + novelId, "theme"],
+    ["/outlines/volume/" + volume.id, "arcGoal"],
+  ]) {
+    const save = (value, expectedUpdatedAt) => api("PATCH", route, { [field]: value, expectedUpdatedAt })
+    const initial = await save("first version", null)
+    assert.equal(initial.status, 200)
+    assert.equal((await save("stale", null)).status, 409)
+    assert.equal((await save("latest", initial.data.updatedAt)).status, 200)
+    assert.equal((await save("lost update", initial.data.updatedAt)).status, 409)
+    assert.equal((await api("GET", route)).data[field], "latest")
+  }
+  await post("/archives", { chapterId: first.id, chapterSummary: "obsolete detail" })
+  assert.match((await preview()).text, /obsolete detail/)
+  await post("/chapters/" + second.id + "/move", { orderIndex: 0 })
+  assert.equal((await api("GET", "/archives?chapterId=" + first.id)).data.item.status, "stale")
+  await post("/chapters/" + second.id + "/move", { orderIndex: 1 })
+  assert.doesNotMatch((await preview()).text, /obsolete detail/)
+
+  const sessionId = (await post("/chat/sessions", { title: "Drafting" })).id
+  const context = { novelId, sessionId, context: { contextBudget: 0 } }
+  const read = chapter => tool("read", { kind: "chapter", id: chapter.id })
+  const missing = await agentRun("请通读前3章", [read(first), "已读完全部"], context)
+  assert.equal(missing.status, "partial")
+  assert.equal(missing.incomplete, 2)
+  assert.doesNotMatch(missing.summary, /已读完全部/)
+  const lookup = await agentRun("Check a scene", [tool("read", { kind: "chapter", id: first.id, field: "unknown" }), "Done"], context)
+  assert.equal(lookup.status, "partial")
+  const task = "Create two characters"
+  const write = names => tool("write", { items: names.map(name => ({ kind: "character", fields: { name } })) })
+  const original = await agentRun(task, [write(["Ana", "Ben"]), "Ready"], context)
+  const retry = await agentRun(task, [write(["Ana"]), "Ready"], { ...context, retryRunId: original.id })
+  assert.equal(retry.incomplete, 1)
+  const getRun = async id => (await api("GET", "/ai/agent/" + id + "?novelId=" + novelId)).data
+  assert.deepEqual((await getRun(original.id)).changes.map(change => change.state), ["pending", "pending"])
+
+  const mixed = await agentRun(task, [tool("write", { items: [
+    { kind: "character", fields: { name: "Alice" } },
+    { kind: "character", fields: { name: "Bob", invalid: true } },
+  ] }), "Ready"], context)
+  assert.equal(mixed.plan[0].done, 1)
+  assert.equal(mixed.failedItems[0].title, "Bob")
+  const fixed = await agentRun(task, [write(["Alice", "Mallory", "Bob"]), "Ready"],
+    { ...context, retryRunId: mixed.id, retryFailed: true })
+  assert.equal(fixed.id, mixed.id)
+  assert.deepEqual(fixed.changes.map(c => c.title), ["Alice", "Bob"])
+  assert.deepEqual(fixed.changes[0], mixed.changes[0])
+  assert.equal(fixed.plan[0].done, 2)
+  assert.equal(fixed.incomplete, undefined)
+  assert.ok(fixed.spending.calls > mixed.spending.calls)
+
+  const range = await agentRun("续写第1章到第3章", [
+    read(chapters[3]), tool("edit_prose", { mode: "append", id: chapters[3].id, instruction: "Continue" }), "Wrong chapter.", "Done",
+  ], context)
+  assert.equal(range.incomplete, 3)
+  assert.equal(range.plan[0].expected, 3)
+  const append = tool("edit_prose", { id: first.id, mode: "append", instruction: "Continue" })
+  const prompt = 'Continue and keep "water"'
+  const draft = await agentRun(prompt, [read(first), append, "The river rose.\nThe river rose.", "Ready"], context)
+  assert.equal(draft.changes[0].check.duplicate, "The river rose.")
+  assert.deepEqual(draft.changes[0].check.missing, ["water"])
+  const next = await agentRun(prompt, [read(first), append, "Clear water.", "Ready"], { ...context, retryRunId: draft.id })
+  const current = next.changes[0]
+  assert.equal(current.drafts[0].content, draft.changes[0].after.content)
+  const swap = () => api("PATCH", "/ai/agent/" + next.id, {
+    novelId, op: "restore-version", changeId: current.id, index: 0, expectedUpdatedAt: next.updatedAt,
+  })
+  const restored = await swap()
+  assert.equal(restored.status, 200)
+  assert.equal(restored.data.draftSwitched, true)
+  assert.equal(restored.data.changes[0].after.content, draft.changes[0].after.content)
+  assert.equal(restored.data.changes[0].drafts[0].content, current.after.content)
+  assert.equal((await swap()).status, 409)
+  assert.equal((await api("GET", "/chapters/" + first.id)).data.content, first.content)
+
+  for (const [key, value] of [["agentTokenLimit", 10], ["agentCostLimit", 0.000001]]) {
+    assert.equal((await api("PATCH", "/settings", { [key]: value })).status, 200)
+    const limited = await agentRun("Check this", [], context)
+    assert.equal(limited.errorCode, "TASK_BUDGET")
+    assert.equal(limited.spending.calls, 0)
+    assert.equal(limited.summary, "")
+    assert.equal((await api("PATCH", "/settings", { [key]: 0 })).status, 200)
+  }
+
+  await post("/foreshadows", { title: "Copper key", plantedChapterId: first.id, payoffChapterId: second.id })
+  await post("/characters", { name: "Later", currentState: "A secret role", revealAtChapter: 8 })
+  const checkFacts = enabled => async messages => {
+    const material = JSON.stringify(messages)
+    assert.equal(material.includes("Carries the compass"), enabled)
+    assert.equal(material.includes("Copper key"), enabled)
+    assert.doesNotMatch(material, /hidden relation|A secret role|obsolete detail/)
+    return "The compass turned."
+  }
+  for (const enabled of [true, false]) {
+    await agentRun("Continue with Visible and Later", [read(first), append, checkFacts(enabled), "Ready"], {
+      ...context, chapterId: first.id,
+      context: { contextBudget: 0, includeCharacters: enabled, includeForeshadows: enabled },
+    })
+  }
+  const command = "/review 1-3 Check the timeline"
+  const paused = await agentRun(command, ["First note", "Second note", { finish: "aborted" }], context)
+  assert.equal(paused.status, "aborted")
+  assert.equal(paused.review.chapters.filter(item => item.note).length, 2)
+  await api("PATCH", "/chapters/" + second.id, { content: "<p>Revised scene.</p>" })
+  const resumed = await agentRun(command, [messages => {
+    assert.match(JSON.stringify(messages), /Revised scene/)
+    return "Updated note"
+  }, "Last note", messages => {
+    assert.match(JSON.stringify(messages), /Copper key/)
+    assert.match(JSON.stringify(messages), /First note.*Updated note.*Last note/)
+    return "Timeline checked"
+  }], { ...context, retryRunId: paused.id })
+  assert.equal(resumed.id, paused.id)
+  assert.equal(resumed.review.finished, true)
+  assert.equal(resumed.steps.filter(s => s.status === "complete").length, 3)
+  assert.equal(resumed.status, "complete")
+  assert.deepEqual(resumed.changes, [])
+  assert.equal((await agentRun("/review 1-11 Check", [], context)).status, "error")
+  const sequence = []
+  for (const [index, chapter] of chapters.entries()) {
+    sequence.push(read(chapter), tool("edit_prose", { id: chapter.id, mode: "append", instruction: "Continue" }))
+    if (index < 10) sequence.push(messages => {
+      if (index) assert.ok(JSON.stringify(messages).includes("Draft ending " + index))
+      return "Draft ending " + (index + 1)
+    })
+  }
+  const drafts = await agentRun("Continue these chapters", [...sequence, "Ready"], context)
+  assert.equal(drafts.changes.length, 10)
+  assert.equal(drafts.incomplete, 1)
+  assert.equal(drafts.failedItems?.length ?? 0, 0)
+  assert.match(drafts.steps.at(-1).detail, /10/)
+  assert.equal((await api("GET", "/chapters/" + first.id)).data.content, first.content)
+
+  const boundaries = await agentRun("续写第1章到第2章", [
+    read(first), append, "第1章 Scene 1\nFirst.\n第2章 Scene 2\nSecond.", "Only the first.",
+    read(second), tool("edit_prose", { mode: "append", id: second.id, instruction: "Continue" }),
+    "Chapter 1 Scene 1\nFirst.\nChapter 2 Scene 2\nSecond.", "Wrong.\nChapter 3 Scene 3\nExtra.", "Done",
+  ], context)
+  assert.equal(boundaries.changes.length, 1)
+  assert.match(boundaries.changes[0].after.content, /Only the first/)
+  assert.equal(boundaries.incomplete, 1)
+  assert.equal(boundaries.failedItems[0].targetId, second.id)
+  const empty = await post("/chapters", { title: "Next scene", volumeId: volume.id })
+  const last = chapters.at(-1)
+  const continueChapter = chapter => tool("edit_prose", { id: chapter.id, mode: "append", instruction: "Continue" })
+  const repeated = await agentRun("Continue the last two scenes", [
+    read(last), continueChapter(last), "小满没伸手，周晚也没伸手，两人站在水里看着。",
+    read(empty), continueChapter(empty), messages => {
+      assert.match(JSON.stringify(messages), /previousChapterEnding.*小满没伸手/)
+      return "小满没伸手。周晚也没伸手。两人站在水里看着。"
+    }, "Ready",
+  ], context)
+  assert.ok(repeated.changes[1].check.repeatedOpening)
+  const long = await post("/chapters", { title: "Small budget", content: "<p>" + "山".repeat(3500) + "</p>" })
+  const receipt = messages => JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+  const paged = await agentRun("Read this chapter", [
+    read(long),
+    messages => {
+      const page = receipt(messages)
+      assert.ok(page.nextOffset > 0)
+      return tool("read", { kind: "chapter", id: long.id, offset: page.nextOffset })
+    },
+    messages => {
+      assert.equal(receipt(messages).nextOffset, null)
+      return "Read both pages"
+    },
+  ], { ...context, context: { contextBudget: 12000 } })
+  assert.equal(paged.status, "complete")
+
+  const db = new DatabaseSync(dbPath)
+  try {
+    db.prepare("UPDATE agent_runs SET data=? WHERE id=?").run(JSON.stringify({ ...drafts, status: "running" }), drafts.id)
+    db.prepare("UPDATE chat_messages SET status='streaming' WHERE id=?").run(drafts.messageId)
+    await restart()
+    assert.equal((await getRun(drafts.id)).status, "aborted")
+    assert.equal(db.prepare("SELECT status FROM chat_messages WHERE id=?").get(drafts.messageId).status, "aborted")
+    const imported = [{ title: "One", content: "Hello" }, { title: "Two", content: "World" }]
+    db.exec("CREATE TRIGGER import_failure BEFORE INSERT ON chapters WHEN NEW.title='Two' BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+    const failure = await api("POST", "/import/apply", { novelId, chapters: imported, locale: "en" })
+    assert.equal(failure.status, 500)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM volumes WHERE novel_id=?").get(novelId).n, 1)
+    db.exec("DROP TRIGGER import_failure")
+    assert.equal((await post("/import/apply", { chapters: imported, locale: "en" })).volume.title, "Imported chapters")
+  } finally {
+    db.close()
+  }
+  await api("DELETE", "/novels/" + novelId)
+  console.log("[dsh-yanfield] writing smoke ok (conflicts, visibility, checklist, scoped retry, draft checks and versions, budgets, continuity, resume, ten drafts, recovery and import)")
+}

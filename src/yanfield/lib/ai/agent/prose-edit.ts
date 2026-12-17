@@ -14,6 +14,23 @@ export function writerPlainText(output: string, title: string): string {
     ? prose.slice(newline + 1).trimStart() : prose;
 }
 
+/** A single edit_prose call may never stage a multi-chapter response. */
+export function singleChapterText(text: string, title: string, number: number) {
+  const lines = text.split("\n")
+  const heading = /^\s*(?:#{1,6}\s*)?(?:第\s*(\d+|[一二三四五六七八九十百零〇两]+)\s*[章节回]|chapter\s+(\d+)\b)\s*[.:：、—-]?\s*(.{0,60})$/i
+  for (const [index, line] of lines.entries()) {
+    const match = heading.exec(line)
+    if (!match) continue
+    const label = match[3].trim()
+    if (index === 0 && +(match[1] ?? match[2]) === number && (!label || label === title)) {
+      lines[0] = ""
+      continue
+    }
+    if (!label || label === title || !/[，。！？“”‘’；,.!?]/.test(label)) return null
+  }
+  return lines.join("\n").trim()
+}
+
 /** Resolve a selection against the saved manuscript before asking the model to edit it. */
 export function prepareProseEdit(html: string, original: string, range?: SelectionReference) {
   const offsets: { from: number; to: number }[] = [];

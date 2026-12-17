@@ -7,11 +7,12 @@ import { agentPreamble } from "@/lib/ai/prompts"
 import { estimateTokens, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
-import { createCompletion, messageTokens } from "./complete"
+import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
 import { legacyChapterOperation } from "./chapter-tool"
 import { agentTools } from "./tools"
 import { organizeNotes } from "./changes"
 import { AGENT_INSTRUCTIONS } from "./instructions"
+import { reviewChapters, reviewCommand } from "./review"
 import { runTools, toolError } from "./loop"
 import { proseEditor } from "./prose"
 import { proposalsNeedRecap } from "./recap"
@@ -19,12 +20,14 @@ import { agentReplySources, displayAgentReply, formatAgentReply } from "./reply"
 import { checkCandidateBases, getRun, retireCandidates, saveRun } from "./store"
 import { sameFields } from "./schema"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
+import { rememberDraft } from "./quality"
+import { planTask, taskMemory, verifyPlan } from "./task"
 import { openWorkspace } from "./workspace"
 
 export async function* runAgent(request: AgentRequest, signal?: AbortSignal): AsyncGenerator<AiStreamEvent> {
   const novel=repo.getNovel(request.novelId)
   if (!novel) throw new ApiError("作品不存在",404)
-  const retry = request.retryRunId ? getRun(request.retryRunId) : undefined
+  let retry = request.retryRunId ? getRun(request.retryRunId) : undefined
   if (retry) {
     if (!request.sessionId || retry.novelId!==novel.id || retry.sessionId!==request.sessionId || retry.request!==request.message) throw new ApiError("重试任务与会话不匹配",400)
     if (retry.status==="running") throw new ApiError("任务仍在运行",409)
@@ -42,19 +45,40 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const model = target.provider.models.find(item => item.id === target.model)
   const window = model?.contextWindow ?? 0
   const reserve = config.maxTokens || model?.maxOutputTokens || 8000
-  const budget = config.contextBudget || (window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0)
+  const capacity = window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0
+  const budget = capacity && config.contextBudget ? Math.min(capacity, config.contextBudget) : capacity || config.contextBudget
   const started = Date.now()
   const run: AgentRun = {
     id: uid("agent"), novelId: novel.id, novelTitle: novel.title, chapterId: request.chapterId ?? null, request: request.message,
-    status: "running", summary: "正在理解任务", error: "", steps: [], changes: [], references: [],
+    ownerPid: process.pid, status: "running", summary: "正在理解任务", error: "", steps: [], changes: [], references: [],
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: 0 },
     model: target.model, provider: target.provider.name, preview: "",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   }
+  // Continue the same checkpoint and chat message. A completed review can still be regenerated.
+  if (request.retryFailed && !retry?.failedItems?.length) throw new ApiError("没有可单独重试的失败项", 409)
+  const resume = request.retryFailed || (retry?.review && !retry.review.finished) ? retry : undefined
+  if (resume) {
+    run.createdAt = resume.createdAt
+    run.id = resume.id
+    run.messageId = resume.messageId
+    run.review = resume.review
+    run.steps = resume.steps
+    if (request.retryFailed) {
+      run.draftSwitched = resume.draftSwitched
+      run.changes = resume.changes
+      run.failedItems = resume.failedItems
+      run.plan = resume.plan
+      run.references = resume.references
+    }
+    run.spending = resume.spending
+    retry = undefined
+  }
   const retireIds = new Set<string>()
   const retired: AgentRun[] = []
   let restoredRetry: AgentRun | undefined
-  const previousRunId = config.outlineOnly ? undefined : retry?.requestContext?.previousRunId ?? (retry ? undefined : request.previousRunId)
+  const previousRunId = config.outlineOnly || /^\/review(?:\s|$)/i.test(request.message) ? undefined
+    : resume ? resume.requestContext?.previousRunId : retry ? retry.requestContext?.previousRunId : request.previousRunId
   let priorRun: AgentRun | undefined
   if (previousRunId) {
     priorRun = getRun(previousRunId)
@@ -79,6 +103,10 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     ids.forEach(id => retireIds.add(id));
   };
 
+  if (request.retryFailed) run.requirements = resume?.requirements
+  else if (request.continuesCandidate && priorRun) {
+    run.requirements = [...priorRun.requirements ?? [], priorRun.request.slice(0, 500)].slice(-3)
+  }
   run.requestContext = {
     chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
@@ -89,17 +117,15 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     if(repo.getChatSession(request.sessionId)?.novelId!==novel.id) throw new ApiError("会话不属于该作品",400);
     run.sessionId=request.sessionId;
     if(retry?.messageId) run.messageId=retry.messageId;
-    else repo.addMessage(request.sessionId,{role:"user",content:request.message,actions:selection?[{id:run.id,type:"selection-reference",label:"引用正文",payload:{text:selection,reference:request.selectionReference},applied:false}]:[]});
+    else if (!resume) repo.addMessage(request.sessionId,{role:"user",content:request.message,actions:selection?[{id:run.id,type:"selection-reference",label:"引用正文",payload:{text:selection,reference:request.selectionReference},applied:false}]:[]});
     if(!run.messageId) run.messageId=repo.addMessage(request.sessionId,{role:"assistant",content:run.summary,status:"streaming",provider:run.provider,model:run.model,actions:[action]}).id;
   }
   saveRun(run);
-  yield {type:"meta",runId:run.id,feature:"custom",provider:target.provider.name,model:target.model};
-  yield {type:"action",action};
-  yield {type:"agent",run};
   const updateReply=()=>{
     if(run.messageId)repo.updateMessage(run.messageId,{actions:[action],content:run.summary||(run.status==="running"?"正在处理任务":""),status:run.status==="running"?"streaming":run.status==="error"?"error":run.status==="aborted"?"aborted":"complete",usage:run.usage,error:run.error});
   };
   const checkpoint=()=>{
+    if (run.plan) verifyPlan(run)
     run.usage.totalTokens=run.usage.promptTokens+run.usage.completionTokens;
     run.usage.latencyMs=Date.now()-started;
     saveRun(run);
@@ -107,21 +133,37 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   };
 
   try {
+    yield {type:"meta",runId:run.id,feature:"custom",provider:target.provider.name,model:target.model}
+    yield {type:"action",action}
+    yield {type:"agent",run}
+    const review = reviewCommand(request.message)
     if (target.provider.kind === "demo") {
       run.summary = "当前是离线演示模型，无法可靠执行多步任务。请在模型设置中选择实际模型后重试。"
+      run.status = "complete"
+    } else if (review) {
+      if (config.outlineOnly || request.chapterOperation || request.continuesCandidate || request.writingPreset) {
+        throw new ApiError("请关闭仅章纲模式并单独发送审稿指令", 400)
+      }
+      const complete = createCompletion(target, config, request, run, checkpoint, [], 0, signal)
+      yield* reviewChapters(run, review, config, complete, budget, checkpoint, signal)
       run.status = "complete"
     } else {
       if (config.outlineOnly) {
         if (request.continuesCandidate) throw new ApiError("仅章纲模式只支持起草新章或追加正文", 400);
         request = { ...request, history: [], mentions: [], snapshot: undefined, selection: undefined, selectionReference: undefined };
       }
-      if (request.continuesCandidate &&
+      if (!request.retryFailed && request.continuesCandidate &&
           !priorRun?.changes.some(change => change.state === "pending" || (retry && change.supersededBy === retry.id))) {
         throw new ApiError("原候选已不可继续修改，请打开最新候选", 409);
       }
       const workspace = openWorkspace(novel, request, config, run, priorRun)
+      if (!request.retryFailed && !request.chapterOperation) {
+        const plan = planTask(request.message, workspace.chapters)
+        if (plan.length) run.plan = plan
+      }
       const chapterTool = request.chapterOperation
-      const allowed = config.outlineOnly ? ["search", "read", "write", "edit_prose"]
+      const allowed = request.retryFailed ? ["search", "read", "write", "edit_prose"]
+        : config.outlineOnly ? ["search", "read", "write", "edit_prose"]
         : chapterTool ? ["search", "read", chapterTool] : undefined;
       const tools = allowed ? agentTools.filter(tool => allowed.includes(tool.name)) : agentTools;
       const toolTokens = estimateTokens(JSON.stringify(tools))
@@ -133,6 +175,9 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : ""
       const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
       const context = {
+        plan: run.plan,
+        retryOnly: request.retryFailed ? run.failedItems : undefined,
+        previousTask: request.continuesCandidate && priorRun ? taskMemory(priorRun) : undefined,
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
@@ -171,6 +216,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           receipt = { ok: skipped === 0, changes: step.targets, skipped,
             ...(skipped ? { error: "部分资料未通过原文和重复项校验。" } : {}) }
         } catch (error) {
+          if (error instanceof TaskBudgetError) throw error
           signal?.throwIfAborted()
           step.status = "error"
           step.detail = toolError(error).message
@@ -183,18 +229,20 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
         allowedTools: allowed ? new Set(allowed) : undefined })
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
-      run.status = run.changes.some(change => change.state === "pending") ? "ready" : "complete"
+      run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"
     }
   } catch(error) {
+    if (error instanceof TaskBudgetError) run.errorCode = "TASK_BUDGET"
     const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError")
     run.status=aborted?"aborted":"error";
     run.errorCode??=aborted?"AGENT_ABORTED":"AGENT_EXECUTION_FAILED";
-    if (aborted && !run.answering) run.summary = ""
+    if ((aborted && !run.answering) || run.summary === "正在理解任务") run.summary = ""
     run.error=aborted?(run.changes.some(change=>change.state==="pending")?"已停止，完成的候选已保留":"已停止"):error instanceof Error?error.message:"任务失败";
     run.steps.filter(s=>s.status==="running").forEach(s=>{s.status="error";s.detail=run.error;});
   } finally {
+    delete run.ownerPid
     delete run.answering;
-    if(run.status==="running") {
+    if (run.status === "running") {
       run.status="aborted";
       run.summary="";
       run.error=run.changes.some(change=>change.state==="pending")?"连接中断，完成的候选已保留":"连接中断";
@@ -203,7 +251,11 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     const replySources = agentReplySources(run.summary, run);
     if (replySources.length) run.replySources = replySources;
     run.summary = formatAgentReply(run.summary, run);
-    if (retry || (priorRun && retireIds.size && run.status !== "error")) {
+    if (retry && run.status === "ready" && !run.incomplete && !coversPendingChanges(retry, run)) {
+      run.incomplete = 1
+      run.error = "重新生成未覆盖原有候选，已保留原回复"
+    }
+    if (retry || (priorRun && retireIds.size && run.status === "ready" && !run.incomplete)) {
       try {
         const replacementReady = !retry || (!run.incomplete &&
           (run.status === "ready" || (run.status === "complete" && !retry.changes.some(change => change.state === "pending"))));
@@ -243,6 +295,26 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   yield {type:"agent",run};
   if (restoredRetry) yield { type: "agent-retry-restored", run: restoredRetry };
   yield {type:"done",usage:run.usage};
+}
+
+// A replacement must account for every pending target, including new cards without IDs.
+function coversPendingChanges(previous: AgentRun, next: AgentRun) {
+  const remaining = next.changes.filter(change => change.state === "pending")
+  return previous.changes.filter(change => change.state === "pending").every(old => {
+    const index = remaining.findIndex(change =>
+      change.kind === old.kind && change.op === old.op && change.targetId === old.targetId &&
+      (old.targetId !== null || old.title === change.title) &&
+      change.chapterDirectory?.kind === old.chapterDirectory?.kind &&
+      change.chapterPair?.second.id === old.chapterPair?.second.id &&
+      change.chapterPair?.kind === old.chapterPair?.kind &&
+      Boolean(change.chapterSplit) === Boolean(old.chapterSplit) &&
+      Boolean(change.chapterBatch) === Boolean(old.chapterBatch) &&
+      !old.chapterBatch?.entries.some(entry => !change.chapterBatch?.entries.some(item => item.before.id === entry.before.id)))
+    if (index < 0) return false
+    rememberDraft(remaining[index], old)
+    remaining.splice(index, 1)
+    return true
+  })
 }
 
 function assertRetryMessage(retry: AgentRun) {

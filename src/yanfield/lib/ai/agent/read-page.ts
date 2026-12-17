@@ -1,9 +1,14 @@
+import { estimateTokens } from "@/lib/ui/cn"
 import type { Fields } from "./types";
 
 export const TOOL_RECEIPT_LIMIT = 4000;
 
 /** Fit the serialized receipt, including JSON escapes and pagination metadata. */
-export function chapterReadPage(row: Fields, offset: number, limit: number): Fields {
+export function chapterReadPage(row: Fields, offset: number, limit: number, tokenLimit = Infinity): Fields {
+  const fits = (value: Fields) => {
+    const serialized = JSON.stringify(value)
+    return serialized.length <= TOOL_RECEIPT_LIMIT && estimateTokens(serialized) <= tokenLimit
+  }
   const text = String(row.content ?? "");
   const start = Math.min(offset, text.length);
   const pagination = (length: number) => ({
@@ -16,7 +21,7 @@ export function chapterReadPage(row: Fields, offset: number, limit: number): Fie
   });
   const maxLength = Math.min(limit, text.length - start);
   const fullPage = { ...row, ...pagination(maxLength) };
-  if (JSON.stringify(fullPage).length <= TOOL_RECEIPT_LIMIT) return fullPage;
+  if (fits(fullPage)) return fullPage;
 
   const { id, title, wordCount, field, fields, source, materialKind, chapterId, pendingDelete } = row;
   const page = (length: number) => ({ id, title, wordCount, field, fields, source, materialKind, chapterId, pendingDelete, ...pagination(length) });
@@ -24,7 +29,7 @@ export function chapterReadPage(row: Fields, offset: number, limit: number): Fie
   let high = maxLength;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (JSON.stringify(page(middle)).length <= TOOL_RECEIPT_LIMIT) low = middle;
+    if (fits(page(middle))) low = middle;
     else high = middle - 1;
   }
   return page(low);

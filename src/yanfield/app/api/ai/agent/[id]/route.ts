@@ -1,3 +1,6 @@
+import { rememberDraft } from "@/lib/ai/agent/quality"
+import { isChapterOperation } from "@/lib/ai/agent/types"
+import { validatePatch } from "@/lib/ai/agent/schema"
 import { handle, ok } from "@/lib/api-utils";
 import { getRun, saveRun, withAgentLinkTitles } from "@/lib/ai/agent/store";
 import { readBody, requireQueryParam } from "@/app/api/_lib/http";
@@ -15,8 +18,22 @@ export const PATCH=handle<{id:string}>(async(request,{params})=>{
   const body=await readBody(request),value=getRun(params.id);
   if(typeof body.novelId!=="string"||value.novelId!==body.novelId)throw new ApiError("任务不属于该作品",404);
   if(value.status==="running") throw new ApiError("任务仍在运行",409);
-  if(body.op!=="reject") throw new ApiError("不支持的操作",400);
+  if(body.op!=="reject" && body.op!=="restore-version") throw new ApiError("不支持的操作",400);
   const change=value.changes.find(c=>c.id===body.changeId);
   if(!change||change.state!=="pending") throw new ApiError("待确认改动不存在",409);
+  if (body.op === "restore-version") {
+    const draft = typeof body.index === "number" && Number.isInteger(body.index) && change.drafts?.[body.index]
+    if (!draft || change.op || change.kind !== "chapter" || isChapterOperation(change) ||
+        typeof change.after.content !== "string" || typeof draft.content !== "string" || value.updatedAt !== body.expectedUpdatedAt) {
+      throw new ApiError("候选版本已变化，请刷新后重试", 409)
+    }
+    const old = { ...change }
+    change.after = { ...change.after, ...validatePatch("chapter", { content: draft.content }) }
+    change.check = draft.check
+    rememberDraft(change, old)
+    value.draftSwitched = true
+    saveRun(value)
+    return ok(value)
+  }
   change.state="rejected";saveRun(value);return ok(value);
 });

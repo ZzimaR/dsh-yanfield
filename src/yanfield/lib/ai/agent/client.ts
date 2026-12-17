@@ -33,7 +33,7 @@ export function requestAutoReview(run: AgentRun): void {
 export function openAgentReview(run:AgentRun,changeId:string):void {
   window.dispatchEvent(new CustomEvent("yanfield:agent-review",{detail:{run,changeId}}));
 }
-export async function commitAgent(run:Pick<AgentRun,"id"|"novelId">,body:Record<string,unknown>,bridge:EditorBridge|null):Promise<AgentRun> {
+export async function commitAgent(run:Pick<AgentRun,"id"|"novelId"> & { updatedAt?: string },body:Record<string,unknown>,bridge:EditorBridge|null):Promise<AgentRun> {
   if (committing.has(run.id)) throw new Error(t("正在保存本轮改动"));
   committing.add(run.id);
   window.dispatchEvent(new CustomEvent(AGENT_COMMIT_CHANGED,{detail:run.id}));
@@ -41,7 +41,7 @@ export async function commitAgent(run:Pick<AgentRun,"id"|"novelId">,body:Record<
   try {
     bridge?.setReadOnly?.(true);
     await bridge?.flush?.();
-    const saved=await apiPost<AgentRun>(`/api/ai/agent/${run.id}/apply`,{...body,novelId:run.novelId});
+    const saved=await apiPost<AgentRun>(`/api/ai/agent/${run.id}/apply`,{...body,novelId:run.novelId,expectedUpdatedAt:run.updatedAt});
     broadcastRun(saved);notifyDataChanged("agent");
     const current=bridge?.getChapterId?.();
     const changed = saved.changes.find(c => c.kind === "chapter" && (c.state === "applied" || c.state === "reverted") &&

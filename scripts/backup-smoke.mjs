@@ -137,6 +137,11 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     assert.match((await api("GET", `/chapters/${copyChapter.id}`)).data.content, /Polished/)
     assert.doesNotMatch((await api("GET", `/chapters/${chapter.id}`)).data.content, /Polished/)
     const copiedRuns = db.prepare("SELECT data FROM agent_runs WHERE novel_id = ?").all(copyId).map(row => JSON.parse(row.data))
+    const cardDeletion = copiedRuns.find(run => run.request === chapterOperations.cardDeletion.request)
+    assert.notEqual(cardDeletion.changes[0].appliedId, chapterOperations.cardDeletion.changes[0].targetId)
+    const undoCard = await api("POST", `/ai/agent/${cardDeletion.id}/apply`, { novelId: copyId, op: "undo" })
+    assert.equal(undoCard.status, 200)
+    assert.equal((await api("GET", `/characters/${undoCard.data.changes[0].appliedId}`)).data.novelId, copyId)
     const copiedSplit = copiedRuns.find(run => run.request === chapterOperations.backupSplit.request && run.changes[0]?.state === "pending")
     const split = copiedSplit.changes[0]
     assert.notEqual(split.chapterSplit.existing.id, chapterOperations.backupSplit.changes[0].chapterSplit.existing.id)

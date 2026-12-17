@@ -185,9 +185,9 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
     novelId: reviewBook, chapterId, chapterSummary, generatedBy: "manual",
   })
   const readArchiveFixture = async chapterId => (await api("GET", `/archives?chapterId=${chapterId}`)).data.item
-  const extractArchiveFixture = async (chapterId, modelReply) => {
+  const extractArchiveFixture = async (chapterId, modelReply, locale = "zh") => {
     if (modelReply) scriptedReplies.push(modelReply)
-    const result = await call("POST", "/yanfield/api/ai/archives/extract", JSON.stringify({ novelId: reviewBook, chapterId }))
+    const result = await call("POST", "/yanfield/api/ai/archives/extract", JSON.stringify({ novelId: reviewBook, chapterId, locale }))
     assert.equal(result.status, 200)
     assert.equal(scriptedReplies.length, 0)
     return result.body.split(/\r?\n/).filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)))
@@ -208,9 +208,10 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   assert.equal((await readArchiveFixture(laterChapterFixture.id)).orderIndex, 4)
   assert.doesNotMatch((await preview(anchorTwo.id)).data.text, /Future archive marker/)
   await extractArchiveFixture(anchorTwo.id, messages => {
+    assert.match(messages[0].content[0].text, /You are a story archivist/)
     assert.doesNotMatch(messages[1].content[0].text, /Future archive marker/)
     return archivePayload
-  })
+  }, "en")
   assert.equal((await preview(laterChapterFixture.id)).data.chapterIndex, 4)
   const archiveListing = () => api("GET", `/archives?novelId=${reviewBook}&chapterId=${laterChapterFixture.id}`)
   assert.equal((await archiveListing()).data.item.orderIndex, 4)

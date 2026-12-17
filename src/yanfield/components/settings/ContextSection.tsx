@@ -134,7 +134,7 @@ export function ContextSection({ settings, update }: ContextSectionProps) {
   };
 
   const reset = () => {
-    update({ defaultContext: DEFAULT_CONTEXT_CONFIG });
+    update({ defaultContext: DEFAULT_CONTEXT_CONFIG, agentTokenLimit: 0, agentCostLimit: 0 });
     toast({ title: tr("已恢复默认上下文配置"), description: tr("改动会自动保存。"), tone: "success" });
   };
 
@@ -163,6 +163,13 @@ export function ContextSection({ settings, update }: ContextSectionProps) {
           hint={context.maxTokens === 0 ? tr("自动") : `${context.maxTokens.toLocaleString()} tokens`}
           onChange={(maxTokens) => patchContext({ maxTokens })}
         />
+        <Slider label={tr("单任务用量上限")} min={0} max={1000000} step={10000}
+          value={settings.agentTokenLimit} hint={settings.agentTokenLimit ? settings.agentTokenLimit.toLocaleString() + " tokens" : tr("不限")}
+          onChange={agentTokenLimit => update({ agentTokenLimit })} />
+        <Slider label={tr("单任务预估费用上限")} min={0} max={20} step={0.1}
+          value={settings.agentCostLimit} hint={settings.agentCostLimit ? "¥" + settings.agentCostLimit.toFixed(2) : tr("不限")}
+          onChange={agentCostLimit => update({ agentCostLimit })} />
+        <p className="text-[11px] leading-5 text-ink-3">{tr("写作助手每次调用前核对累计用量和预估费用。达到上限会停止并保留候选。估算可能与账单不同，设为 0 可关闭对应限制。")}</p>
       </Card>
 
       <Card className="p-4">
