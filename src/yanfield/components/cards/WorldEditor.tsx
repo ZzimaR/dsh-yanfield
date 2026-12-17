@@ -5,6 +5,7 @@
  * 编辑：GET/PATCH /api/world/[id]；新建：POST /api/world；删除：DELETE /api/world/[id]
  * AI 助手：引用当前资料进入写作台 Agent，弹窗不直接生成或保存。
  */
+import { excludedWorldParents } from "@/lib/world-parent"
 import * as React from "react";
 import { Sparkles, Trash2 } from "lucide-react";
 import { Button, ConfirmDialog, Select, Sheet, Switch, useToast } from "@/components/ui/kit";
@@ -170,10 +171,11 @@ export function WorldEditor({
     }
   };
 
+  const excluded = excludedWorldParents(settings, savedId ?? undefined)
   const parentOptions = [
     { value: "", label: tr("无（顶层设定）") },
     ...settings
-      .filter((item) => item.id !== setting?.id)
+      .filter((item) => !excluded.has(item.id))
       .map((item) => ({ value: item.id, label: item.title || tr("未命名设定") })),
   ];
   const parentTitle = settings.find((item) => item.id === draft.parentId)?.title;
@@ -284,7 +286,7 @@ export function WorldEditor({
       <ConfirmDialog
         open={confirmDeleteOpen}
         title={tr("删除这条设定？")}
-        description={tr("「{title}」会被删除，其子设定不会自动迁移。此操作不可撤销。", { title: setting?.title ?? "" })}
+        description={tr("「{title}」会被删除，请先移走或删除子设定。此操作不可撤销。", { title: setting?.title ?? "" })}
         confirmText={tr("删除")}
         danger
         loading={deleting}

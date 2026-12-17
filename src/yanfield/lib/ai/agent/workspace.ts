@@ -149,7 +149,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
-  function readPage({ kind, id, offset, limit, field }: z.infer<typeof readSchema>): Fields {
+  function readPage({ kind, id, offset, limit, field }: z.infer<typeof readSchema>, tokenLimit?: number): Fields {
     let row: Fields | null
     if (kind === "archive") {
       if (config.outlineOnly) throw new ApiError("仅章纲模式下无法读取或修改此类资料", 400);
@@ -169,6 +169,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         if (!archive) return { kind, id, chapterId: chapter.chapter.id, title: chapter.chapter.title, missing: true }
         row = { ...archive, title: chapter.chapter.title }
       }
+      if (row.status === "stale" && !explicit) throw new ApiError("档案已过期，请重新提取或明确引用", 409)
       materials.set(`archive:${id}`, row)
     } else {
       row = read(kind, id, kind !== "chapter")
@@ -192,7 +193,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const content = typeof row[key] === "string" ? row[key] : JSON.stringify(row[key])
     const { content: _content, ...metadata } = row
     const page = chapterReadPage({ id, title: row.title ?? row.name, wordCount: row.wordCount, source, materialKind: kind, chapterId: row.chapterId,
-      ...(kind === "chapter" && !field ? metadata : { field: key, fields: Object.keys(row).filter(key => key !== "source") }), content }, offset, limit)
+      ...(kind === "chapter" && !field ? metadata : { field: key, fields: Object.keys(row).filter(key => key !== "source") }), content }, offset, limit, kind === "chapter" ? tokenLimit : undefined)
     if (kind === "chapter" && (!field || field === "content")) {
       const previous = readBodies.get(id)
       const ranges = previous?.content === content && chapterPages.has(id) ? previous.ranges : []

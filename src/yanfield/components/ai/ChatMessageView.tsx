@@ -40,7 +40,7 @@ export interface ChatMessageViewProps {
   /** 是否可重新生成（存在上一条用户消息才为 true） */
   canRetry?: boolean;
   onCopy?: (message: UIMessage) => void;
-  onRetry?: (message: UIMessage) => void;
+  onRetry?: (message: UIMessage, failedOnly?: boolean) => void;
   onDelete?: (message: UIMessage) => void;
   /** 点击正文类 action 时回调（由面板决定弹 diff 审阅还是确认框） */
   onApplyAction?: (action: AiAction) => void;
@@ -135,7 +135,7 @@ export const ChatMessageView = React.memo(function ChatMessageView({
             <div className="flex items-start gap-2 text-danger">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words font-medium">
-                {formatAgentReply(message.errorTitle || message.error, message.agentRun)}
+                {formatAgentReply(tr(message.errorTitle || message.error), message.agentRun)}
               </span>
               {canRetry ? (
                 <button
@@ -170,7 +170,7 @@ export const ChatMessageView = React.memo(function ChatMessageView({
 
         {message.actions.filter(a=>a.type==="agent-run").map(action=>{
           const runId=(action.payload as {runId?:string})?.runId;
-          return runId?<AgentRunCard key={runId} runId={runId} novelId={novelId} initial={message.agentRun} thought={message.agentThought} liveReply={message.agentReply} streaming={isStreaming} disabled={disableActions} onContinue={onContinue}/>:null;
+          return runId?<AgentRunCard key={runId} runId={runId} novelId={novelId} initial={message.agentRun} shownError={message.status === "error" ? message.errorTitle || message.error : undefined} thought={message.agentThought} liveReply={message.agentReply} streaming={isStreaming} disabled={disableActions} onContinue={onContinue} onResume={canRetry && !isStreaming ? (failedOnly) => onRetry?.(message, failedOnly) : undefined}/>:null;
         })}
         {message.actions.some(a=>a.type!=="agent-run") ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

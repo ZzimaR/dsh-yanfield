@@ -58,6 +58,7 @@ export interface SkillOption {
 }
 
 export const SKILL_OPTIONS: SkillOption[] = [
+  { label: "跨章审稿", hint: "按全书章序只读审稿，每次最多 10 章", prompt: "/review 1-3 检查人物状态与时间线是否一致" },
   { label: "拆章", chapterOperation: "split_chapter", hint: "指定要拆的章节，以及新章从哪段开始" },
   { label: "移动章节", chapterOperation: "move_chapter", hint: "指定要移动的章节，以及放在哪一章的前面或后面" },
   { label: "重命名章节", chapterOperation: "rename_chapter", hint: "指定原章节名和新标题" },

@@ -249,6 +249,7 @@ function copyIds(rows: Rows): Map<string, string> {
     const run = JSON.parse(String(row.data)) as AgentRun
     for (const change of run.changes) {
       add(change.id)
+      if (change.op === "delete" && change.state === "applied" && change.appliedId) add(change.appliedId)
       // A deleted chapter is absent from the table but an applied proposal can restore it.
       if (change.chapterDirectory?.kind === "delete" && change.state === "applied" && change.appliedId) add(change.appliedId)
       if (change.chapterDirectory?.kind === "delete" && change.state === "applied" && change.chapterDirectory.deletedData) {

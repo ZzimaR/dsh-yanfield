@@ -3,7 +3,9 @@ import { ApiError } from "@/lib/api-utils"
 import { isInvalidToolInputError, isOutputLimitError, type AiMessage, type NativeToolCall } from "@/lib/ai/provider"
 import { stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
-import { messageTokens, type Complete } from "./complete"
+import { messageTokens, TaskBudgetError, type Complete } from "./complete"
+import { matchesChange, sameItem, taskMemory, verifyPlan } from "./task"
+import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
 import { proposalReceipt } from "./receipt"
 import { TOOL_RECEIPT_LIMIT } from "./read-page"
@@ -24,7 +26,8 @@ const labels: Record<string, string> = {
   organize_chapters: "准备批量整理章节",
 }
 
-const MAX_ROUNDS = 20
+// Ten sequential read/write pairs, a final reply and limited recovery.
+const MAX_ROUNDS = 24
 const MAX_CALLS = 60
 const writingTools = new Set(["write", "edit_prose", "delete", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters"])
 const REASON_ERROR = "改动原因须逐字引用本轮作者指令，请核对后重试"
@@ -80,9 +83,32 @@ export async function* runTools(input: {
   const tailRecovery = new Map<string, string>()
   const completedDrafts = new Map<string, Fields>()
   const draftReads = new Set<string>()
+  const retryOnly = request.retryFailed
+  const rememberFailure = (item: FailedItem) => {
+    if (!item.targetId && !item.title.trim()) return
+    const original = prior?.changes.find(c => c.id === item.targetId)
+    if (run.changes.some(c => c.id === item.targetId || matchesChange(item, c) ||
+        (original && c.kind === original.kind && c.targetId === original.targetId && (c.targetId || c.title === original.title)) ||
+        c.chapterBatch?.entries.some(entry => entry.before.id === item.targetId))) return
+    if (!run.failedItems?.some(old => sameItem(item, old))) (run.failedItems ??= []).push(item)
+  }
+  const permitted = (item: FailedItem) => !retryOnly || Boolean(run.failedItems?.some(old => sameItem(item, old)))
+  const resolved = (item: FailedItem) => {
+    if (run.failedItems) run.failedItems = run.failedItems.filter(old => !sameItem(item, old))
+  }
+  let pageLimit = Number.POSITIVE_INFINITY
   let callsMade = 0
   let outputRetry = false
   let redundantRounds = 0
+  let lastReadBatch = ""
+  let repeatedReads = 0
+  let lastLookupFailed = false
+  // Only enforce unambiguous requests for full chapters starting at the beginning.
+  const chinese = /^(?:请|帮我|请帮我)?(?:通读|阅读|逐章检查|检查|审阅|审查)(?:前|全部|所有)\s*(\d{1,4})\s*章(?:节)?(?=$|[，。、：\s])/
+  const english = /^(?:please\s+)?(?:read|review|check)\s+(?:the\s+)?(?:first|all)\s+(\d{1,4})\s+chapters\b/i
+  const required = Number((chinese.exec(request.message) ?? english.exec(request.message))?.[1] ?? 0)
+  const finishedReads = new Set<string>()
+  const unread = () => required - workspace.chapters.slice(0, required).filter(({ chapter }) => finishedReads.has(chapter.id)).length
 
   const failure = (key: string, tool: string, title: string, error: Operation) => {
     failures.set(key, { tool, title, error })
@@ -109,6 +135,7 @@ export async function* runTools(input: {
   async function* execute(call: NativeToolCall, step: AgentStep): AsyncGenerator<AiStreamEvent, Fields> {
     let key = `${call.name}:arguments`
     let title = ""
+    let proseItem: FailedItem | undefined
     let archiveId: string | undefined
     let patch: Extract<z.infer<typeof proseSchema>, { mode: "patch" }> | undefined
     try {
@@ -147,7 +174,9 @@ export async function* runTools(input: {
             return { ...previousError, reused: true }
           }
         }
-        const result = workspace.readPage(args)
+        // Leave room for the receipt so a small context can continue at nextOffset.
+        const result = workspace.readPage(args, pageLimit)
+        if (args.kind === "chapter" && workspace.reviewedChapterBody(args.id) !== undefined) finishedReads.add(args.id)
         const draft = run.changes.find(change => change.id === args.id && completedDrafts.has(change.id))
         const signature = JSON.stringify(args)
         const repeatedDraftRead = Boolean(draft && draftReads.has(signature));
@@ -191,8 +220,10 @@ export async function* runTools(input: {
           const { kind, id } = (value && typeof value === "object" ? value : {}) as Fields
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
           const itemKey = `write:${String(kind ?? "")}:${String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase() || index + 1}`
+          const targetItem = { kind: kind as FailedItem["kind"], targetId: typeof targetId === "string" ? targetId : undefined, title: itemTitle }
           let sourceChapterId: string | undefined
           try {
+            if (!permitted(targetItem)) return { index: index + 1, kind, title: itemTitle, ok: false as const, error: toolError(new Error("只允许重试尚未完成的目标")), retryable: false }
             if ((attempts.get(itemKey) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
             const item = itemSchema.parse(value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
@@ -200,11 +231,13 @@ export async function* runTools(input: {
             step.targets ??= []
             if (!step.targets.some(entry => entry.changeId === change.id)) step.targets.push(target(change))
             recovered(itemKey)
+            resolved(targetItem)
             const { changeId, changedFields, possiblyRemoved } = proposalReceipt(change)
             return { index: index + 1, kind: item.kind, title: change.title, ok: true as const, changeId, changedFields, evidence: change.evidence?.map(({ field, sourceId }) => ({ field, sourceId })),
               ...(possiblyRemoved.length ? { possiblyRemoved: possiblyRemoved.slice(0, 3) } : {}) }
           } catch (error) {
             const issue = toolError(error)
+            if (permitted(targetItem) && ["character", "world", "foreshadow", "location", "outline", "volume-outline", "blueprint"].includes(String(kind))) rememberFailure(targetItem)
             if (sourceChapterId && issue.message === "请按 nextOffset 读完当前章正文，再生成章纲") {
               failures.set(itemKey, { tool: call.name, title: itemTitle, error: issue })
               return { index: index + 1, kind, title: itemTitle, ok: false as const, error: issue, retryable: true,
@@ -269,6 +302,7 @@ export async function* runTools(input: {
           const failed = `edit_prose:${entry.before.id}`
           if (entry.duplicateIn && entry.duplicateIn.id === tailRecovery.get(failed)) {
             recovered(failed)
+            resolved({ kind: "chapter", mode: "patch", targetId: entry.before.id, title: "" })
             tailRecovery.delete(failed)
           }
         }
@@ -337,6 +371,11 @@ export async function* runTools(input: {
         if (args.mode === "patch") patch = args
         const requestedTitle = args.mode === "rewrite" ? args.title : undefined
         key = `edit_prose:${args.id ?? requestedTitle ?? run.chapterId ?? ""}`
+        const item: FailedItem = { kind: "chapter", mode: args.mode, title: requestedTitle ?? "", targetId: args.id }
+        if (!permitted(item) || (retryOnly && (args.organizeNotes || args.reviseDependentNotes))) {
+          throw new Error("只允许重试尚未完成的目标")
+        }
+        proseItem = item
         const staged = run.changes.find(change => change.kind === "chapter" && change.state === "pending" &&
           !isChapterOperation(change) && (args.id ? change.id === args.id || change.targetId === args.id
             : !change.targetId && change.title === requestedTitle))
@@ -362,6 +401,7 @@ export async function* runTools(input: {
           return { ok: true, changeId: change.id, title, state: "pending", groupedWithChapterBatch: true }
         }
         const result = yield* edit(args)
+        resolved(item)
         if (result.unchanged) {
           step.detail = "内容已符合要求，无需修改"
           recovered(key)
@@ -395,7 +435,8 @@ export async function* runTools(input: {
       }
       throw new ApiError("工具不存在，请使用本轮提供的工具", 400)
     } catch (error) {
-      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error
+      if (error instanceof TaskBudgetError || signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error
+      if (proseItem && !(error instanceof Error && error.message === "每次最多生成 10 章正文，请先审阅已有候选")) rememberFailure(proseItem)
       const issue = toolError(error)
       step.status = "error"
       step.detail = issue.message
@@ -435,6 +476,10 @@ export async function* runTools(input: {
     const reminder: AiMessage = {
       role: "user",
       content: JSON.stringify({
+        pendingGoals: run.plan?.filter(goal => goal.done < goal.expected),
+        retryOnly: retryOnly ? run.failedItems : undefined,
+        memory: run.shortenedContext && run.changes.length ? taskMemory(run).proposals : undefined,
+        remainingChapterReads: required ? unread() : undefined,
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
         replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
       }),
@@ -445,6 +490,7 @@ export async function* runTools(input: {
         // Remove an old tool exchange as a unit. Keep its reads near the most recent turn.
         const next = messages.findIndex((message, index) => index > initial && message.role === "assistant")
         if (next < 0) throw new Error("任务材料超过上下文预算，请提高预算或缩小任务范围")
+        run.shortenedContext = true
         messages.splice(initial, next - initial)
       }
     }
@@ -474,7 +520,12 @@ export async function* runTools(input: {
       if (!reply && !pending && !failures.size) throw new Error("模型没有给出下一步操作")
       if (failures.size && !pending && !reply) run.summary = "本轮未生成可审阅的改动。可在执行记录里查看原因。"
       if (reply || pending) run.summary = reply
-      run.incomplete = failures.size ? failures.size : undefined
+      const missing = unread()
+      const outstanding = verifyPlan(run)
+      run.incomplete = Math.max(failures.size, outstanding, run.failedItems?.length ?? 0) + Math.max(missing, lastLookupFailed ? 1 : 0) || undefined
+      if (missing) run.summary = "未能完整读取指定章节，请核对执行记录或使用跨章审稿。"
+      else if (lastLookupFailed) run.summary = "读取或检索失败，本轮结果可能不完整。"
+      else if (outstanding || run.failedItems?.length) run.summary = "仍有清单项目未完成，请核对下方进度。"
       run.answering = Boolean(reply)
       checkpoint()
       yield { type: "agent", run }
@@ -487,7 +538,15 @@ export async function* runTools(input: {
       run.progress ??= []
       run.progress.push({ id: uid("progress"), text: reply, stepIndex: run.steps.length })
     }
+    if (budget) {
+      const fixed = messages.slice(0, initial).reduce((sum, message) => sum + messageTokens(message),
+        toolTokens + messageTokens(reminder) + messageTokens(messages[messages.length - 1]))
+      const allowance = Math.floor((budget - fixed) / calls.length) - 32
+      pageLimit = Math.max(200, allowance)
+    }
     let redundantCalls = 0
+    const readBatch: string[] = []
+    let failedLookup = false
     for (const call of calls) {
       signal?.throwIfAborted()
       callsMade++
@@ -505,7 +564,20 @@ export async function* runTools(input: {
       }
       checkpoint()
       yield { type: "agent", run }
+      if (call.name === "read" || call.name === "search") {
+        failedLookup ||= step.status === "error" || (call.name === "read" && result.missing === true && !result.canWrite && !result.chapterId)
+        readBatch.push(JSON.stringify([call.name, call.input, result]))
+      }
       messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content: JSON.stringify(result) })
+    }
+    if (readBatch.length) lastLookupFailed = failedLookup
+    const signature = readBatch.length === calls.length ? JSON.stringify(readBatch) : ""
+    repeatedReads = signature && signature === lastReadBatch ? repeatedReads + 1 : 0
+    lastReadBatch = signature
+    if (repeatedReads >= 2) {
+      run.incomplete = Math.max(1, failures.size, unread())
+      run.summary = "重复读取未取得进展，已停止本轮任务。"
+      return
     }
     redundantRounds = redundantCalls === calls.length && !failures.size ? redundantRounds + 1 : 0
     if (redundantRounds === 2) {

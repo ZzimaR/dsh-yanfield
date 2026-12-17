@@ -73,9 +73,9 @@ The database is the single source of truth; the UI keeps no draft copy (review s
 ```
 user message
   → POST /yanfield/api/ai/agent (SSE)
-  → runAgent decision loop (max 12 rounds)
+  → runAgent decision loop (up to 24 rounds and 60 tool calls)
       ├─ read notes (read-only, on demand)
-      ├─ propose_changes (prose diff / note patches → pending candidates)
+      ├─ write / edit_prose (prose diff / note patches → pending candidates)
       └─ round, budget and repeated-failure guards
   → UI streams progress and candidates
   → inline review: keep / revert per paragraph
@@ -84,6 +84,10 @@ user message
 ```
 
 Prose requests are serialized with stable notes first, current prose and task last, deduplicating repeated prose to improve prefix-cache hits.
+
+Writing tasks store recognized goals, retry targets, usage, and earlier prose drafts in the run record. The server restricts partial retries to failed targets and checks the run revision when switching drafts. Applying a draft still checks the base manuscript. Context trimming prioritizes optional references for removal. The assistant checks cumulative usage and available pricing before each model call.
+
+Multi-chapter review uses a read-only path on the same SSE endpoint. It stores the range, revisions, and chapter notes in `agent_runs`. It checks the chapter order, IDs, and revisions on resume and before and after synthesis.
 
 ## 6. Boundaries
 

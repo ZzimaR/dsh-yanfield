@@ -66,7 +66,14 @@ export function FieldChange({before,after,format=display,wholeValue=false}:{befo
     <div className="whitespace-pre-wrap break-words rounded-md border-l-2 border-jade/35 bg-jade/[0.035] px-2.5 py-2 text-ink-2"><span className="mr-2 text-[10px] text-jade">{tr("改")}</span>{segments.filter(x=>x.type!=="del").map((s,i)=><span key={i} className={s.type==="add"?"bg-jade/15 text-jade":""}>{s.text}</span>)}</div>
   </div>;
 }
-export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,disabled=false,onContinue}:{runId:string;novelId:string;initial?:AgentRun;thought?:AgentThought;liveReply?:string;streaming?:boolean;disabled?:boolean;onContinue?:(runId:string)=>void}) {
+function DraftComparison({ current, previous }: { current: string; previous: string }) {
+  const changes = React.useMemo(() => diffBlocks(current, previous).items, [current, previous])
+  return <div className="my-2 max-h-56 space-y-2 overflow-auto">
+    {changes.map(block => <FieldChange key={block.id} before={block.beforeText ?? ""} after={block.afterText ?? ""} format={String} />)}
+  </div>
+}
+
+export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply,streaming,disabled=false,onContinue,onResume}:{runId:string;novelId:string;initial?:AgentRun;shownError?:string;thought?:AgentThought;liveReply?:string;streaming?:boolean;disabled?:boolean;onResume?:(failedOnly?:boolean)=>void;onContinue?:(runId:string)=>void}) {
   const [run,setRun]=React.useState<AgentRun|undefined>(initial);
   const [error,setError]=React.useState("");
   const [expanded,setExpanded]=React.useState<string|null>(null);
@@ -86,7 +93,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const tr=useT();
   const running=run?.status==="running";
   const validationStopped=run?.stoppedOnValidation || run?.summary.startsWith("同一条改动连续两次没有通过校验");
-  const summary=formatAgentReply(validationStopped ? "" : run?.summary??"", run ?? undefined).split("\n").map(line=>tr(line)).join("\n");
+  const summary=formatAgentReply(validationStopped || (run?.status === "error" && run.summary === "正在理解任务") ? "" : run?.summary??"", run ?? undefined).split("\n").map(line=>tr(line)).join("\n");
   const streamedText = streaming ? liveReply?.trimStart() ?? "" : "";
   const reply = formatAgentReply(streamedText ?? "", run ?? undefined) || (!running || run?.answering ? summary : "");
   const completedThoughts = React.useMemo(() => run?.thoughts?.map(entry => entry.text.trim()).filter(Boolean).join("\n\n") ?? "", [run?.thoughts]);
@@ -128,6 +135,8 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
   const live=run.changes.filter(c=>c.state!=="rejected"&&c.state!=="reverted");
   const replySources = run.replySources ?? agentReplySources(run.summary, run);
   const materials=live.filter(c=>c.kind!=="chapter");
+  const pendingMaterials = materials.filter(c => c.state === "pending").length
+  const historicalReply = settled && (run.draftSwitched || run.changes.some(c => c.state !== "pending"))
   const chapters=live.filter(c=>c.kind==="chapter");
   const discussion = run.status==="complete" && !run.changes.length && !run.error;
   const isBlocked = (change: AgentChange) => Boolean(
@@ -372,9 +381,58 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     {(thinking || completedThoughts) ? <div className="px-1 py-1">
       <ThinkingPreview text={thinking ? formatAgentReply(thought?.text ?? "", run) : ""} completed={formatAgentReply(completedThoughts, run)} active={thinking} live={Boolean(streaming && running)} />
     </div> : null}
+    {run.shortenedContext && <p className="text-xs text-ink-3">{tr("上下文空间不足，部分较早的参考正文已缩短。")}</p>}
+    {run.plan?.length ? <div className="my-2 space-y-1 rounded-lg border border-line p-2 text-xs">
+      <strong>{tr("任务清单")}</strong>
+      {run.plan.map((goal, index) => <div key={index} className="flex justify-between gap-2">
+        <span className="min-w-0 break-words">{goal.label}</span>
+        <span className="shrink-0 tabular-nums">{goal.done} / {goal.expected}</span>
+      </div>)}
+    </div> : null}
+    {settled && run.failedItems?.length && onResume ?
+      <Button size="sm" disabled={disabled || busy} onClick={() => onResume(true)}>
+        {tr("只重试失败项（{count}）", { count: run.failedItems.length })}
+      </Button> : null}
+    {settled && pending.map(change => {
+      const { check, drafts } = change
+      if (!check && !drafts?.length) return null
+      return <div key={change.id} className="my-2 space-y-1 break-words text-xs text-ink-2">
+        <div>{change.title} · {tr("本次生成 {count} 字", { count: check?.generated ?? countWords(String(change.after.content)) })}</div>
+        {check?.minimum && check.generated < check.minimum ? <p>{tr("低于最低字数 {count}", { count: check.minimum })}</p> : null}
+        {check?.repeatedOpening && <p>{tr("开头可能重复上一章结尾，请核对「{text}」", { text: check.repeatedOpening })}</p>}
+        {check?.duplicate && <p>{tr("疑似重复段落「{text}」", { text: check.duplicate })}</p>}
+        {check?.forbidden.length ? <p>{tr("新增禁用词「{text}」", { text: check.forbidden.join(tr("、")) })}</p> : null}
+        {check?.missing.length ? <p>{tr("未找到要求保留的文字「{text}」", { text: check.missing.join(tr("、")) })}</p> : null}
+        {drafts?.map((draft, index) => <details key={index} className="rounded-md border border-line p-2">
+          <summary className="cursor-pointer">{tr("对比历史候选 {n}", { n: index + 1 })}</summary>
+          <DraftComparison current={String(change.after.content)} previous={draft.content} />
+          <Button size="sm" disabled={disabled || busy} onClick={() => void mutate(() =>
+            apiPatch<AgentRun>("/api/ai/agent/" + run.id, {
+              op: "restore-version", novelId, changeId: change.id, index, expectedUpdatedAt: run.updatedAt,
+            }))}>{tr("切换到此候选")}</Button>
+        </details>)}
+      </div>
+    })}
+    {run.review && <div className="my-2 space-y-2 rounded-lg border border-line bg-surface-2 p-3 text-xs">
+      <div role="status" className="font-medium text-ink">{tr("跨章审稿 · {done}/{total} 章", {
+        done: run.review.chapters.filter(item => item.note).length, total: run.review.chapters.length,
+      })}</div>
+      <details className="text-ink-2">
+        <summary className="cursor-pointer">{tr("查看逐章笔记")}</summary>
+        {run.review.chapters.map((item, index) => <div key={item.chapterId} className="mt-2 break-words">
+          <strong>{run.review!.from + index} · {item.title}</strong>
+          <p className="whitespace-pre-wrap leading-relaxed">{item.note === "本章暂无正文" ? tr("本章暂无正文") : item.note || tr("待审稿")}</p>
+        </div>)}
+      </details>
+      {settled && !run.review.finished && onResume && <Button size="sm" disabled={disabled} onClick={()=>onResume()}>{tr("继续审稿")}</Button>}
+    </div>}
     <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
     {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
-    {reply.trim()?<AgentReply text={reply} streaming={Boolean(streamedText)}/>:null}
+    {reply.trim() && historicalReply ? <details className="px-1 py-1 text-xs text-ink-3">
+      <summary className="cursor-pointer">{tr("查看生成时的回复（候选已变化）")}</summary>
+      <AgentReply text={reply} streaming={false} />
+    </details> : reply.trim() ? <AgentReply text={reply} streaming={Boolean(streamedText)}/> : null}
+    {settled && !live.length && run.changes.some(c => c.state === "reverted") && <p role="status" className="text-xs text-ink-2">{tr("已撤回")}</p>}
     {settled && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}
     {settled && run.steps.some(step => step.usedManuscriptTail) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("续写参考了目标章节的章末。")}</p> : null}
     {settled && (chapters.length > 0 || replySources.length > 0) ? <div className="my-2 flex flex-wrap gap-1.5">
@@ -393,7 +451,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
       {replySources.map(source => chip(source, "border-line bg-surface-2 text-ink-2"))}
     </div> : null}
     {settled && run.changes.some(change => change.supersededBy) ? <p className="px-1 py-1 text-[12px] text-ink-3">{tr("此轮有候选已被新版替换")}</p> : null}
-    {settled && Boolean(run.incomplete)?<p className="px-1 py-1 text-[12px] text-danger" role="status">{tr("有 {count} 项操作未完成，详情见执行记录。",{count:run.incomplete!})}</p>:null}
+    {settled && !run.review && Boolean(run.incomplete)?<p className="px-1 py-1 text-[12px] text-danger" role="status">{tr("有 {count} 项操作未完成，详情见执行记录。",{count:run.incomplete!})}</p>:null}
     {settled && validationStopped?<p className="px-1 py-1 text-[13px] leading-relaxed text-ink-2" role="status">{
       applied.length ? tr("已应用 {count} 项改动。", { count:applied.length })
         : pending.length ? tr("已准备 {count} 项候选，等待你确认。", { count:pending.length })
@@ -415,7 +473,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
     {settled && chapters.length ? <div className="mt-3 overflow-hidden rounded-lg border border-line/80 bg-surface fade-in">{chapters.map(c => isChapterOperation(c) ? chapterActionCard(c) : chapterCard(c))}</div> : null}
     {settled && materials.length ? <section aria-label={tr("资料改动")} className="mt-3 rounded-lg border border-line/80 bg-surface fade-in">
       <div className="px-3 py-2.5">
-        <div className="mb-1.5 text-[11px] text-ink-3">{materials.some(c=>c.state==="pending")?tr("资料待确认"):tr("资料改动")} <span className="text-ink-4">· {tr("{count} 项",{count:materials.length})}</span></div>
+        <div className="mb-1.5 text-[11px] text-ink-3">{pendingMaterials ? tr("资料待确认"):tr("资料改动")} <span className="text-ink-4">· {tr("{count} 项",{count:pendingMaterials || materials.length})}</span></div>
         <div className="flex flex-wrap gap-1.5">{materials.map(materialChip)}</div>
       </div>
       <div id={materialDetailsId} hidden={!reviewMaterial}>{reviewMaterial && materialDetails(reviewMaterial)}</div>
@@ -451,7 +509,7 @@ export function AgentRunCard({runId,novelId,initial,thought,liveReply,streaming,
         </li>)}</ol> : <div className="flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div>}
       </div>
     </Sheet>:null}
-    {error||run.error?<p role="alert" className="mx-3 mb-3 rounded bg-danger/5 p-2 text-[11px] leading-relaxed text-danger"><CircleAlert className="mr-1 inline size-3"/>{formatAgentReply(tr(error||run.error), run)}</p>:null}
+    {error || (run.error && tr(run.error) !== (shownError && tr(shownError))) ? <p role="alert" className="mx-3 mb-3 rounded bg-danger/5 p-2 text-[11px] leading-relaxed text-danger"><CircleAlert className="mr-1 inline size-3"/>{formatAgentReply(tr(error||run.error), run)}</p>:null}
     {run.errorCode?<details className="mx-3 mb-3 rounded-md border border-line p-2 text-[11px] text-ink-3">
       <summary className="cursor-pointer">{tr("调试详情 · {detail}",{detail:run.errorCode||(run.diagnostics?.length?tr("已自动修复的协议错误"):tr("旧任务未记录错误码"))})}</summary>
       <p className="mt-2 break-all">{tr("任务 ID：{id}",{id:run.id})}</p>

@@ -43,9 +43,42 @@ export function withAgentLinkTitles(value: AgentRun): AgentRun {
   return Object.keys(titles).length ? { ...value, linkTitles: titles } : value;
 }
 
+/** Recover abandoned checkpoints once when opening a local workspace. */
+export function recoverInterruptedRuns() {
+  tx(() => {
+    const rows = all<{ data: string }>("SELECT data FROM agent_runs WHERE json_extract(data, '$.status') = 'running'")
+    for (const row of rows) {
+      const run = JSON.parse(row.data) as AgentRun
+      if (run.ownerPid && run.ownerPid > 0) {
+        try {
+          process.kill(run.ownerPid, 0)
+          continue
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue
+        }
+      }
+      delete run.ownerPid
+      delete run.answering
+      run.status = "aborted"
+      run.summary = ""
+      run.error = "任务中断，已保留已完成的步骤和候选"
+      run.errorCode = "AGENT_INTERRUPTED"
+      for (const step of run.steps) if (step.status === "running") step.status = "partial"
+      saveRun(run)
+      const message = run.messageId && repo.getMessage(run.messageId)
+      if (message && message.status === "streaming" && message.actions.some(action => action.id === run.id)) {
+        repo.updateMessage(message.id, { status: "aborted", content: "", error: run.error })
+      }
+    }
+  })
+}
+
 export function saveRun(value: AgentRun): void {
   if (value.status !== "running") value.linkTitles = withAgentLinkTitles(value).linkTitles;
-  value.updatedAt = new Date().toISOString();
+  // Multiple checkpoints and a draft switch can land in the same millisecond.
+  const previous = Date.parse(value.updatedAt)
+  const now = Date.now()
+  value.updatedAt = new Date(previous >= now && previous < 8640000000000000 ? previous + 1 : now).toISOString()
   sql("INSERT INTO agent_runs (id,novel_id,data,created_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", [value.id,value.novelId,JSON.stringify(value),value.createdAt]);
 }
 export function getRun(id: string): AgentRun {
@@ -256,15 +289,7 @@ function deleteEntity(kind: EntityKind, id: string): void {
 export function validateLinks(kind: EntityKind, patch: Fields, novelId: string, targetId: string | null): void {
   if (kind === "chapter" && patch.volumeId && repo.getVolume(String(patch.volumeId))?.novelId!==novelId) throw new ApiError("所属卷无效",400);
   if (kind === "world" && patch.parentId) {
-    let parent = String(patch.parentId);
-    const seen = new Set<string>(targetId ? [targetId] : []);
-    while (parent) {
-      if (seen.has(parent)) throw new ApiError("设定父级形成循环",400);
-      seen.add(parent);
-      const row = repo.getWorld(parent);
-      if (!row || row.novelId!==novelId) throw new ApiError("设定父级不属于该作品",400);
-      parent=row.parentId||"";
-    }
+    repo.validateWorldParent(novelId, String(patch.parentId), targetId)
   }
   if (kind === "location") {
     const error = repo.locationParentError(patch.parentId as string | null | undefined, novelId, targetId ?? undefined);

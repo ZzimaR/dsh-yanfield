@@ -107,7 +107,7 @@ function bulletList(lines: string[]): string {
 }
 
 function formatNovelOutline(novelId: ID): string {
-  const outline = getNovelOutline(novelId);
+  const outline = getNovelOutline(novelId, false);
   const lines: string[] = [];
   if (outline.premise) lines.push(`一句话故事：${outline.premise}`);
   if (outline.theme) lines.push(`主题：${outline.theme}`);
@@ -124,7 +124,7 @@ function formatNovelOutline(novelId: ID): string {
 }
 
 function formatVolumeOutline(volumeId: ID): string {
-  const outline = getVolumeOutline(volumeId);
+  const outline = getVolumeOutline(volumeId, false);
   const lines: string[] = [];
   if (outline.summary) lines.push(`本卷简介：${outline.summary}`);
   if (outline.arcGoal) lines.push(`本卷目标：${outline.arcGoal}`);
@@ -197,11 +197,12 @@ function characterLine(
   if (character.relations.length) {
     const relations = character.relations
       .map((relation) => {
-        const target = nameOf(relation.targetId) || "未知对象";
+        const target = nameOf(relation.targetId)
+        if (!target) return ""
         return `${target}（${relation.relation}${relation.note ? `，${relation.note}` : ""}）`;
       })
-      .join("；");
-    parts.push(`关系：${relations}`);
+      .filter(Boolean).join("；")
+    if (relations) parts.push(`关系：${relations}`);
   }
   return `- ${character.name}：${parts.join("；")}`;
 }
@@ -419,7 +420,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
   // 4. 故事档案（按章抽取的事实）
   if (config.includeArchives && chapterIndex !== null) {
     const archives = listArchives(novelId)
-      .filter((archive) => archive.chapterId !== null && archive.orderIndex < chapterIndex)
+      .filter((archive) => archive.status !== "stale" && archive.chapterId !== null && archive.orderIndex < chapterIndex)
       .slice(-Math.max(1, config.archiveDepth));
     const blocks = archives.map((archive) => {
       const lines: string[] = [`【第${archive.orderIndex}章《${archive.chapterTitle}》档案】`];
@@ -444,14 +445,15 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
 
   // 5. 角色 / 世界观 / 伏笔；先给当前剧情相关的资料留预算。
   const characters = listCharacters(novelId);
-  const nameOf = (targetId: string): string => characters.find((character) => character.id === targetId)?.name ?? "";
   const relevanceText = relevanceParts.join("\n").toLocaleLowerCase();
   const explicitCharacterIds = new Set(input.mentions?.filter((item) => item.type === "character").map((item) => item.id) ?? []);
   const explicitWorldIds = new Set(input.mentions?.filter((item) => item.type === "world").map((item) => item.id) ?? []);
   const explicitLocationIds = new Set(input.mentions?.filter((item) => item.type === "location").map((item) => item.id) ?? []);
   if (config.includeCharacters) {
-    const visible = filterAiVisible(characters)
+    const allowed = filterAiVisible(characters)
       .filter((character) => isAiVisibleAtChapter(character, chapterIndex) || explicitCharacterIds.has(character.id))
+    const names = new Map(allowed.map(character => [character.id, character.name]))
+    const visible = allowed
       .map((character, index) => ({
         character,
         index,
@@ -463,7 +465,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
         ),
       }))
       .sort((left, right) => right.score - left.score || left.index - right.index)
-      .map(({ character }) => characterLine(character, config.characterDetail, nameOf));
+      .map(({ character }) => characterLine(character, config.characterDetail, id => names.get(id) ?? ""));
     sections.push(buildSection("characters", "角色资料", visible.join("\n"), 25));
   }
   if (config.includeWorld) {

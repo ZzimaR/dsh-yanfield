@@ -14,7 +14,7 @@ const referenceFields = new Set([
 const referenceObjects = new Set([
   "requestContext", "snapshot", "fields", "mentions", "before", "after", "saved", "relations", "changes",
   "evidence", "references", "replySources", "steps", "targets", "payload", "archive",
-  "chapterInsertion", "chapterSplit", "chapterDirectory", "chapterPair", "chapterBatch", "entries", "duplicateIn", "second", "existing", "orderBefore", "orderAfter",
+  "plan", "failedItems", "review", "chapters", "chapterInsertion", "chapterSplit", "chapterDirectory", "chapterPair", "chapterBatch", "entries", "duplicateIn", "second", "existing", "orderBefore", "orderAfter",
 ])
 
 // Follow the structured links used by proposals and chat actions. Manuscript, chat and note text
@@ -63,6 +63,7 @@ export function restoreAgentRun(value: AgentRun, ids: IdMap): AgentRun {
   }
   // A saved checkpoint has no live model request on the destination. Retain its candidates.
   if (run.status === "running") {
+    delete run.ownerPid
     run.status = "aborted"
     run.steps = run.steps.map(step => step.status === "running" ? { ...step, status: "partial" } : step)
   }

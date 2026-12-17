@@ -1,4 +1,5 @@
-import { bad, handle, notFound, ok } from "@/lib/api-utils";
+import { ApiError, bad, handle, notFound, ok } from "@/lib/api-utils";
+import { tx } from "@/lib/db"
 import * as repo from "@/lib/repo";
 import type { ImportChapterDraft } from "@/lib/types";
 import { countWords } from "@/lib/ui/cn";
@@ -36,14 +37,21 @@ export const POST = handle(async (request) => {
   if (typeof drafts === "string") return bad(drafts);
 
   // 与设置页文案一致：留空时创建「导入章节」卷
-  const volumeTitle = optionalString(body, "volumeTitle")?.trim() || "导入章节";
-  const volume = repo.createVolume(novelId, { title: volumeTitle });
+  const volumeTitle = optionalString(body, "volumeTitle")?.trim() || (body.locale === "en" ? "Imported chapters" : "导入章节")
+  try {
+    return tx(() => {
+      const volume = repo.createVolume(novelId, { title: volumeTitle });
 
-  const chapters = drafts.map((draft) => {
-    const content = toContentHtml(draft.content);
-    const chapter = repo.createChapter(novelId, { title: draft.title, volumeId: volume.id, content });
-    return repo.updateChapter(chapter.id, { wordCount: countWords(content) });
-  });
+      const chapters = drafts.map((draft) => {
+        const content = toContentHtml(draft.content);
+        const chapter = repo.createChapter(novelId, { title: draft.title, volumeId: volume.id, content });
+        return repo.updateChapter(chapter.id, { wordCount: countWords(content) });
+      });
 
-  return ok({ volume, chapters }, { status: 201 });
+      return ok({ volume, chapters }, { status: 201 });
+    })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError("导入失败，本次导入的卷和章节均未保存", 500)
+  }
 });

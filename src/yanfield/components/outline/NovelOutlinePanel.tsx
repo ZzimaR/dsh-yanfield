@@ -21,6 +21,7 @@ import {
 import { useT } from "@/lib/i18n";
 
 interface OutlineDraft {
+  expectedUpdatedAt: string | null
   premise: string;
   theme: string;
   tone: string;
@@ -38,6 +39,7 @@ const TEXT_KEYS: OutlineTextKey[] = ["premise", "theme", "tone", "mainPlot", "en
 
 function toDraft(outline: NovelOutline): OutlineDraft {
   return {
+    expectedUpdatedAt: outline.id === outline.novelId ? null : outline.updatedAt,
     premise: outline.premise,
     theme: outline.theme,
     tone: outline.tone,
@@ -96,6 +98,7 @@ export function NovelOutlinePanel({
 
   // 把未保存状态暴露给外层（例如写作台的浮窗关闭确认）。
   React.useEffect(() => {
+    dirtyRef.current = dirty
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
@@ -112,7 +115,9 @@ export function NovelOutlinePanel({
     try {
       const saved = await apiPatch<NovelOutline>(`/api/outlines/novel/${novelId}`, draft);
       dirtyRef.current = false;
-      setDraft(toDraft(saved));
+      setDraft(current => current && current !== draft
+        ? { ...current, expectedUpdatedAt: saved.updatedAt }
+        : toDraft(saved))
       onSaved(saved);
       notifyDataChanged("outline");
       toast({ title: tr("总纲已保存"), tone: "success" });

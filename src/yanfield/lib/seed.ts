@@ -4,6 +4,7 @@
  */
 import { getHarnessBridge } from "./ai/harness-bridge";
 import { get } from "./db";
+import { recoverInterruptedRuns } from "./ai/agent/store"
 import {
   BUILTIN_PRESETS,
   DEMO_BLUEPRINTS,
@@ -40,11 +41,13 @@ export async function ensureReady(): Promise<void> {
 }
 
 async function initialize(): Promise<void> {
+  recoverInterruptedRuns()
   const firstRun = !get("SELECT 1 FROM app_settings WHERE key = 'app'");
   repo.ensureBuiltinPresets(BUILTIN_PRESETS);
   ensureDefaultSettings();
   ensureDemoProvider();
-  ensureEnvProviders();
+  // Harness resolves its own credentials. Never copy the host key into the plugin database.
+  if (process.env.YANFIELD_IN_DSH !== "1") ensureEnvProviders();
   await ensureHarnessProvider();
   if (firstRun && repo.listNovels().length === 0) seedDemo();
   ready = true;

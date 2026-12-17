@@ -51,6 +51,7 @@ import {
 } from "./form-kit";
 
 interface BlueprintDraft {
+  expectedUpdatedAt: string | null
   goal: string;
   pov: string;
   conflict: string;
@@ -82,6 +83,7 @@ const AI_TARGETS = [
 
 function toDraft(blueprint: ChapterBlueprint): BlueprintDraft {
   return {
+    expectedUpdatedAt: blueprint.id === blueprint.chapterId ? null : blueprint.updatedAt,
     goal: blueprint.goal,
     pov: blueprint.pov,
     conflict: blueprint.conflict,
@@ -154,7 +156,9 @@ export function BlueprintEditor({
     try {
       const saved = await apiPatch<ChapterBlueprint>(`/api/chapters/${chapter.id}/blueprint`, draft);
       setData(saved);
-      setDraft(toDraft(saved));
+      setDraft(current => current && current !== draft
+        ? { ...current, expectedUpdatedAt: saved.updatedAt }
+        : toDraft(saved))
       onSaved?.();
       notifyDataChanged("blueprint");
       toast({ title: tr("章纲已保存"), description: stripChapterNumber(chapter.title, tr), tone: "success" });

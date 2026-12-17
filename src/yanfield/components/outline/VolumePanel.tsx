@@ -29,6 +29,7 @@ import {
 import { useT } from "@/lib/i18n";
 
 interface VolumeDraft {
+  expectedUpdatedAt: string | null
   summary: string;
   arcGoal: string;
   keyEvents: string[];
@@ -42,6 +43,7 @@ const AI_TARGETS = [
 
 function toDraft(outline: VolumeOutline): VolumeDraft {
   return {
+    expectedUpdatedAt: outline.id === outline.volumeId ? null : outline.updatedAt,
     summary: outline.summary,
     arcGoal: outline.arcGoal,
     keyEvents: [...outline.keyEvents],
@@ -455,7 +457,7 @@ function VolumeOutlineEditor({
 }) {
   const tr = useT();
   const { toast } = useToast();
-  const { data, loading, error, refresh } = useApi<VolumeOutline>(`/api/outlines/volume/${volume.id}`);
+  const { data, loading, error, refresh, setData } = useApi<VolumeOutline>(`/api/outlines/volume/${volume.id}`);
   const [draft, setDraft] = React.useState<VolumeDraft | null>(null);
   const [title, setTitle] = React.useState(volume.title);
   const [saving, setSaving] = React.useState(false);
@@ -495,10 +497,13 @@ function VolumeOutlineEditor({
       const nextTitle = title.trim() || volume.title;
       // 卷纲端点只负责卷纲字段；卷名与卷简介同步到 /api/volumes/[id]
       const saved = await apiPatch<VolumeOutline>(`/api/outlines/volume/${volume.id}`, draft);
+      setData(saved)
       if (nextTitle !== volume.title || draft.summary !== volume.summary) {
         await apiPatch<Volume>(`/api/volumes/${volume.id}`, { title: nextTitle, summary: draft.summary });
       }
-      setDraft(toDraft(saved));
+      setDraft(current => current && current !== draft
+        ? { ...current, expectedUpdatedAt: saved.updatedAt }
+        : toDraft(saved))
       setTitle(nextTitle);
       onSaved();
       notifyDataChanged("outline");

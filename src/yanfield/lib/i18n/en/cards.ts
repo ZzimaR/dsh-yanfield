@@ -134,7 +134,7 @@ export const cards: Record<string, TranslateValue> = {
   "置顶设定排在列表最前。": "Pinned entries sit at the top of the list.",
   "正在获取设定最新详情…": "Fetching the latest entry details…",
   "删除这条设定？": "Delete this entry?",
-  "「{title}」会被删除，其子设定不会自动迁移。此操作不可撤销。": "\"{title}\" will be deleted; child entries won't be moved automatically. This can't be undone.",
+  "「{title}」会被删除，请先移走或删除子设定。此操作不可撤销。": "\"{title}\" will be deleted. Move or delete any child entries first. This can't be undone.",
 
   // 伏笔编辑
   "伏笔详情加载失败": "Couldn't load the foreshadow's details",

@@ -494,7 +494,7 @@ export function AiPanel({
 
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
-  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null) => {
+  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false) => {
     if (!text.trim() || chat.streaming || sendingRef.current) return;
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
@@ -575,7 +575,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
+      await streamAiAgent({novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -639,7 +639,7 @@ export function AiPanel({
         } catch {}
       }
     } finally {
-      if (retryMessage && (controller.signal.aborted || currentRun?.status === "error" || currentRun?.status === "aborted" || !currentRun)) {
+      if (retryMessage && !((failedOnly || currentRun?.review) && currentRun?.id === previousRunId) && (controller.signal.aborted || currentRun?.status === "error" || currentRun?.status === "aborted" || !currentRun)) {
         restorePreviousReply();
       }
       if (currentRun?.changes.some(change => change.kind === "blueprint")) notifyDataChanged("blueprint-review");
@@ -660,11 +660,11 @@ export function AiPanel({
   const handleSend=React.useCallback(()=>sendAgent(draft.trim(), undefined, composerTarget),[sendAgent,draft,composerTarget]);
   const sendAgentRef=React.useRef(sendAgent);
   sendAgentRef.current=sendAgent;
-  const handleRetry=React.useCallback((message:UIMessage)=>{
+  const handleRetry=React.useCallback((message:UIMessage,failedOnly=false)=>{
     const messages=chatRef.current.activeTab.messages;
     const index=messages.findIndex(m=>m.id===message.id);
     const original=messages.slice(0,index).reverse().find(m=>m.role==="user");
-    if(original)void sendAgentRef.current(original.content, message);
+    if(original)void sendAgentRef.current(original.content, message, undefined, failedOnly);
   },[]);
 
   const handleDeleteMessage = React.useCallback(async (message: UIMessage) => {

@@ -75,9 +75,9 @@ SQLite，默认 `$DSH_HOME/yanfield/yanfield.db`；可用 `YANFIELD_DB_PATH` 或
 ```
 用户消息
   → POST /yanfield/api/ai/agent（SSE）
-  → runAgent 决策循环（最多 12 轮）
+  → runAgent 决策循环（最多 24 轮，60 次工具调用）
       ├─ 读取资料（只读，按需）
-      ├─ propose_changes（正文 diff / 资料补丁，落到 pending 候选）
+      ├─ write / edit_prose（正文 diff / 资料补丁，落到 pending 候选）
       └─ 轮次/预算/失败次数保护
   → 前端流式渲染执行过程与候选
   → 正文区打开审阅：逐段 保留 / 还原
@@ -86,6 +86,10 @@ SQLite，默认 `$DSH_HOME/yanfield/yanfield.db`；可用 `YANFIELD_DB_PATH` 或
 ```
 
 AI 的写作请求采用「稳定资料在前、当前正文与临时任务在后」的序列化顺序，重复正文会被去掉，以提高前缀缓存命中率。
+
+普通写作在同一任务记录中保存交付清单、可重试目标、用量和正文候选历史。服务端把局部重试限制在失败目标内，切换候选时校验任务版本，应用时仍校验正文底稿。上下文预算不足时先裁剪补充材料。每次模型调用前按累计用量和可用单价检查单任务预算。
+
+跨章审稿通过同一 SSE 入口执行只读流程。审稿范围、章节版本和逐章笔记保存在 `agent_runs` 中。恢复时校验全书顺序、章节 ID 和版本，汇总前后再次检查。
 
 ## 六、边界与约束
 

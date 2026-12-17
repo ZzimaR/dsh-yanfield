@@ -1,3 +1,4 @@
+import { tx } from "@/lib/db"
 import { bad, handle, notFound, ok } from "@/lib/api-utils";
 import * as repo from "@/lib/repo";
 import type { ChapterBlueprint } from "@/lib/types";
@@ -36,5 +37,12 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
       return bad(`${key === "suspense" ? "悬念强度" : "转折强度"}只能是 low、medium、high`);
     }
   }
-  return ok(repo.saveBlueprint(params.id, patch));
+  return tx(() => {
+    const current = repo.getBlueprint(params.id, false)
+    const revision = current.id === params.id ? null : current.updatedAt
+    if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== revision) {
+      return bad("资料已有新修改，请重新打开并核对后保存", 409)
+    }
+    return ok(repo.saveBlueprint(params.id, patch))
+  })
 });
