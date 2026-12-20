@@ -175,7 +175,7 @@ dsh plugin --profile desktop remove dsh-yanfield
 
 ```bash
 npm ci      # 按 package-lock.json 安装构建依赖
-npm test    # 构建 dist/，再运行清单检查与冒烟测试
+npm test    # 构建、清单与国际化检查、类型检查、冒烟测试和离线评测自检
 ```
 
 ```bash

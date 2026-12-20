@@ -173,7 +173,7 @@ Requires Node.js ≥ 22.19 (build and checks only; the runtime comes from Harnes
 
 ```bash
 npm ci      # install build dependencies from package-lock.json
-npm test    # build dist/, check the manifest and run smoke tests
+npm test    # build, check the manifest, translations and types, run smoke tests and offline fixture checks
 ```
 
 ```bash

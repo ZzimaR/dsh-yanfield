@@ -20,7 +20,8 @@ npm ci
 | `npm run build` | 生成路由表 → 编译 CSS → 打包 `dist/host.js`、`dist/client.js` |
 | `npm run check` | 清单自检：包名、`cordis.patch.yml`、导出、README 安装命令、产物是否存在 |
 | `npm run smoke` | 冒烟测试：在临时目录起 HTTP 处理器，验证关键接口 |
-| `npm run test` | 以上三者串起来 |
+| `npm run typecheck` | 使用 TypeScript 严格检查宿主和客户端 |
+| `npm run test` | 构建、清单与国际化检查、类型检查、冒烟测试和[写作评测](../eval/README.md)离线自检 |
 | `npm pack --dry-run` | 查看安装包文件清单，检查两个 `dist/` 入口和 `cordis.patch.yml` |
 | `npm run reinstall -- <profile>` | 调试已有的拷贝安装，直接替换其插件目录。首次安装使用 DSH CLI |
 
