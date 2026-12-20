@@ -53,10 +53,36 @@ const compiled: CompiledRoute[] = routes
   })
   .sort((a, b) => b.score - a.score)
 
-function rejection(ctx: { get?: (name: string) => unknown }, req: NodeRequest): number | null {
+interface Connection {
+  admit?: (request: NodeRequest) => { peer: AdmittedPeer } | { rejection: 401 | 403 | 503 }
+  requestRejection?: (input: Pick<NodeRequest, "headers">) => number | null | undefined
+}
+
+export interface AdmittedPeer {
+  id: string
+  signal: AbortSignal
+}
+
+function peerRejection(peer: AdmittedPeer): number | null {
+  if (!peer?.id || typeof peer.signal?.aborted !== "boolean") return 403
+  return peer.signal.aborted ? 401 : null
+}
+
+function rejection(ctx: { get?: (name: string) => unknown }, req: NodeRequest, peer?: AdmittedPeer): number | null {
   try {
-    const connection = ctx.get?.("connection") as { requestRejection?: (input: { headers: NodeRequest["headers"] }) => number | null | undefined } | undefined
-    if (!connection || typeof connection.requestRejection !== "function") return 403
+    // DSH 0.3 authenticates required routes before dispatching to the handler.
+    if (peer !== undefined) return peerRejection(peer)
+    const connection = ctx.get?.("connection") as Connection | undefined
+    if (typeof connection?.admit === "function") {
+      const admission = connection.admit(req)
+      if ("rejection" in admission) {
+        const status = admission.rejection
+        return status === 401 || status === 503 ? status : 403
+      }
+      return peerRejection(admission.peer)
+    }
+    // DSH 0.2.x only exposes requestRejection.
+    if (typeof connection?.requestRejection !== "function") return 403
     const status = connection.requestRejection({ headers: req.headers })
     return status ? status : null
   } catch {
@@ -143,8 +169,9 @@ export async function handleHttp(
   req: NodeRequest,
   res: NodeResponse,
   prefix: string,
+  peer?: AdmittedPeer,
 ): Promise<void> {
-  const denied = rejection(ctx, req)
+  const denied = rejection(ctx, req, peer)
   if (denied) {
     json(res, denied, { error: "未授权" })
     return
