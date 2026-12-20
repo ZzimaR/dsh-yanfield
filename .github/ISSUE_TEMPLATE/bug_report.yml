@@ -1,5 +1,5 @@
 name: 🐛 Bug report
-description: Report a reproducible problem so we can find it faster (中文提交也欢迎)
+description: Report a reproducible problem so we can find it faster
 title: "[Bug] "
 labels: ["bug"]
 body:
@@ -85,7 +85,7 @@ body:
     attributes:
       label: DSH version
       description: Settings → About, or the version on the start page.
-      placeholder: 0.2.x
+      placeholder: 0.3.x
     validations:
       required: true
 
@@ -106,6 +106,7 @@ body:
       options:
         - DeepSeek account sign-in (uses the account already signed in to DSH)
         - Official DeepSeek API key
+        - Custom DSH model (including local models)
         - Offline demo mode
         - Not configured / not sure
         - Not AI-related
@@ -135,7 +136,7 @@ body:
       options:
         - label: Quit DSH completely and reopened it (not just a page refresh)
         - label: Reinstalled the latest build (`node scripts/reinstall.mjs`)
-        - label: Checked docs/faq.md and searched existing issues
+        - label: Checked docs/en/faq.md and searched existing issues
         - label: Tried another model, or reproduced in a blank novel
         - label: None of the above
 

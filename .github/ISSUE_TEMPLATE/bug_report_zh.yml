@@ -1,0 +1,143 @@
+name: 🐛 问题反馈（中文）
+description: 遇到报错、保存异常或界面问题？请告诉我们如何复现。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请尽量用示例作品复现。提交前请移除密钥、私人书稿、账号信息和本机路径。
+        如涉及凭据泄露或未授权访问，请[私下报告](https://github.com/ZzimaR/dsh-yanfield/security/advisories/new)。
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 遇到了什么问题？
+      description: 用一两句话说明你当时在做什么，哪一步出了问题。
+      placeholder: 深色主题下，新建作品时看不清书名输入框。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开砚田开始写。如果偶尔出现，请说明大约多久遇到一次。
+      placeholder: |
+        1. 切换到深色主题。
+        2. 打开砚田书架。
+        3. 点击「新建作品」。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+      placeholder: 在深色背景上也能清楚看到书名输入框的边界。
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 如果涉及书稿，请说明是否已保存，以及重新打开后看到的内容。
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: 错误提示或日志（选填）
+      description: 可以粘贴面板或 DSH 控制台中的报错原文，请先移除敏感信息。
+      render: text
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 使用方式
+      options:
+        - DSH 桌面应用
+        - DSH 网页版（dsh web）
+        - 本地源码开发环境（yanfield-dev）
+        - 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DSH 版本
+      description: 可在 DSH 的「设置 → 关于」或启动页查看。
+      placeholder: 0.3.x
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: 砚田版本或构建时间
+      description: 可在「砚田 → 设置 → 关于」查看。无法打开时请填写插件列表里的版本。
+      placeholder: 0.2.8
+    validations:
+      required: true
+
+  - type: dropdown
+    id: model-route
+    attributes:
+      label: 使用的模型服务
+      description: 可在「设置 → 模型服务」查看。
+      options:
+        - DeepSeek 账号登录
+        - DeepSeek 官方 API Key
+        - DSH 自定义模型（含本地模型）
+        - 离线演示
+        - 未配置或不确定
+        - 与 AI 无关
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: 模型名称（选填）
+      placeholder: deepseek-flash / deepseek-v4-pro
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏（选填）
+      description: 可直接拖入文件。请检查画面中是否含有私人内容。
+
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: 已尝试过的操作（选填）
+      options:
+        - label: 完全退出并重新打开 DSH
+        - label: 重新安装最新版本
+        - label: 查阅常见问题和已有 Issue
+        - label: 更换模型或使用空白作品复现
+        - label: 以上都没试过
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私检查
+      options:
+        - label: 我已从正文、日志和附件中移除密钥、私人书稿、账号信息和本机路径。
+          required: true

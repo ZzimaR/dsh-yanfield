@@ -8,6 +8,9 @@ Make sure you fully quit and restarted Harness (a refresh is not enough; the plu
 **Version is not compatible.**
 The plugin requires Harness `>=0.2.1-rc.5`. Upgrade or roll back Harness, then install again.
 
+**How do I update Yanfield?**
+Check for updates in **Settings → About** in Yanfield, or follow the update notice on the shelf or in the editor. Confirm the update in Harness and restart if prompted. If DSH cannot find `pnpm`, check that it is installed and available on the `PATH` used to start DSH.
+
 **UI opens but the model does not work.**
 See "Models and balance" below.
 
@@ -67,11 +70,17 @@ Import splits on lines like "Chapter 12", "Chapter Twelve", "Chapter IV", "Volum
 **Where is my manuscript?**
 `$DSH_HOME/yanfield/yanfield.db` (plus `-wal` and `-shm`). `Settings → Data` shows the real path and opens the folder. `YANFIELD_DB_PATH` or the plugin's `dataDir` config can point elsewhere.
 
-**Backup / moving machines.**
-Quit Harness, then copy the whole database directory. On the new machine keep the same path, or point `YANFIELD_DB_PATH` at the copied file.
+**How do I back up books or move to another computer?**
+Use **Settings → Data → Export backup** to save a `.yanfield` file. For a few books, select them and use **Import backup** on the new computer to preview and import copies. Export the full library to include global settings, presets, model configuration, and statistics.
+
+**Will restoring a full backup replace my current books?**
+Yes. **Restore full library** requires a full backup. Yanfield saves a `yanfield-before-restore-*.db` snapshot first. To roll back, quit Harness completely. Move the current database and its `-wal` and `-shm` files together to a safe location. Copy the snapshot to the original database location and give it the original filename.
+
+**Does my backup include credentials?**
+Full backups omit model service API keys by default. To migrate keys saved in Yanfield, select **Encrypt the backup and include model service API keys**. Set up Harness accounts and credentials separately on the new computer.
 
 **Is anything uploaded?**
-No. Context is sent only when you send an AI request, to the DeepSeek service you selected; the plugin collects no telemetry.
+Books and notes stay on your computer. AI requests send the relevant context to the selected model service. The plugin collects no telemetry.
 
 ## UI
 
