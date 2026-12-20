@@ -28,9 +28,11 @@ let toolSequence = 0
 const scriptedReplies = []
 const outputLimits = []
 const requestedRoutes = []
+const legacyConnection = { requestRejection: () => null }
+let connection = legacyConnection
 const ctx = {
   get(name) {
-    if (name === "connection") return { requestRejection: () => null }
+    if (name === "connection") return connection
     if (name === "credentials") return { resolve: async () => ({ value: "smoke-fixture" }) }
     return undefined
   },
@@ -82,10 +84,20 @@ const ctx = {
     },
   },
 }
-plugin.apply(ctx)
-let handler = host.createHttpHandler(ctx)
+let handler
+plugin.apply({
+  ...ctx,
+  effect: setup => setup(),
+  webServer: {
+    register(route) {
+      assert.equal(route.auth, "required")
+      handler = route.handler
+      return () => {}
+    },
+  },
+})
 
-function call(method, url, body, requestHeaders = body ? { "content-type": "application/json" } : {}) {
+function call(method, url, body, requestHeaders = body ? { "content-type": "application/json" } : {}, peer) {
   const req = Readable.from(body ? [Buffer.from(body)] : [])
   req.method = method
   req.url = url
@@ -106,7 +118,7 @@ function call(method, url, body, requestHeaders = body ? { "content-type": "appl
     get destroyed() { return false },
     get headersSent() { return false },
   }
-  return handler(req, res).then(() => {
+  return handler(req, res, peer).then(() => {
     const buffer = Buffer.concat(chunks)
     const text = buffer.toString("utf8")
     return { status: status || res.statusCode, body: text, buffer, headers }
@@ -118,11 +130,38 @@ try {
   if (created.status !== 200 && created.status !== 201) {
     throw new Error(`创建作品失败 ${created.status} ${created.body}`)
   }
-  const listed = await call("GET", "/yanfield/api/novels")
+  const shelf = "/yanfield/api/novels"
+  const lifetime = new AbortController()
+  const peer = { id: "fixture", signal: lifetime.signal }
+  connection = { admit: () => { throw new Error("unexpected second admission") } }
+  assert.equal((await call("GET", shelf, undefined, {}, peer)).status, 200)
+  lifetime.abort()
+  assert.equal((await call("GET", shelf, undefined, {}, peer)).status, 401)
+  assert.equal((await call("GET", shelf, undefined, { "x-peer-id": peer.id })).status, 403)
+  connection = {
+    admit: req => req.headers.cookie === "session=fixture" && req.method === "GET" && req.url === shelf
+      ? { peer: { id: "fixture", signal: new AbortController().signal } }
+      : { rejection: 401 },
+  }
+  const listed = await call("GET", shelf, undefined, { cookie: "session=fixture" })
   const payload = JSON.parse(listed.body)
   if (listed.status !== 200 || !Array.isArray(payload.items) || payload.items.length < 1) {
     throw new Error(`书架没有读回来 ${listed.status} ${listed.body}`)
   }
+  assert.equal((await call("GET", shelf)).status, 401)
+  for (const status of [401, 403, 503]) {
+    connection = { ...legacyConnection, admit: () => ({ rejection: status }) }
+    const denied = await call("GET", shelf)
+    assert.equal(denied.status, status)
+    assert.deepEqual(JSON.parse(denied.body), { error: "未授权" })
+  }
+  for (const invalid of [undefined, {}, { admit: () => ({}) }, { admit: () => ({ peer: {} }) }, { admit: () => { throw new Error("offline") } }]) {
+    connection = invalid
+    assert.equal((await call("GET", shelf)).status, 403)
+  }
+  connection = { requestRejection: () => 401 }
+  assert.equal((await call("GET", shelf)).status, 401)
+  connection = legacyConnection
   const novel = payload.items.find((item) => item.title === "插件烟测")
   assert.ok(novel, "书架应包含新建作品")
 

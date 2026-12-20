@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { setHarnessBridge, type HarnessAccountBalance, type HarnessBridge, type HarnessModel, type HarnessRouteOption, type HarnessStreamInput } from "./yanfield/lib/ai/harness-bridge"
-import { handleHttp } from "./http"
+import { handleHttp, type AdmittedPeer } from "./http"
 import { setPluginDbPath } from "./yanfield/lib/db"
 
 export const name = "dsh-yanfield"
@@ -408,10 +408,11 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
 }
 
 export function createHttpHandler(ctx: { get?: (name: string) => unknown }) {
-  return (req: NodeRequest, res: NodeResponse) => handleHttp(ctx, req, res, PREFIX)
+  return (req: NodeRequest, res: NodeResponse, peer?: AdmittedPeer) =>
+    handleHttp(ctx, req, res, PREFIX, peer)
 }
 
-export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; inject?: (deps: string[], fn: (scoped: { llm?: LlmLike; get?: (name: string) => unknown }) => void) => void; get?: (name: string) => unknown; webServer?: { register: (route: { kind: string; path: string; handler: (req: NodeRequest, res: NodeResponse) => unknown }) => () => void }; llm?: LlmLike }, config?: PluginConfig): void {
+export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; inject?: (deps: string[], fn: (scoped: { llm?: LlmLike; get?: (name: string) => unknown }) => void) => void; get?: (name: string) => unknown; webServer?: { register: (route: { kind: string; path: string; auth: "required"; handler: ReturnType<typeof createHttpHandler> }) => () => void }; llm?: LlmLike }, config?: PluginConfig): void {
   const resolved = config ?? {}
   prepareDatabase(resolved)
   setHarnessBridge(createBridge(ctx, resolved))
@@ -426,7 +427,7 @@ export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; 
   const handler = createHttpHandler(ctx)
   if (ctx.webServer && typeof ctx.effect === "function") {
     ctx.effect(
-      () => ctx.webServer!.register({ kind: "prefix", path: PREFIX, handler }),
+      () => ctx.webServer!.register({ kind: "prefix", path: PREFIX, auth: "required", handler }),
       "dsh-yanfield: /yanfield routes",
     )
   }
