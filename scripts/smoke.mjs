@@ -692,6 +692,17 @@ try {
     assert.equal(recovered.status, "complete")
     const denied = await agentRun("Review only", [search, reply], { ...context, context: { outlineOnly: true } })
     assert.equal(denied.steps[0].status, "error")
+    const beyondEnd = await agentRun("Check the chapter directory", [
+      tool("search", { kind: "chapter", query: "第三回" }),
+      messages => {
+        const result = lastTool(messages)
+        assert.equal(result.total, 0)
+        assert.equal(result.chapterCount, 2)
+        assert.equal(result.nextOffset, null)
+        return reply
+      },
+    ], { novelId: testBook.id })
+    assert.equal(beyondEnd.status, "complete")
     const repeatedText = await create("Landing", "<p>放下跳板，又放下跳板。</p>")
     const more = await agentRun("Find all references", [
       tool("search", { kind: "chapter", match: "content", query: "放下跳板", limit: 2 }), messages => {

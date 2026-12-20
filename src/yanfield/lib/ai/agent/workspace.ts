@@ -192,7 +192,9 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         : row
     })
     const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.length > 1
-    return { items, total: matches.length, match, ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
+    return { items, total: matches.length, match,
+      ...(kind === "chapter" && !matches.length ? { chapterCount: chapters.length } : {}),
+      ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
       nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
