@@ -92,6 +92,8 @@ chrome --headless=new --no-sandbox --disable-gpu --disable-crash-reporter \
 
 ## 七、发布检查清单
 
+同步维护两份 README 的最近更新，保留最近三条。用作者能看懂的话说明变化，未发布功能标明开发中并链接 PR，发布时换成版本号和发布说明。
+
 日常 push 和 PR 只运行 CI。版本号在 PR 里改好（不要在合并后的 `main` 上补）：
 
 ```bash

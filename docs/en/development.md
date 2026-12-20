@@ -92,6 +92,8 @@ For interaction (clicks, waiting on streaming output) drive CDP directly: connec
 
 ## 7. Release checklist
 
+Keep the three most recent updates in both READMEs. Describe what changes for writers. Mark unreleased work as in development and link its PR. Replace the PR link with the version and release notes when it ships.
+
 Branch pushes and PRs run CI. Bump the version in the PR itself (never on `main` after the fact):
 
 ```bash

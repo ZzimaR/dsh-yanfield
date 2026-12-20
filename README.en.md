@@ -8,13 +8,21 @@
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**Fix the ticket. Keep the last line.** Chapter one says 7:30, but the ticket in chapter two says 6:30.
+**How did the handwheel get from the gangway into her pocket?**
 
-<img src="docs/screenshots/en-review-ticket.gif" width="960" alt="The author accepts a correction to the train time, reverts a suggested change to the last line, and confirms the review.">
+Explore the characters and clues in *The Tide Mark*, check the archive for chapter 7, then review two edits to chapter 8.
 
-<sub>12 seconds · Recorded locally with sample prose and scripted replies · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
+<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The author checks the archive, keeps the action of retrieving the handwheel, restores a line about the pontoon, and checks progress on the book.">
+
+<sub>About 28 seconds · Eight chapters · Recorded locally with scripted replies · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
 
 </div>
+
+## Recent updates
+
+- **[In development · #28](https://github.com/ZzimaR/dsh-yanfield/pull/28)** The assistant can search your manuscript and check quotes. Edits to the same chapter in one task build on the latest draft.
+- **[0.2.8](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.8) · Dec 20** Fixed an authentication issue that kept some DSH 0.3 users from opening their shelves.
+- **[0.2.7](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.7) · Dec 17** Improved multi-chapter writing and review. Switch between generated drafts to revisit an earlier version.
 
 ## Install
 

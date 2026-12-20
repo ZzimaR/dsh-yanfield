@@ -8,13 +8,21 @@
 
 [English](README.en.md) · [安装](#安装) · [功能手册](docs/features.md) · [常见问题](docs/faq.md) · [反馈](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**车票时间改了，最后一句对白留下。** 第一章约的是七点半，第二章的车票却写成了六点半。
+**手轮明明卡在跳板里，下一章怎么到了裤兜里？**
 
-<img src="docs/screenshots/review-ticket.gif" width="960" alt="助手对照两章提出两处修改。作者保留票面时间的修正，还原结尾对白，再确认写入。">
+跟着《退潮线》翻看人物和伏笔，查第七章档案，再逐段审阅第八章的两处修改。
 
-<sub>约 12 秒 · 本地写作台实录，示例书稿与预设回复 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
+<img src="docs/screenshots/tide-mark.gif" width="960" alt="在八章小说《退潮线》中查设定和故事档案，保留取回手轮的动作，还原描写趸船下沉的原句，确认后查看全书进度。">
+
+<sub>约 27 秒 · 8 章，约 1.3 万字 · 本地写作台实录，助手使用预设回复 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
 
 </div>
+
+## 最近更新
+
+- **[开发中 · #28](https://github.com/ZzimaR/dsh-yanfield/pull/28)**　助手可以在全书检索原句、核对引文。同一任务连续修改一章时，后一次修改会接着上一版候选继续。
+- **[0.2.8](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.8) · 12 月 20 日**　修复 DSH 0.3 中部分用户打开书架时的鉴权问题。
+- **[0.2.7](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.7) · 12 月 17 日**　改进多章写作和候选审阅，切换版本时可以找回上一次生成的草稿。
 
 ## 安装
 

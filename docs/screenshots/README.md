@@ -10,8 +10,8 @@ Screenshots in this directory are used by the READMEs and docs. The `en-*` files
 | `en-editor.png` | Three-column writing desk in English: contents, prose, AI panel |
 | `en-editor-dark.png` | The current English writing desk in the night-sail theme |
 | `en-settings.png` | Settings → Model services in English, with an example custom DSH route |
-| `review-ticket.gif` | Chinese editor recording. Keep the ticket correction and revert the proposed ending. |
-| `en-review-ticket.gif` | English editor recording of the same review workflow with an English sample. |
+| `tide-mark.gif` | Chinese walkthrough of 退潮线. Browse the codex and archives, review two edits, and check book progress. |
+| `en-tide-mark.gif` | The same workflow with an English adaptation, The Tide Mark, in the night-sail theme. |
 | `yanfield-in-dsh.gif` | 24-second DSH walkthrough (recorded in Chinese): shelf, desk, outline, codex, archives, context preview, reviewing and reverting an example edit, model routes |
 | `install-in-dsh.gif` | 14-second walkthrough of **Plugins → Add plugin** at 1440×900, recorded in an isolated DSH 0.2.2-rc.5 profile in Chinese with the light theme |
 | `install-in-dsh.png` | Still from the installation walkthrough for the website's reduced-motion view |
@@ -32,7 +32,7 @@ Notes:
 - The refreshed screenshots make no model requests and contain no account credentials, real manuscripts, or personal account balances.
 - Static screenshots are captured at 1440×900 and cropped to the panel area.
 - Regenerate static screenshots at the same size and theme, and keep them under 300 KB.
-- 两段车票改稿动图使用临时书库和模拟宿主录制真实插件界面，示例回复由脚本提供。每段约 12 秒，画面为 1380×850。模型和用量仅作演示。
-- The two 1380×850 ticket demos show the built plugin running in a local test host for about 12 seconds each. They use a temporary library, scripted replies, and simulated usage. No model requests were made.
+- 《退潮线》两段演示使用临时书库和模拟宿主录制真实插件界面。中文为八章测试稿，英文为八章改写。动图 1200×750，25 fps，约 27–28 秒，模型回复与用量为演示数据。
+- The Tide Mark demos use the built plugin in a local test host with an isolated library, eight sample chapters, scripted replies, and simulated usage. Each 1200×750 GIF runs for about 27–28 seconds at 25 fps. No model calls were made during recording.
 - The full tour and installation GIFs keep the DSH sidebar visible and include captions. The product tour is 1440×960. The installation walkthrough is 1440×900.
 - [`screenshots.json`](../../screenshots.json) controls the marketplace gallery and its order.
