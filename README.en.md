@@ -8,13 +8,13 @@
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**How did the handwheel get from the gangway into her pocket?**
+**Huang won’t sign. How can Chaosheng prove he saw the red line?**
 
-Explore the characters and clues in *The Tide Mark*, check the archive for chapter 7, then review two edits to chapter 8.
+Watch the assistant check Chaosheng’s profile, chapter 8, and the landing notes, then pick up at “I won’t sign” in chapter 9 of *The Tide Mark*.
 
-<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The author checks the archive, keeps the action of retrieving the handwheel, restores a line about the pontoon, and checks progress on the book.">
+<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The assistant reads the character profile, the previous chapter, and the setting, identifies where to continue, and drafts three new paragraphs for review.">
 
-<sub>About 28 seconds · Eight chapters · Recorded locally with scripted replies · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
+<sub>About 36 seconds · Local plugin recording with scripted thinking cues and replies · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
 
 </div>
 

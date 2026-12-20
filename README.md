@@ -8,13 +8,13 @@
 
 [English](README.en.md) · [安装](#安装) · [功能手册](docs/features.md) · [常见问题](docs/faq.md) · [反馈](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**手轮明明卡在跳板里，下一章怎么到了裤兜里？**
+**老黄不肯签字，顾潮生怎么证明他见过那道红线？**
 
-跟着《退潮线》翻看人物和伏笔，查第七章档案，再逐段审阅第八章的两处修改。
+在《退潮线》第九章，跟着写作助手查人物卡、读上一章、核对码头设定，再从「我只管收，不签字」接着写。
 
-<img src="docs/screenshots/tide-mark.gif" width="960" alt="在八章小说《退潮线》中查设定和故事档案，保留取回手轮的动作，还原描写趸船下沉的原句，确认后查看全书进度。">
+<img src="docs/screenshots/tide-mark.gif" width="960" alt="写作助手查阅顾潮生的人物卡、第八章正文和码头设定，说明从哪里接写，逐段生成《存根》的续文，交给作者审阅。">
 
-<sub>约 27 秒 · 8 章，约 1.3 万字 · 本地写作台实录，助手使用预设回复 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
+<sub>约 32 秒 · 本地插件实录，思考提示和模型回复为预设内容 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
 
 </div>
 
