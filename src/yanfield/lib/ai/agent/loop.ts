@@ -15,12 +15,13 @@ import { stageChapterDirectoryAction } from "./chapter-directory"
 import { stageChapterPair } from "./chapter-pair"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
-import { deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
+import { shiftTime } from "./clock"
+import { clockSchema, quotesSchema, deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
 import { ENTITY_LABEL, isChapterOperation, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 const labels: Record<string, string> = {
-  search: "查找相关资料", read: "读取材料", write: "准备资料改动", edit_prose: "写作与修订", delete: "准备删除资料", split_chapter: "准备拆章",
+  calculate_time: "计算时间", verify_quotes: "查证引文", search: "查找相关资料", read: "读取材料", write: "准备资料改动", edit_prose: "写作与修订", delete: "准备删除资料", split_chapter: "准备拆章",
   move_chapter: "准备移动章节", rename_chapter: "准备重命名章节", delete_chapter: "准备删除章节",
   merge_chapters: "准备合并章节", move_chapter_blocks: "准备跨章移动段落",
   organize_chapters: "准备批量整理章节",
@@ -147,8 +148,25 @@ export async function* runTools(input: {
         return { ok: false, error, availableTools: [...allowedTools] }
       }
       const raw: unknown = JSON.parse(call.input)
+      if (call.name === "calculate_time") {
+        const { times, minutes } = clockSchema.parse(raw)
+        return { ok: true, times: times.map(t => shiftTime(t, minutes)) }
+      }
+      if (call.name === "verify_quotes") {
+        return { ok: true, matches: workspace.verifyQuotes(quotesSchema.parse(raw).quotes) }
+      }
       if (call.name === "search") {
         const args = searchSchema.parse(raw)
+        if (args.match === "author-history" || args.match === "content") {
+          if (args.match === "content" && args.kind !== "chapter") throw new Error("正文检索请选择章节")
+          const result = workspace.searchText(args)
+          if (args.match === "content") {
+            const ids = new Set(result.hits.map(hit => hit.id))
+            step.targets = workspace.chapters.filter(({ chapter }) => ids.has(chapter.id)).slice(0, 6)
+              .map(({ chapter }) => ({ kind: "chapter", id: chapter.id, title: chapter.title }))
+          }
+          return { ok: true, match: args.match, ...result }
+        }
         if (args.query?.trim() && !args.kind) {
           step.status = "error"
           step.detail = "搜索关键词时请选择资料类型"
@@ -480,6 +498,7 @@ export async function* runTools(input: {
         retryOnly: retryOnly ? run.failedItems : undefined,
         memory: run.shortenedContext && run.changes.length ? taskMemory(run).proposals : undefined,
         remainingChapterReads: required ? unread() : undefined,
+        repeatedLookup: repeatedReads ? "连续两轮读取结果相同，再重复将停止。可利用已有证据继续任务，或调整检索范围。" : undefined,
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
         replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
       }),
@@ -564,7 +583,7 @@ export async function* runTools(input: {
       }
       checkpoint()
       yield { type: "agent", run }
-      if (call.name === "read" || call.name === "search") {
+      if (call.name === "read" || call.name === "search" || call.name === "calculate_time" || call.name === "verify_quotes") {
         failedLookup ||= step.status === "error" || (call.name === "read" && result.missing === true && !result.canWrite && !result.chapterId)
         readBatch.push(JSON.stringify([call.name, call.input, result]))
       }

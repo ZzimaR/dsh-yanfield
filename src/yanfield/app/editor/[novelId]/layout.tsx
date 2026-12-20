@@ -1,6 +1,4 @@
-import type { Metadata } from "next";
-
-export const metadata: Metadata = {
+export const metadata = {
   title: "写作台",
   description: "三栏沉浸写作台：目录、正文与 AI 协作，自动保存到本地。",
 };

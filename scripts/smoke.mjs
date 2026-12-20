@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -481,6 +482,28 @@ try {
   assert.equal((await api("GET", versionRoute)).status, 404)
   assert.equal((await api("GET", `/foreshadows/${manualDeletionForeshadow.id}`)).data.plantedChapterId, null)
 
+  // A client can disconnect while the response is waiting for backpressure to clear.
+  for (const event of ["close", "error", "drain"]) {
+    const res = Object.assign(new EventEmitter(), {
+      setHeader() {}, end() { this.ended = true }, destroyed: false,
+      write() {
+        queueMicrotask(() => this.emit(event))
+        return false
+      },
+    })
+    const req = Object.assign(Readable.from([]), { method: "GET", url: shelf, headers: {} })
+    let timer
+    try {
+      await Promise.race([handler(req, res), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("response blocked after disconnect")), 2000)
+      })])
+      assert.deepEqual(res.eventNames(), [])
+      assert.equal(Boolean(res.ended), event === "drain")
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
   const selectionRun = await agentRun("Only replace the selected text", [
     tool("read", { kind: "chapter", id: chapter.id }),
@@ -631,6 +654,68 @@ try {
   ], { chapterId: repeated.id })
   assert.equal(shortDraft.incomplete, 1)
   assert.equal(shortDraft.changes[0].after.content, repeatedHtml + "<p>Short draft.</p>")
+  {
+    const testBook = (await api("POST", "/novels", { title: "Time and sources" })).data
+    const create = async (title, content) => (await api("POST", "/chapters", { novelId: testBook.id, title, content })).data
+    const early = await create("Port", "<p>下午三点差一刻，放下跳板。钥匙藏在船舱。</p>")
+    await create("Return", "<p>后来又放下跳板。</p>")
+    const context = { novelId: testBook.id, chapterId: early.id, context: { includeArchives: true } }
+    const lastTool = messages => JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
+    const search = tool("search", { kind: "chapter", match: "content", query: "放下跳板" })
+    const result = await agentRun("只审稿，不改稿。", [
+      search, messages => {
+        assert.deepEqual(lastTool(messages).hits.map(hit => hit.id), [early.id])
+        return tool("read", { kind: "chapter", id: early.id, limit: 18 })
+      }, tool("verify_quotes", { quotes: ["放下跳板", "钥匙藏在船舱"] }),
+      messages => {
+        assert.deepEqual(lastTool(messages).matches.map(m => m.chapters), [[early.id], []])
+        return tool("calculate_time", { minutes: 90, times: ["下午三点差一刻", "三点差一刻"] })
+      }, messages => {
+        assert.equal(lastTool(messages).times[0].time24, "16:15")
+        assert.equal(lastTool(messages).times[1].replacement, "四点十五分")
+        return tool("calculate_time", { minutes: -15, times: ["00:05", "bad", "晚上十二点", "十五点半"] })
+      }, messages => {
+        const { times } = lastTool(messages)
+        assert.equal(times[0].dayOffset, -1)
+        assert.equal(times[0].replacement, "23:50")
+        assert.ok(times[1].error)
+        assert.equal(times[2].time24, "23:45")
+        assert.equal(times[3].replacement, "十五点十五分")
+        return reply
+      },
+    ], context)
+    assert.equal(result.changes.length, 0)
+    const recovered = await agentRun("Find the scene", [search, search, messages => {
+      assert.match(JSON.parse(messages.at(-1).content[0].text).repeatedLookup, /重复将停止/)
+      return tool("read", { kind: "chapter", id: early.id })
+    }, reply], { ...context, context: { includeArchives: false } })
+    assert.equal(recovered.status, "complete")
+    const denied = await agentRun("Review only", [search, reply], { ...context, context: { outlineOnly: true } })
+    assert.equal(denied.steps[0].status, "error")
+    const repeatedText = await create("Landing", "<p>放下跳板，又放下跳板。</p>")
+    const more = await agentRun("Find all references", [
+      tool("search", { kind: "chapter", match: "content", query: "放下跳板", limit: 2 }), messages => {
+        assert.equal(lastTool(messages).nextOffset, 2)
+        return tool("search", { kind: "chapter", match: "content", query: "放下跳板", offset: 2 })
+      }, messages => {
+        assert.deepEqual(lastTool(messages).hits.map(hit => hit.chapterNumber), [3, 3])
+        assert.equal(lastTool(messages).nextOffset, null)
+        return reply
+      },
+    ], { novelId: testBook.id })
+    assert.deepEqual(more.steps[1].targets.map(t => t.id), [repeatedText.id])
+    const session = async () => (await api("POST", "/chat/sessions", { novelId: testBook.id, agentId: "supervisor" })).data.id
+    const sessionId = await session()
+    await agentRun("请保留渡船的名字", [reply], { ...context, sessionId })
+    const history = tool("search", { match: "author-history", query: "渡船" })
+    for (const id of [sessionId, await session()]) {
+      await agentRun("Check earlier instructions", [history, messages => {
+        assert.equal(lastTool(messages).hits.length, id === sessionId ? 1 : 0)
+        return reply
+      }], { ...context, sessionId: id })
+    }
+  }
+
   const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
   const importedCards = await agentRun(cardImport, [
     (messages, tools) => {
@@ -639,7 +724,7 @@ try {
       assert.equal(current.history[0].content, "不要动设定，只改第一章正文。")
       assert.equal(current.previousCandidates.length, 1)
       assert.deepEqual(tools.map(tool => tool.name), [
-        "search", "read", "write", "edit_prose", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters", "delete",
+        "search", "calculate_time", "verify_quotes", "read", "write", "edit_prose", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters", "delete",
       ])
       for (const tool of tools) {
         assert.equal(tool.parameters.type, "object", `${tool.name} must declare object parameters for OpenAI-compatible servers`)

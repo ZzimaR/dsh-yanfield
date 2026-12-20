@@ -65,6 +65,8 @@ Writing features:
 
 ## 6. AI assistant
 
+Try “When does the ferry leave? Quote two earlier passages” or “The bus now leaves half an hour later. Check the timeline.” The assistant can search saved prose through the current chapter (the whole book if no chapter is selected), look up your recent messages in this conversation, check quotes against passages it has read, and shift clock times. It chooses tools as needed. A search snippet covers only part of a chapter. Time calculations alone cannot determine which events should move together. You still review prose changes before saving them.
+
 ### Multi-chapter review
 
 Choose **Skills → Multi-chapter review** or enter `/review 1-3 Check character and timeline continuity`. Use book-wide numbering. The range includes both endpoints and allows up to 10 chapters. Turn off **Use outlines only** and include the review focus in the command.

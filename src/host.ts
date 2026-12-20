@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { setHarnessBridge, type HarnessAccountBalance, type HarnessBridge, type HarnessModel, type HarnessRouteOption, type HarnessStreamInput } from "./yanfield/lib/ai/harness-bridge"
-import { handleHttp, type AdmittedPeer } from "./http"
+import { handleHttp, type AdmittedPeer, type NodeRequest, type NodeResponse } from "./http"
 import { setPluginDbPath } from "./yanfield/lib/db"
 
 export const name = "dsh-yanfield"
@@ -435,21 +435,3 @@ export function apply(ctx: { effect?: (fn: () => void, label?: string) => void; 
 
 export { randomUUID }
 export default { name, inject: ["webServer", "connection"], apply }
-
-interface NodeRequest {
-  method?: string
-  url?: string
-  headers: Record<string, string | string[] | undefined>
-  [Symbol.asyncIterator]?: () => AsyncIterator<Buffer>
-}
-
-interface NodeResponse {
-  statusCode: number
-  setHeader: (name: string, value: string | number | readonly string[]) => void
-  write: (chunk: Buffer) => boolean
-  end: (chunk?: Buffer | string) => void
-  on: (event: string, listener: () => void) => void
-  headersSent?: boolean
-  destroyed?: boolean
-  flushHeaders?: () => void
-}

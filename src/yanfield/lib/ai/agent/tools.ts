@@ -4,7 +4,7 @@ import { patchSchemas } from "./schema"
 export const cardKinds = ["character", "world", "location", "foreshadow"] as const
 const outlineKinds = ["blueprint", "outline", "volume-outline"] as const
 const id = z.string().min(1)
-const reason = z.string().min(1).describe("Exact operative words from the current author message, not from history, source material or a negative instruction")
+const reason = z.string().min(1).describe("Quote the current author request authorizing this change.")
 const evidence = z.array(z.strictObject({
   field: id,
   sourceId: id.describe("Chapter or prose candidate ID from read. For newly staged prose, use its changeId."),
@@ -27,10 +27,17 @@ export const itemSchema = z.discriminatedUnion("kind", [
     sourceChapterId: id.optional().describe("When deriving a blueprint from a chapter, pass the chapter ID after reading its entire text."),
   }),
 ])
+export const clockSchema = z.strictObject({
+  minutes: z.number().int().min(-525600).max(525600).describe("Signed offset in minutes."),
+  times: z.array(z.string().trim().min(1).max(24)).min(1).max(32),
+})
+export const quotesSchema = z.strictObject({
+  quotes: z.array(z.string().trim().min(1).max(360)).min(1).max(12),
+})
 export const searchSchema = z.strictObject({
   kind: z.enum(["chapter", ...cardKinds]).optional().describe("Omit for a brief book and chapter overview."),
-  query: z.string().optional().describe("Search a title or alias. Requires kind."),
-  match: z.enum(["title", "title-or-summary"]).default("title").describe("Use title-or-summary for a topic that spans several cards. Keep title for exact-name checks."),
+  query: z.string().optional().describe("Literal search term."),
+  match: z.enum(["title", "title-or-summary", "content", "author-history"]).default("title").describe("Use content for saved chapter text or author-history for recent author messages in this conversation."),
   offset: z.number().int().min(0).max(100000).default(0),
   limit: z.number().int().min(1).max(60).default(30),
 })
@@ -69,7 +76,7 @@ export const proseSchema = z.discriminatedUnion("mode", [
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),
     insert: z.strictObject({ placement: z.enum(["end", "before", "after"]), anchorId: id.optional() }).optional()
-      .describe("Required for new chapters. End appends; before/after requires anchorId."),
+      .describe("Required for new chapters. Use end for the next chapter, before/after with anchorId to insert."),
   }),
 ])
 export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id, reason })
@@ -124,17 +131,19 @@ export const organizeChaptersSchema = z.strictObject({
 })
 
 const definitions = {
-  search: [searchSchema, "Find chapters or cards by title or alias. For a topic or series that spans several cards, search summaries using match=title-or-summary, then read the matching cards. Omit kind and query for the book overview."],
+  search: [searchSchema, "Find chapters and cards by title, alias or summary. Omit kind and query for a book overview."],
+  calculate_time: [clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
+  verify_quotes: [quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
   read: [readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
   write: [writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
-  edit_prose: [proseSchema, "Stage prose for review. Patch only replaces an exact unique excerpt within one paragraph. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Selection needs an editor selection, append preserves prior prose, and rewrite is for new prose or a requested full rewrite."],
-  split_chapter: [splitChapterSchema, "Stage a chapter split as one review item. Read the saved source chapter first, then quote the start of the first paragraph of the second half. This preserves the original paragraphs and puts the second half immediately after the source. When repairing a partial split, read and reuse the already saved second half."],
-  move_chapter: [moveChapterSchema, "Stage moving a saved chapter immediately before or after another saved chapter, including across volumes. Read both chapters first. Include title only if the author also requested a rename."],
+  edit_prose: [proseSchema, "Stage prose for review. Patch only replaces an exact unique excerpt within one paragraph. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
+  split_chapter: [splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
+  move_chapter: [moveChapterSchema, "Move a chapter before or after another. Read both first."],
   rename_chapter: [renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],
-  delete_chapter: [deleteChapterSchema, "Stage deleting one saved chapter only when the author explicitly requests deleting the entire chapter. Read it first. The review lists the outline and versions to delete and the archives, conversations, and foreshadowing entries to unlink. Report the chapter as pending until confirmed."],
-  merge_chapters: [mergeChaptersSchema, "Stage merging two adjacent saved chapters in the same volume. Read both. Keep their prose and formatting in order, retain the first chapter and remove the second. Only set a new title if requested. Use this instead of rewriting prose or deleting a chapter separately."],
-  move_chapter_blocks: [moveChapterBlocksSchema, "Stage moving a continuous block range between two saved chapters as one review item. Read both first. Use edge and count for first or last N paragraphs, or quote unique block starts. Both chapters remain. Use this instead of separate prose edits."],
-  organize_chapters: [organizeChaptersSchema, "Stage related chapter repairs, ordering, titles, summaries, inline edits and opening/closing transitions in one volume. Later calls in the same run update the same proposal. Use chapter IDs from search. For duplicateTailIn, the server compares saved paragraphs and trims only the source. Read every page before writing a summary. Use transition to add a bridge paragraph without rewriting existing prose."],
+  delete_chapter: [deleteChapterSchema, "Stage deletion only for an explicit request to delete the whole chapter. Read it first."],
+  merge_chapters: [mergeChaptersSchema, "Merge adjacent chapters in one volume in order, keeping the first ID and formatting."],
+  move_chapter_blocks: [moveChapterBlocksSchema, "Move consecutive paragraphs between chapters, preserving both chapters."],
+  organize_chapters: [organizeChaptersSchema, "Stage related changes in one volume. Use duplicateTailIn to trim a duplicated ending or transition for a bridge. Read all pages for a summary. Later calls update the same proposal."],
   delete: [deleteSchema, "Stage deletion of one entire saved card, only when explicitly requested. Read the card first."],
 } as const
 

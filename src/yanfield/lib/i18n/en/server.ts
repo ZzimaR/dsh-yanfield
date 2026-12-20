@@ -10,6 +10,9 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "请取消选区后再检索正文": "Clear the selection before searching the manuscript.",
+  "正文检索请选择章节": "Select chapters to search manuscript text.",
+  "请输入 1 到 120 个字符的检索词": "Enter a search term of 1 to 120 characters.",
   "生成结果混入其他章节或标题，请单独重试本章": "The output included another chapter or a heading. Retry this chapter separately.",
   "候选版本已变化，请刷新后重试": "The draft changed. Refresh and try again.",
   "没有可单独重试的失败项": "There are no failed items available to retry separately.",

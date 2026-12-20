@@ -465,7 +465,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     if (!next || previous?.run.id !== next.run.id || previous.changeId !== next.changeId) {
       const change = next?.run.changes.find(item => item.id === next.changeId && item.state === "pending");
       const section = change && chapterReviewSections(change)[0];
-      setReviewTarget(section || undefined);
+      setReviewTarget(section ? { ...section, changeId: change.id } : undefined);
     }
     reviewRef.current = next;
     setReviewState(next);

@@ -484,6 +484,8 @@ export const ai: Record<string, TranslateValue> = {
   "正在加载资料…": "Loading material…",
   "正在理解任务…": "Understanding the task…",
   "查看作品进度": "Review book progress",
+  "计算时间": "Calculate times",
+  "查证引文": "Verify quotes",
   "查找相关资料": "Find related material",
   "读取材料": "Read material",
   "准备资料改动": "Prepare note changes",

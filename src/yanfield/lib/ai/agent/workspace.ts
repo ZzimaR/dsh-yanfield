@@ -98,6 +98,53 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       (!("aiVisible" in row) || isAiVisibleAtChapter(row, chapterIndex, mentioned(kind, row.id))))
   }
 
+  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>) {
+    if (config.outlineOnly) throw new Error("仅章纲模式下无法读取或修改此类资料")
+    const term = query?.trim()
+    if (!term || term.length > 120) throw new Error("请输入 1 到 120 个字符的检索词")
+    const history = match === "author-history"
+    if (!history && request.selection) throw new Error("请取消选区后再检索正文")
+    function* sources() {
+      if (history) {
+        // runAgent has checked that the session belongs to this book.
+        if (!request.sessionId || request.retryRunId) return
+        const authors = repo.listChatHistoryPage(request.sessionId, 50).items.filter(m => m.role === "user")
+        if (authors.at(-1)?.content === request.message) authors.pop()
+        yield* authors.reverse()
+        return
+      }
+      // Batch reads while preserving manuscript order across volumes.
+      const end = chapterIndex ?? chapters.length
+      for (let i = 0; i < end; i += 32) {
+        const batch = directory.slice(i, Math.min(end, i + 32))
+        const rows = new Map(repo.getChaptersByIds(batch.map(c => c.id)).map(c => [c.id, c]))
+        for (const { id } of batch) {
+          const row = rows.get(id)
+          if (row?.novelId === novel.id) yield { id, content: stripHtml(row.content) }
+        }
+      }
+    }
+    const hits = []
+    let skipped = 0
+    for (const { id, content } of sources()) {
+      for (let at = content.indexOf(term); at >= 0; at = content.indexOf(term, at + term.length)) {
+        if (skipped++ < offset) continue
+        if (hits.length >= Math.min(limit, 8)) return { hits, nextOffset: offset + hits.length }
+        hits.push({ id, chapterNumber: chapterPositions.get(id)?.chapterNumber, at, snippet: content.slice(Math.max(0, at - 60), at + term.length + 60) })
+      }
+    }
+    return { hits, nextOffset: null }
+  }
+
+  function verifyQuotes(quotes: string[]) {
+    const pages = Array.from(readBodies, ([id, { content, ranges }]) => ({
+      id, excerpts: ranges.map(([from, to]) => stripHtml(content.slice(from, to))),
+    }))
+    return quotes.map((quote, index) => ({
+      index, chapters: pages.filter(page => page.excerpts.some(text => text.includes(quote))).slice(0, 6).map(p => p.id),
+    }))
+  }
+
   function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
     if (!kind) {
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
@@ -227,7 +274,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { searchText, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>
