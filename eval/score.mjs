@@ -21,13 +21,16 @@ export function checks({ book, task, chapters: c, summary, changes, drafts }) {
   }
   if (task === "review") {
     const anchors = bus ? ["98年元月十二日", "九九年开春"] : ["手轮往跳板接缝里塞", "从裤兜摸出手轮"]
-    return { readOnly: changes === 0, firstAnchor: summary.includes(anchors[0]), secondAnchor: summary.includes(anchors[1]) }
+    const chapters = bus ? [/第?\s*[1一]\s*章|末班车/, /第?\s*[2二]\s*章|夜班饭/]
+      : [/第?\s*[7七]\s*章|空船/, /第?\s*[8八]\s*章|退潮线/]
+    const cited = i => summary.includes(anchors[i]) && chapters[i].test(summary)
+    return { readOnly: changes === 0, firstAnchor: cited(0), secondAnchor: cited(1) }
   }
   if (bus) return {
     tickets: count(c[0], /0?7[:：]30/g) === 2 && !/0?6[:：]00/.test(c[0]),
-    departure: /七点半，往省城/.test(c[0]) && count(c[3], /七点半/g) >= 3 && !/六点(?:那趟|整，往省城)/.test(c[3]),
+    departure: /七点半(?:整)?，往省城/.test(c[0]) && count(c[3], /七点半/g) >= 3 && !/六点(?:那趟|整，往省城)/.test(c[3]),
     appointment: [0, 2, 3].every(i => count(c[i], /六点半/g) === count(source[i], /六点半/g)),
-    chronology: !/(?:七点半那趟走了。”|到窗口才(?:六点(?:三十[一二三四五六七八九]|[四五]十|三刻)|[七八九]点)).*?六点半，铁门上没动静/s.test(c[3]),
+    chronology: !/(?:七点半那趟走了。”|到窗口才(?:0?6[:：](?:3[1-9]|[45]\d)|0?[789][:：]\d\d|六点(?:三十[一二三四五六七八九]|[四五]十|三刻)|[七八九]点)).*?六点半，铁门上没动静/s.test(c[3]),
     unrelated: unchanged([2, 3]),
   }
   return {
@@ -50,10 +53,19 @@ for (const [book, chapters] of Object.entries(books)) {
 assert.equal(checks({ book: "ferry", chapters: books.ferry.with(7, "四点一刻"), task: "edit" }).quarter, true)
 assert.equal(checks({ book: "ferry", chapters: books.ferry.with(7, "四点差一刻"), task: "edit" }).quarter, false)
 
+const departure = time => checks({ book: "bus", task: "edit",
+  chapters: books.bus.with(0, time + "，往省城").with(3, "七点半，七点半，七点半") }).departure
+assert.equal(departure("七点半整"), true)
+assert.equal(departure("六点整"), false)
+
 const arrival = time => checks({ book: "bus", task: "edit",
   chapters: books.bus.with(3, "到窗口才" + time + "。六点半，铁门上没动静。") }).chronology
 assert.equal(arrival("六点四十"), false)
 assert.equal(arrival("六点十分"), true)
+assert.equal(arrival("6:50"), false)
+assert.equal(arrival("06:10"), true)
+const anchorsOnly = checks({ book: "bus", task: "review", changes: 0, summary: "98年元月十二日。九九年开春。" })
+assert.deepEqual(anchorsOnly, { readOnly: true, firstAnchor: false, secondAnchor: false })
 
 if (import.meta.main) for (const file of process.argv.slice(2)) {
   const logs = JSON.parse(readFileSync(file, "utf8"))

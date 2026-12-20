@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-[代领](bus.md) and [退潮线](ferry.md) contain four and eight chapters. Each task starts from a fresh copy. The 24 checks cover schedule edits, unchanged appointments and flashbacks, unrelated chapters, read-only reviews with two textual anchors, and a single new chapter with the requested title and nonempty prose. Review length, plot, quotation context, and writing quality manually.
+[代领](bus.md) and [退潮线](ferry.md) contain four and eight chapters. Each task starts from a fresh copy. The 24 checks cover schedule edits, unchanged appointments and flashbacks, unrelated chapters, read-only reviews with two textual anchors and chapter references, and a single new chapter with the requested title and nonempty prose. Check the length, plot, attribution of quotes to chapters, and writing quality manually.
 
 `npm test` runs local tests, including fixture checks and scoring controls, without paid model calls.
 
