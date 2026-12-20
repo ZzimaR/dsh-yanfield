@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { Readable } from "node:stream"
+import { hostRequest } from "../scripts/host-request.mjs"
 import assert from "node:assert/strict"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -55,32 +55,7 @@ const ctx = {
 plugin.apply(ctx)
 const handler = host.createHttpHandler(ctx)
 
-function call(method, url, body) {
-  const req = Readable.from(body ? [Buffer.from(body)] : [])
-  req.method = method
-  req.url = url
-  req.headers = body ? { "content-type": "application/json" } : {}
-  const chunks = []
-  let status = 0
-  const res = {
-    statusCode: 0,
-    setHeader() {},
-    write(chunk) { chunks.push(Buffer.from(chunk)); return true },
-    end(chunk) {
-      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
-      status = this.statusCode
-    },
-    on() {},
-    off() {},
-    get destroyed() { return false },
-    get headersSent() { return false },
-  }
-  return handler(req, res).then(() => ({
-    status: status || res.statusCode,
-    body: Buffer.concat(chunks).toString("utf8"),
-  }))
-}
-
+const call = (...args) => hostRequest(handler, ...args)
 
 async function api(method, route, body) {
   const result = await call(method, "/yanfield/api" + route, JSON.stringify(body))

@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import * as repo from "@/lib/repo"
 import { insertionDraftOffset, parseChapterSequence } from "@/lib/editor/chapter-label"
 import type { AgentChange, AgentRun, ChapterInsertion } from "./types"

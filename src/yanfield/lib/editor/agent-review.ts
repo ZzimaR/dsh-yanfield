@@ -59,6 +59,21 @@ export function updateAgentReview(current: AgentReviewState | null, run: AgentRu
   return { ...current, run };
 }
 
+type ReviewSource = { key: string; before: string; after: string }
+export type ReviewChoices = Record<string, { before: string; after: string; decisions: Record<string, boolean> }>
+
+// IDs identify the original paragraph, so two different rewrites can share them.
+export function retainReviewChoices(choices: ReviewChoices, scopes: ReviewSource[]): ReviewChoices {
+  let next = choices
+  for (const [key, source] of Object.entries(choices)) {
+    const scope = scopes.find(section => section.key === key)
+    if (scope && scope.before === source.before && scope.after === source.after) continue
+    if (next === choices) next = { ...choices }
+    delete next[key]
+  }
+  return next
+}
+
 /** Empty/new chapters are one review unit, while commits keep the original diff IDs. */
 export function reviewUnits(before: string, after: string) {
   const diff = diffBlocks(before, after);

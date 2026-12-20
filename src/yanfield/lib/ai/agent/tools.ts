@@ -131,25 +131,31 @@ export const organizeChaptersSchema = z.strictObject({
 })
 
 const definitions = {
-  search: [searchSchema, "Find chapters and cards by title, alias or summary. Omit kind and query for a book overview."],
-  calculate_time: [clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
-  verify_quotes: [quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
-  read: [readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
-  write: [writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
-  edit_prose: [proseSchema, "Stage prose for review. Patch only replaces an exact unique excerpt within one paragraph. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
-  split_chapter: [splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
-  move_chapter: [moveChapterSchema, "Move a chapter before or after another. Read both first."],
-  rename_chapter: [renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],
-  delete_chapter: [deleteChapterSchema, "Stage deletion only for an explicit request to delete the whole chapter. Read it first."],
-  merge_chapters: [mergeChaptersSchema, "Merge adjacent chapters in one volume in order, keeping the first ID and formatting."],
-  move_chapter_blocks: [moveChapterBlocksSchema, "Move consecutive paragraphs between chapters, preserving both chapters."],
-  organize_chapters: [organizeChaptersSchema, "Stage related changes in one volume. Use duplicateTailIn to trim a duplicated ending or transition for a bridge. Read all pages for a summary. Later calls update the same proposal."],
-  delete: [deleteSchema, "Stage deletion of one entire saved card, only when explicitly requested. Read the card first."],
-} as const
+  search: ["lookup", "查找相关资料", searchSchema, "Find chapters and cards by title, alias or summary. Content hits include at for read.offset. Omit kind and query for a book overview."],
+  calculate_time: ["helper", "计算时间", clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
+  verify_quotes: ["helper", "查证引文", quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
+  read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
+  write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
+  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch only replaces an exact unique excerpt within one paragraph. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
+  split_chapter: ["write", "准备拆章", splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
+  move_chapter: ["write", "准备移动章节", moveChapterSchema, "Move a chapter before or after another. Read both first."],
+  rename_chapter: ["write", "准备重命名章节", renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],
+  delete_chapter: ["write", "准备删除章节", deleteChapterSchema, "Stage deletion only for an explicit request to delete the whole chapter. Read it first."],
+  merge_chapters: ["write", "准备合并章节", mergeChaptersSchema, "Merge adjacent chapters in one volume in order, keeping the first ID and formatting."],
+  move_chapter_blocks: ["write", "准备跨章移动段落", moveChapterBlocksSchema, "Move consecutive paragraphs between chapters, preserving both chapters."],
+  organize_chapters: ["write", "准备批量整理章节", organizeChaptersSchema, "Stage related changes in one volume. Use duplicateTailIn to trim a duplicated ending or transition for a bridge. Read all pages for a summary. Later calls update the same proposal."],
+  delete: ["write", "准备删除资料", deleteSchema, "Stage deletion of one entire saved card, only when explicitly requested. Read the card first."],
+} as const satisfies Record<string, readonly ["lookup" | "helper" | "write", string, z.ZodType, string]>
 
 export type ToolName = keyof typeof definitions
+export function toolInfo(name: string) {
+  if (!Object.hasOwn(definitions, name)) return
+  const [role, label] = definitions[name as ToolName]
+  return { role, label }
+}
+
 export const agentTools = (Object.keys(definitions) as ToolName[]).map(name => {
-  const [schema, description] = definitions[name]
+  const [, , schema, description] = definitions[name]
   const { $schema, ...parameters } = z.toJSONSchema(schema, { target: "draft-7", io: "input" })
   if (name !== "edit_prose") return { name, description, parameters }
 

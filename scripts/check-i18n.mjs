@@ -35,10 +35,13 @@ const callRe = /\b(?:tr|t)\(\s*"((?:[^"\\]|\\.)*)"/g;
 for (const file of files) {
   if (file.includes(path.sep + "i18n" + path.sep)) continue;
   const lines = fs.readFileSync(file, "utf8").split("\n");
+  // The review panel translates server errors and step details at display time.
+  const dynamic = file.includes(path.join("lib", "ai", "agent"))
+  const pattern = dynamic ? /(?:\b(?:tr|t|ApiError|Error|TaskBudgetError)\(\s*|step\.detail\s*=\s*)"((?:[^"\\]|\\.)*)"/g : callRe
   lines.forEach((line, i) => {
     let m;
-    callRe.lastIndex = 0;
-    while ((m = callRe.exec(line))) {
+    pattern.lastIndex = 0
+    while ((m = pattern.exec(line))) {
       let key;
       try { key = JSON.parse('"' + m[1] + '"'); } catch { continue; }
       if (!key || !/[\u3400-\u9fff]/.test(key)) continue;

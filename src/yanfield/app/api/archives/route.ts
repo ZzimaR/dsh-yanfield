@@ -31,15 +31,6 @@ const ARCHIVE_FIELDS: FieldSpec = {
   model: "str",
 };
 
-const LIST_KEYS = [
-  "characterStates",
-  "settingStates",
-  "ledger",
-  "timeline",
-  "foreshadows",
-  "conflicts",
-] as const;
-
 export const GET = handle(async (request) => {
   const novelId = queryParam(request, "novelId");
   const chapterId = queryParam(request, "chapterId");
@@ -75,9 +66,9 @@ export const POST = handle(async (request) => {
   const generatedBy = pickEnum(body, "generatedBy", ["ai", "manual"] as const, "档案来源");
   if (generatedBy) input.generatedBy = generatedBy;
 
-  for (const key of LIST_KEYS) {
+  for (const key of repo.archiveListKeys) {
     const value = input[key];
-    if (value !== undefined && !Array.isArray(value)) return bad(`${key} 必须是数组`);
+    if (value !== undefined && !Array.isArray(value)) return bad("档案中的列表字段必须是数组");
   }
 
   let chapterId: string | null = null;

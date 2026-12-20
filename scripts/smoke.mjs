@@ -1,3 +1,5 @@
+import { hostRequest } from "./host-request.mjs"
+import { checkWorkspace } from "./workspace-smoke.mjs"
 import { EventEmitter } from "node:events"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -98,33 +100,7 @@ plugin.apply({
   },
 })
 
-function call(method, url, body, requestHeaders = body ? { "content-type": "application/json" } : {}, peer) {
-  const req = Readable.from(body ? [Buffer.from(body)] : [])
-  req.method = method
-  req.url = url
-  req.headers = requestHeaders
-  const chunks = []
-  let status = 0
-  const headers = {}
-  const res = {
-    statusCode: 0,
-    setHeader(name, value) { headers[name.toLowerCase()] = value },
-    write(chunk) { chunks.push(Buffer.from(chunk)); return true },
-    end(chunk) {
-      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
-      status = this.statusCode
-    },
-    on() {},
-    off() {},
-    get destroyed() { return false },
-    get headersSent() { return false },
-  }
-  return handler(req, res, peer).then(() => {
-    const buffer = Buffer.concat(chunks)
-    const text = buffer.toString("utf8")
-    return { status: status || res.statusCode, body: text, buffer, headers }
-  })
-}
+const call = (...args) => hostRequest(handler, ...args)
 
 try {
   const created = await call("POST", "/yanfield/api/novels", JSON.stringify({ title: "插件烟测", genre: "仙侠" }))
@@ -654,78 +630,7 @@ try {
   ], { chapterId: repeated.id })
   assert.equal(shortDraft.incomplete, 1)
   assert.equal(shortDraft.changes[0].after.content, repeatedHtml + "<p>Short draft.</p>")
-  {
-    const testBook = (await api("POST", "/novels", { title: "Time and sources" })).data
-    const create = async (title, content) => (await api("POST", "/chapters", { novelId: testBook.id, title, content })).data
-    const early = await create("Port", "<p>下午三点差一刻，放下跳板。钥匙藏在船舱。</p>")
-    await create("Return", "<p>后来又放下跳板。</p>")
-    const context = { novelId: testBook.id, chapterId: early.id, context: { includeArchives: true } }
-    const lastTool = messages => JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
-    const search = tool("search", { kind: "chapter", match: "content", query: "放下跳板" })
-    const result = await agentRun("只审稿，不改稿。", [
-      search, messages => {
-        assert.deepEqual(lastTool(messages).hits.map(hit => hit.id), [early.id])
-        return tool("read", { kind: "chapter", id: early.id, limit: 18 })
-      }, tool("verify_quotes", { quotes: ["放下跳板", "钥匙藏在船舱"] }),
-      messages => {
-        assert.deepEqual(lastTool(messages).matches.map(m => m.chapters), [[early.id], []])
-        return tool("calculate_time", { minutes: 90, times: ["下午三点差一刻", "三点差一刻"] })
-      }, messages => {
-        assert.equal(lastTool(messages).times[0].time24, "16:15")
-        assert.equal(lastTool(messages).times[1].replacement, "四点十五分")
-        return tool("calculate_time", { minutes: -15, times: ["00:05", "bad", "晚上十二点", "十五点半"] })
-      }, messages => {
-        const { times } = lastTool(messages)
-        assert.equal(times[0].dayOffset, -1)
-        assert.equal(times[0].replacement, "23:50")
-        assert.ok(times[1].error)
-        assert.equal(times[2].time24, "23:45")
-        assert.equal(times[3].replacement, "十五点十五分")
-        return reply
-      },
-    ], context)
-    assert.equal(result.changes.length, 0)
-    const recovered = await agentRun("Find the scene", [search, search, messages => {
-      assert.match(JSON.parse(messages.at(-1).content[0].text).repeatedLookup, /重复将停止/)
-      return tool("read", { kind: "chapter", id: early.id })
-    }, reply], { ...context, context: { includeArchives: false } })
-    assert.equal(recovered.status, "complete")
-    const denied = await agentRun("Review only", [search, reply], { ...context, context: { outlineOnly: true } })
-    assert.equal(denied.steps[0].status, "error")
-    const beyondEnd = await agentRun("Check the chapter directory", [
-      tool("search", { kind: "chapter", query: "第三回" }),
-      messages => {
-        const result = lastTool(messages)
-        assert.equal(result.total, 0)
-        assert.equal(result.chapterCount, 2)
-        assert.equal(result.nextOffset, null)
-        return reply
-      },
-    ], { novelId: testBook.id })
-    assert.equal(beyondEnd.status, "complete")
-    const repeatedText = await create("Landing", "<p>放下跳板，又放下跳板。</p>")
-    const more = await agentRun("Find all references", [
-      tool("search", { kind: "chapter", match: "content", query: "放下跳板", limit: 2 }), messages => {
-        assert.equal(lastTool(messages).nextOffset, 2)
-        return tool("search", { kind: "chapter", match: "content", query: "放下跳板", offset: 2 })
-      }, messages => {
-        assert.deepEqual(lastTool(messages).hits.map(hit => hit.chapterNumber), [3, 3])
-        assert.equal(lastTool(messages).nextOffset, null)
-        return reply
-      },
-    ], { novelId: testBook.id })
-    assert.deepEqual(more.steps[1].targets.map(t => t.id), [repeatedText.id])
-    const session = async () => (await api("POST", "/chat/sessions", { novelId: testBook.id, agentId: "supervisor" })).data.id
-    const sessionId = await session()
-    await agentRun("请保留渡船的名字", [reply], { ...context, sessionId })
-    const history = tool("search", { match: "author-history", query: "渡船" })
-    for (const id of [sessionId, await session()]) {
-      await agentRun("Check earlier instructions", [history, messages => {
-        assert.equal(lastTool(messages).hits.length, id === sessionId ? 1 : 0)
-        return reply
-      }], { ...context, sessionId: id })
-    }
-  }
+  await checkWorkspace({ api, agentRun, tool, reply })
 
   const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
   const importedCards = await agentRun(cardImport, [

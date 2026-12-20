@@ -1,10 +1,11 @@
 import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
 import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
+import { indexProse } from "./prose-edit"
 import { patchSchemas } from "./schema"
 import { visibleEntity } from "./store"
 import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
@@ -48,12 +49,15 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       ?? prior?.changes.find(change => change.id === id && change.kind === kind && (change.state === "pending" ||
         (request.retryRunId && change.supersededBy === request.retryRunId)) && !isChapterOperation(change))
   }
+  function pendingProse(id: string) {
+    return run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
+      change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
+  }
   function chapterDraft(id: string): Fields | undefined {
     const batchEntry = run.changes.find(change => change.state === "pending" &&
       change.chapterBatch?.entries.some(entry => entry.before.id === id))
       ?.chapterBatch?.entries.find(entry => entry.before.id === id)
-    const prose = run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
-      change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
+    const prose = pendingProse(id)
     return batchEntry ? { ...batchEntry.after, pendingBatch: true } : prose ? { ...prose.after, pendingProse: true } : undefined
   }
   function reviewedChapterBody(id: string) {
@@ -100,17 +104,19 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
 
   function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>) {
     if (config.outlineOnly) throw new Error("仅章纲模式下无法读取或修改此类资料")
-    const term = query?.trim()
+    const term = query?.trim() ?? ""
     if (!term || term.length > 120) throw new Error("请输入 1 到 120 个字符的检索词")
     const history = match === "author-history"
     if (!history && request.selection) throw new Error("请取消选区后再检索正文")
     function* sources() {
       if (history) {
-        // runAgent has checked that the session belongs to this book.
-        if (!request.sessionId || request.retryRunId) return
-        const authors = repo.listChatHistoryPage(request.sessionId, 50).items.filter(m => m.role === "user")
+        // Anchor retries to the original reply so later turns cannot influence them.
+        if (!request.sessionId || !run.messageId) return
+        const page = repo.listMessagesPage(request.sessionId, run.messageId, 50)
+        if (!page) throw new Error("会话不存在")
+        const authors = page.items.filter(m => m.role === "user" && m.status === "complete")
         if (authors.at(-1)?.content === request.message) authors.pop()
-        yield* authors.reverse()
+        for (const { id, content } of authors.reverse()) yield { id, content, offsets: undefined }
         return
       }
       // Batch reads while preserving manuscript order across volumes.
@@ -120,17 +126,20 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         const rows = new Map(repo.getChaptersByIds(batch.map(c => c.id)).map(c => [c.id, c]))
         for (const { id } of batch) {
           const row = rows.get(id)
-          if (row?.novelId === novel.id) yield { id, content: stripHtml(row.content) }
+          if (row?.novelId !== novel.id || !stripHtml(row.content).includes(term)) continue
+          // Only build the HTML offset map for chapters containing the search term.
+          const { text, offsets } = indexProse(row.content)
+          yield { id, content: text, offsets }
         }
       }
     }
     const hits = []
     let skipped = 0
-    for (const { id, content } of sources()) {
+    for (const { id, content, offsets } of sources()) {
       for (let at = content.indexOf(term); at >= 0; at = content.indexOf(term, at + term.length)) {
         if (skipped++ < offset) continue
         if (hits.length >= Math.min(limit, 8)) return { hits, nextOffset: offset + hits.length }
-        hits.push({ id, chapterNumber: chapterPositions.get(id)?.chapterNumber, at, snippet: content.slice(Math.max(0, at - 60), at + term.length + 60) })
+        hits.push({ id, chapterNumber: chapterPositions.get(id)?.chapterNumber, at: offsets?.[at].from ?? at, snippet: content.slice(Math.max(0, at - 60), at + term.length + 60) })
       }
     }
     return { hits, nextOffset: null }
@@ -276,7 +285,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { searchText, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { pendingProse, searchText, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

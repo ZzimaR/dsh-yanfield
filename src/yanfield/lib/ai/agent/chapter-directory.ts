@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { get } from "@/lib/db"
 import { deleteChapterWithLinks, readChapterDeletionImpact, readDeletedChapterData, restoreDeletedChapterData } from "@/lib/db/chapter-deletion"
 import { hasChapterVersions } from "@/lib/db/chapter-versions"

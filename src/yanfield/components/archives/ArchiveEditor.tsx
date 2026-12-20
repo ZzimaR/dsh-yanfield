@@ -2,13 +2,13 @@
 
 /**
  * 手动编辑本章档案
- * 契约没有 PATCH /api/archives/[id]，因此保存走 POST /api/archives（按 chapterId upsert）。
+ * 保留打开编辑器时的版本，防止刷新覆盖未保存的草稿。
  * 手动编辑后 generatedBy 记为 manual，状态与来源章节字数沿用原档案。
  */
 import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button, Input, Sheet, Textarea, useToast } from "@/components/ui/kit";
-import { apiPost, notifyDataChanged } from "@/lib/client/api";
+import { apiPatch, notifyDataChanged } from "@/lib/client/api";
 import type {
   ArchiveConflict,
   CharacterState,
@@ -17,7 +17,6 @@ import type {
   TimelineEntry,
 } from "@/lib/types";
 import { useT } from "@/lib/i18n";
-import { cn } from "@/lib/ui/cn";
 
 interface ArchiveDraft {
   chapterSummary: string;
@@ -51,15 +50,12 @@ function RowsEditor<T>({
 }: {
   rows: T[];
   onChange: (rows: T[]) => void;
-  fields: { key: keyof T & string; label: string; placeholder?: string }[];
+  fields: { key: keyof T & string; label: string; placeholder?: string; multiline?: boolean }[];
   createRow: () => T;
   addLabel: string;
   emptyText: string;
 }) {
   const tr = useT();
-
-  const gridClass =
-    fields.length >= 4 ? "sm:grid-cols-4" : fields.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2";
 
   const updateCell = (index: number, key: keyof T & string, value: string) => {
     onChange(rows.map((row, rowIndex) => (rowIndex === index ? { ...row, [key]: value } : row)));
@@ -81,16 +77,21 @@ function RowsEditor<T>({
               <Trash2 className="size-3" />
             </button>
           </div>
-          <div className={cn("grid gap-2", gridClass)}>
-            {fields.map((field) => (
-              <Input
-                key={field.key}
-                label={field.label}
-                value={String(row[field.key] ?? "")}
-                placeholder={field.placeholder}
-                onChange={(event) => updateCell(index, field.key, event.target.value)}
-              />
-            ))}
+          <div className="grid grid-cols-2 gap-2">
+            {fields.map(field => {
+              const Control = field.multiline ? Textarea : Input
+              return <div key={field.key} className={field.multiline || fields.length === 2 || field.key === "name" ? "col-span-full" : "min-w-0"}>
+                <Control
+                  label={field.label}
+                  aria-label={field.label}
+                  value={String(row[field.key] ?? "")}
+                  placeholder={field.placeholder}
+                  className={field.multiline ? "min-h-16" : undefined}
+                  onChange={(event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+                    updateCell(index, field.key, event.target.value)}
+                />
+              </div>
+            })}
           </div>
         </div>
       ))}
@@ -120,13 +121,15 @@ export function ArchiveEditor({
   const tr = useT();
   const [draft, setDraft] = React.useState<ArchiveDraft | null>(archive ? toDraft(archive) : null);
   const [saving, setSaving] = React.useState(false);
-  const initKey = `${open ? 1 : 0}:${archive?.id ?? "none"}:${archive?.updatedAt ?? ""}`;
-  const lastInitKey = React.useRef("");
+  const initKey = open ? archive?.id : undefined
+  const expectedUpdatedAt = React.useRef(archive?.updatedAt)
+  const lastInitKey = React.useRef<string | undefined>(undefined)
 
   React.useEffect(() => {
     if (lastInitKey.current === initKey) return;
     lastInitKey.current = initKey;
     if (!open) return;
+    expectedUpdatedAt.current = archive?.updatedAt
     setDraft(archive ? toDraft(archive) : null);
   }, [archive, initKey, open]);
 
@@ -134,17 +137,11 @@ export function ArchiveEditor({
     if (!draft || !archive) return;
     setSaving(true);
     try {
-      const saved = await apiPost<StoryArchive>(`/api/archives`, {
+      const saved = await apiPatch<StoryArchive>(`/api/archives/${archive.id}`, {
         novelId,
-        chapterId: archive.chapterId,
-        chapterTitle: archive.chapterTitle,
-        orderIndex: archive.orderIndex,
+        expectedUpdatedAt: expectedUpdatedAt.current,
         ...draft,
-        status: archive.status,
-        sourceWordCount: archive.sourceWordCount,
-        generatedBy: "manual",
-        model: archive.model,
-      });
+      })
       onSaved(saved);
       notifyDataChanged("archives");
       toast({
@@ -175,11 +172,12 @@ export function ArchiveEditor({
   ) : (
     <div className="space-y-5 [&_a:focus-visible]:outline-none [&_a:focus-visible]:ring-2 [&_a:focus-visible]:ring-accent/60 [&_button:focus-visible]:outline-none [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-accent/60">
       <div className="yf-document-section rounded-md border border-line bg-surface-2 px-3 py-2 text-[11.5px] leading-relaxed text-ink-3">
-        {tr("手动修正只改档案本身，不会改动正文；保存后该章档案不再标记为过期。")}
+        {tr("手动修正只更新档案，正文保持不变。已过期的档案需要重新提取。")}
       </div>
 
       <Textarea
         label={tr("本章档案（事实摘要）")}
+        aria-label={tr("本章档案（事实摘要）")}
         rows={4}
         value={draft.chapterSummary}
         onChange={(event) => setDraft({ ...draft, chapterSummary: event.target.value })}
@@ -196,8 +194,8 @@ export function ArchiveEditor({
           onChange={(characterStates) => setDraft({ ...draft, characterStates })}
           fields={[
             { key: "name", label: tr("角色名") },
-            { key: "state", label: tr("状态"), placeholder: tr("位置/伤势/心态") },
-            { key: "changes", label: tr("变化"), placeholder: tr("本章发生了什么") },
+            { key: "state", multiline: true, label: tr("状态"), placeholder: tr("位置/伤势/心态") },
+            { key: "changes", multiline: true, label: tr("变化"), placeholder: tr("本章发生了什么") },
           ]}
           createRow={() => ({ name: "", state: "", changes: "" })}
           addLabel={tr("添加角色状态")}
@@ -215,7 +213,7 @@ export function ArchiveEditor({
           onChange={(settingStates) => setDraft({ ...draft, settingStates })}
           fields={[
             { key: "title", label: tr("设定名") },
-            { key: "state", label: tr("本章状态") },
+            { key: "state", multiline: true, label: tr("本章状态") },
           ]}
           createRow={() => ({ title: "", state: "" })}
           addLabel={tr("添加设定状态")}
@@ -235,7 +233,7 @@ export function ArchiveEditor({
             { key: "name", label: tr("项目") },
             { key: "delta", label: tr("变化"), placeholder: "+2" },
             { key: "balance", label: tr("结余"), placeholder: "7" },
-            { key: "note", label: tr("备注") },
+            { key: "note", multiline: true, label: tr("备注") },
           ]}
           createRow={() => ({ name: "", delta: "", balance: "", note: "" })}
           addLabel={tr("添加账目")}
@@ -253,7 +251,7 @@ export function ArchiveEditor({
           onChange={(timeline) => setDraft({ ...draft, timeline })}
           fields={[
             { key: "storyTime", label: tr("时间点"), placeholder: tr("如：入夜后两刻") },
-            { key: "event", label: tr("事件") },
+            { key: "event", multiline: true, label: tr("事件") },
           ]}
           createRow={() => ({ storyTime: "", event: "" })}
           addLabel={tr("添加时间线")}
@@ -272,7 +270,7 @@ export function ArchiveEditor({
           fields={[
             { key: "title", label: tr("伏笔") },
             { key: "status", label: tr("状态") },
-            { key: "note", label: tr("说明") },
+            { key: "note", multiline: true, label: tr("说明") },
           ]}
           createRow={() => ({ title: "", status: "", note: "" })}
           addLabel={tr("添加伏笔记录")}
@@ -290,7 +288,7 @@ export function ArchiveEditor({
           onChange={(conflicts) => setDraft({ ...draft, conflicts })}
           fields={[
             { key: "topic", label: tr("冲突主题") },
-            { key: "detail", label: tr("说明") },
+            { key: "detail", multiline: true, label: tr("说明") },
           ]}
           createRow={() => ({ topic: "", detail: "", status: "pending" })}
           addLabel={tr("添加冲突项")}

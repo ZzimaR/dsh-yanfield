@@ -426,21 +426,31 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   }, []);
   const rawBridge = useEditorBridgeValue(editor);
   React.useEffect(() => setHistoryChapterId(null), [chapterId]);
+  // Multiple tasks may finish out of order. Keep the title, status and prose locked together.
+  const [writeCount, setWriteCount] = React.useState(0)
+  const readOnly = writeCount > 0
+  const setReadOnly = React.useCallback((locked: boolean) => {
+    setWriteCount(count => count + (locked ? 1 : -1))
+  }, [])
+  React.useLayoutEffect(() => {
+    if (!readOnly || !editor?.isEditable) return
+    editor.setEditable(false, false)
+    return () => { if (!editor.isDestroyed) editor.setEditable(true, false) }
+  }, [editor, readOnly])
   const syncSavedChapter = React.useCallback((saved: Chapter) => {
-    if (currentChapterRef.current !== saved.id) return;
+    if (currentChapterRef.current !== saved.id || hasUnsavedNow()) return;
     adoptSaved(saved);
     actions.patchChapterLocal(saved.id, saved);
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
-  }, [adoptSaved, actions, editor]);
+  }, [adoptSaved, actions, editor, hasUnsavedNow]);
   const bridge = React.useMemo(() => rawBridge ? {
     ...rawBridge, chapterIds, getChapterId:()=>chapterId, flush,
-    setReadOnly:(locked:boolean)=>editor?.setEditable(!locked,false),
+    setReadOnly,
     syncSaved: syncSavedChapter,
-  } : null,[rawBridge,chapterIds,flush,syncSavedChapter,editor,chapterId]);
+  } : null,[rawBridge,chapterIds,flush,syncSavedChapter,setReadOnly,chapterId]);
 
   async function withSavedChapter<T>(id: string, write: (expectedUpdatedAt: string) => Promise<T>): Promise<T> {
-    const wasEditable = editor?.isEditable;
-    if (wasEditable) editor?.setEditable(false, false);
+    setReadOnly(true)
     try {
       await flush();
       return await saveGuard.runExclusive(id, () => {
@@ -451,7 +461,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         return write(revision);
       });
     } finally {
-      if (wasEditable && editor && !editor.isDestroyed) editor.setEditable(true, false);
+      setReadOnly(false)
     }
   }
   /* ---------------- 正文改动审阅：手动入口 + 自动打开 ---------------- */
@@ -930,6 +940,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 key={chapter.id}
                 chapterId={chapter.id}
                 chapterPositions={chapterPositions.current}
+                readOnly={readOnly}
                 initialContent={activeDraft.content}
                 title={title}
                 chapterNumber={titlePosition}

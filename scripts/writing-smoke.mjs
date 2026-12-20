@@ -52,6 +52,25 @@ export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
   assert.doesNotMatch(missing.summary, /已读完全部/)
   const lookup = await agentRun("Check a scene", [tool("read", { kind: "chapter", id: first.id, field: "unknown" }), "Done"], context)
   assert.equal(lookup.status, "partial")
+  for (const auxiliary of [
+    tool("calculate_time", { times: ["16:00"], minutes: 90 }),
+    tool("verify_quotes", { quotes: ["Scene 1 begins."] }),
+    read(second),
+  ]) {
+    const failed = await agentRun("Check the crossing", [
+      read({ id: "missing-chapter" }), auxiliary, "Done",
+    ], context)
+    assert.equal(failed.status, "partial")
+    assert.equal(failed.incomplete, 1)
+  }
+  const unrelatedRead = await agentRun("Check two scenes", [
+    tool("read", { kind: "chapter", id: first.id, field: "unknown" }), read(second), "Done",
+  ], context)
+  assert.equal(unrelatedRead.status, "partial")
+  const corrected = await agentRun("Check the opening", [
+    tool("read", { kind: "chapter", id: first.id, field: "unknown" }), read(first), "Done",
+  ], context)
+  assert.equal(corrected.status, "complete")
   const task = "Create two characters"
   const write = names => tool("write", { items: names.map(name => ({ kind: "character", fields: { name } })) })
   const original = await agentRun(task, [write(["Ana", "Ben"]), "Ready"], context)
@@ -97,6 +116,9 @@ export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
   assert.equal(restored.data.changes[0].after.content, draft.changes[0].after.content)
   assert.equal(restored.data.changes[0].drafts[0].content, current.after.content)
   assert.equal((await swap()).status, 409)
+  assert.equal((await api("PATCH", "/ai/agent/" + next.id, {
+    novelId, op: "reject", changeId: current.id, expectedUpdatedAt: next.updatedAt,
+  })).status, 409)
   assert.equal((await api("GET", "/chapters/" + first.id)).data.content, first.content)
 
   for (const [key, value] of [["agentTokenLimit", 10], ["agentCostLimit", 0.000001]]) {

@@ -10,6 +10,19 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "资料整理材料超过预算，本轮正文已保留，可引用单章继续整理": "The material exceeds the notes budget. Your prose draft has been kept. Reference one chapter to continue.",
+  "资料缺少名称": "The note is missing a name.",
+  "同名或别名对应多张卡片，请手动确认": "Several cards match this name or alias. Please check which card to use.",
+  "当前没有对应章节的选区，请选择后重试": "Select a passage in this chapter and try again.",
+  "写作材料超过上下文预算，请提高预算或缩小范围": "The writing material exceeds the context budget. Increase the budget or narrow the scope.",
+  "模型未返回内容": "The model returned no content.",
+  "本轮为追加任务，不能改动原文，请只修订新增段落": "This task adds to the original text. Only the new paragraphs can be revised.",
+  "没有可修改的字段": "There are no editable fields.",
+  "该类资料已在上下文设置中关闭，请开启或明确引用后再读": "This type of note is disabled in context settings. Enable it or reference the note directly.",
+  "档案已有新修改，请保留你的修改后重新打开": "The archive has changed. Copy your edits before reopening it.",
+  "任务材料超过上下文预算，请提高预算或缩小任务范围": "The material exceeds the context budget. Increase the budget or narrow the task.",
+  "改正文前请先读取目标章节": "Read the target chapter before editing its text.",
+  "资料整理未返回有效结构，正文候选已保留": "The notes were not returned in a valid format. Your prose draft has been kept.",
   "请取消选区后再检索正文": "Clear the selection before searching the manuscript.",
   "正文检索请选择章节": "Select chapters to search manuscript text.",
   "请输入 1 到 120 个字符的检索词": "Enter a search term of 1 to 120 characters.",
@@ -304,6 +317,7 @@ export const server: Record<string, TranslateValue> = {
   "文件过大，最大支持 20MB": "File too large; the maximum is 20 MB",
   "服务名称不能为空": "Service name is required",
   "未识别到任何章节": "No chapters were detected",
+  "档案中的列表字段必须是数组": "Archive lists must be arrays.",
   "档案不存在": "Archive entry not found",
   "模型服务不存在": "Model service not found",
   "没有可更新的字段": "No fields to update",

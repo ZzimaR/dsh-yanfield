@@ -170,6 +170,8 @@ async function writeWebResponse(res: NodeResponse, response: Response): Promise<
   } finally {
     res.off?.("close", cancel)
     res.off?.("error", cancel)
+    if (!stopped) await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
   }
 }
 
@@ -223,7 +225,10 @@ export async function handleHttp(
       signal: controller.signal,
     })
     const response = await handler(request, { params: Promise.resolve(params) })
-    if (res.headersSent || res.destroyed) return
+    if (res.headersSent || res.destroyed) {
+      await response.body?.cancel().catch(() => undefined)
+      return
+    }
     await writeWebResponse(res, response)
   } catch (error) {
     if (res.headersSent || res.destroyed) return

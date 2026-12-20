@@ -54,7 +54,7 @@ import {
   mergeManualArchive,
   type ArchivePayload,
 } from "@/lib/ai/archive-extract";
-import { ApiError } from "@/lib/api-utils";
+import { ApiError } from "@/lib/api-error";
 import { tx } from "@/lib/db";
 import { estimateTokens, uid } from "@/lib/ui/cn";
 import { appendTaskConstraint, resolveTaskAuthorText } from "@/lib/ai/assist-brief";

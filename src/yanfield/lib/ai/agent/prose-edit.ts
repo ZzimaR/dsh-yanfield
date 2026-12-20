@@ -31,8 +31,8 @@ export function singleChapterText(text: string, title: string, number: number) {
   return lines.join("\n").trim()
 }
 
-/** Resolve a selection against the saved manuscript before asking the model to edit it. */
-export function prepareProseEdit(html: string, original: string, range?: SelectionReference) {
+/** Map rendered text back to the original HTML for both search and editing. */
+export function indexProse(html: string) {
   const offsets: { from: number; to: number }[] = [];
   let text = "";
   let seenBlock = false;
@@ -54,6 +54,12 @@ export function prepareProseEdit(html: string, original: string, range?: Selecti
       else for (let i = 0; i < value.length; i++) add(value[i], from + i, from + i + 1);
     }
   }
+  return { text, offsets }
+}
+
+/** Resolve a selection against the saved manuscript before asking the model to edit it. */
+export function prepareProseEdit(html: string, original: string, range?: SelectionReference) {
+  const { text, offsets } = indexProse(html)
   const start = range?.from ?? text.indexOf(original);
   if (start < 0 || text.slice(start, range?.to ?? start + original.length) !== original ||
       (!range && text.indexOf(original, start + 1) !== -1)) {

@@ -197,8 +197,8 @@ export function useNovelTree({ novelId, initialChapterId, onError, onSuccess }: 
 
       renameChapter: async (chapterId, title) => {
         try {
-          await apiPatch<Chapter>(`/api/chapters/${chapterId}`, { title });
-          patchChapterLocal(chapterId, { title });
+          const saved = await apiPatch<Chapter>(`/api/chapters/${chapterId}`, { title });
+          patchChapterLocal(chapterId, { title: saved.title, updatedAt: saved.updatedAt });
           return true;
         } catch (err) {
           fail(err);
@@ -206,14 +206,15 @@ export function useNovelTree({ novelId, initialChapterId, onError, onSuccess }: 
         }
       },
 
-      deleteChapter: async (chapterId) => {
+      deleteChapter: async (chapterId, expectedUpdatedAt) => {
         try {
-          await apiDelete(`/api/chapters/${chapterId}`);
+          await apiDelete(`/api/chapters/${chapterId}`, { expectedUpdatedAt });
           await load(true);
           notifyDataChanged("archives");
           onSuccessRef.current?.("已删除章节");
           return true;
         } catch (err) {
+          if (err instanceof ApiError && err.status === 409) await load(true)
           fail(err);
           return false;
         }

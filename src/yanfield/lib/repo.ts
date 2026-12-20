@@ -2,7 +2,7 @@
  * 砚田 Yanfield — 服务端数据访问层（基于 node:sqlite，同步 API）
  * 所有 Route Handler 通过本文件读写数据库；客户端不要 import 本文件。
  */
-import { ApiError } from "./api-utils"
+import { ApiError } from "./api-error"
 import {
   all,
   boolOf,
@@ -82,7 +82,7 @@ function patch<T extends Row>(
   id: string,
   cols: Record<string, string>,
   data: Record<string, unknown>,
-  jsonKeys: string[] = [],
+  jsonKeys: readonly string[] = [],
   hasUpdatedAt = true,
   updatedAt?: string,
 ): void {
@@ -949,6 +949,21 @@ export function getArchive(id: ID): StoryArchive | undefined {
   return row ? archiveWithChapterNumber(row) : undefined;
 }
 
+export const archiveListKeys = [
+  "characterStates",
+  "settingStates",
+  "ledger",
+  "timeline",
+  "foreshadows",
+  "conflicts",
+] as const;
+
+export function editArchive(current: StoryArchive, edits: Partial<StoryArchive>): StoryArchive {
+  patch("story_archives", current.id, ARCHIVE_COLS, { ...edits, generatedBy: "manual" },
+    archiveListKeys, true, nextUpdateStamp(current.updatedAt))
+  return getArchive(current.id)!
+}
+
 export function upsertArchive(
   input: Partial<StoryArchive> & { novelId: ID; chapterId: ID | null },
 ): StoryArchive {
@@ -958,9 +973,8 @@ export function upsertArchive(
   const chapter = input.chapterId ? getChapter(input.chapterId) : undefined;
   const orderIndex = chapter ? chapterNumbers(input.novelId).get(chapter.id) ?? 0 : input.orderIndex ?? 0;
   if (existing) {
-    patch("story_archives", existing.id, ARCHIVE_COLS, { ...input, orderIndex }, [
-      "characterStates", "settingStates", "ledger", "timeline", "foreshadows", "conflicts",
-    ], true, nextUpdateStamp(existing.updated_at));
+    patch("story_archives", existing.id, ARCHIVE_COLS, { ...input, orderIndex },
+      archiveListKeys, true, nextUpdateStamp(existing.updated_at));
     return archiveFromRow(get<Row>("SELECT * FROM story_archives WHERE id = ?", [existing.id])!);
   }
   const now = nowIso();
@@ -996,26 +1010,37 @@ export function deleteArchive(id: ID): void {
   run("DELETE FROM story_archives WHERE id = ?", [id]);
 }
 
-/** 有章节时只失效全书目录中其后的档案；结构性操作可失效整部作品。 */
+/** 正文写入失效本章及后续档案。章序按全书计算，结构性变更可失效整部作品。 */
 export function markArchivesStaleAfter(novelId: ID, chapterId?: ID): void {
   if (!chapterId) {
-    run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE novel_id = ? AND status = 'fresh'", [nowIso(), novelId]);
-    return;
+    const latest = get<{ stamp: string | null }>(
+      "SELECT MAX(updated_at) AS stamp FROM story_archives WHERE novel_id = ? AND status = 'fresh'", [novelId],
+    )
+    if (latest?.stamp) run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE novel_id = ? AND status = 'fresh'",
+      [nextUpdateStamp(latest.stamp), novelId])
+    return
   }
-  const numbers = chapterNumbers(novelId);
-  const chapterNumber = numbers.get(chapterId);
-  if (chapterNumber === undefined) return;
-  const rows = all<Row>("SELECT * FROM story_archives WHERE novel_id = ? AND status = 'fresh'", [novelId]);
+  const numbers = chapterNumbers(novelId)
+  const from = numbers.get(chapterId)
+  if (from === undefined) return
+  const rows = all<{ id: ID; chapter_id: ID | null; updated_at: string }>(
+    "SELECT id, chapter_id, updated_at FROM story_archives WHERE novel_id = ? AND status = 'fresh'", [novelId],
+  )
   for (const row of rows) {
-    const archive = archiveWithChapterNumber(row, numbers);
-    if (archive.orderIndex <= chapterNumber) continue;
-    run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE id = ?", [nextUpdateStamp(archive.updatedAt), archive.id]);
+    if (!row.chapter_id || (numbers.get(row.chapter_id) ?? 0) < from) continue
+    staleArchive(row)
   }
 }
 
-/** 单章内容大幅变化时标记自身档案过期 */
+function staleArchive(row: { id: ID; updated_at: string }): void {
+  run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE id = ?", [nextUpdateStamp(row.updated_at), row.id])
+}
+
 export function markArchiveStale(chapterId: ID): void {
-  run("UPDATE story_archives SET status = 'stale', updated_at = ? WHERE chapter_id = ? AND status = 'fresh'", [nowIso(), chapterId]);
+  const row = get<{ id: ID; updated_at: string }>(
+    "SELECT id, updated_at FROM story_archives WHERE chapter_id = ? AND status = 'fresh'", [chapterId],
+  )
+  if (row) staleArchive(row)
 }
 
 /* ============================== 对话 ============================== */

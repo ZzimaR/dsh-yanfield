@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto"
 import { gzipSync, gunzipSync } from "node:zlib"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { MAX_BACKUP_FILE } from "@/lib/backup-format"
 
 const plainHeader = Buffer.from("YANFIELD-1\n")

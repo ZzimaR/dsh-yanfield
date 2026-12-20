@@ -4,6 +4,7 @@ import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
 import { checkDraft, continuity, rememberDraft, repeatedOpening } from "./quality"
+import { readSavedChapter } from "./chapter-directory"
 import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
@@ -30,7 +31,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       throw new Error("仅章纲模式只支持起草新章或追加正文");
     }
     const proseSelection = config.includeSelection ? request.selection : undefined
-    const draft = id ? workspace.candidate("chapter", id) : undefined
+    // Subsequent edits by saved ID and by candidate ID share the same draft and original conflict base.
+    const draft = id ? workspace.candidate("chapter", id) ?? workspace.pendingProse(id) : undefined
     if (request.continuesCandidate && !config.outlineOnly && !draft) {
       throw new Error("请基于原候选继续修改");
     }
@@ -267,6 +269,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     }
     if (content === sourceHtml) return { unchanged: true, title }
     signal?.throwIfAborted()
+    // The author can save while the writer is streaming. Never rebase old output on that new text.
+    if (actualId && !candidate) readSavedChapter(run, actualId, workspace.observed)
     const change = candidate ?? propose(run, "chapter", actualId, actualId
       ? { content } : { title, content, volumeId: insertion ? insertion.volumeId : mode === "rewrite" ? input.volumeId ?? null : null }, instruction, title, undefined, false)
     if (insertion) change.chapterInsertion = insertion

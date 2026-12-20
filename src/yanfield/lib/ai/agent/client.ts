@@ -1,5 +1,5 @@
 "use client";
-import { apiPost, notifyDataChanged } from "@/lib/client/api";
+import { apiPatch, apiPost, notifyDataChanged } from "@/lib/client/api";
 import type { EditorBridge } from "@/lib/editor/bridge";
 import type { Chapter } from "@/lib/types";
 import type { AgentRun } from "./types";
@@ -33,6 +33,19 @@ export function requestAutoReview(run: AgentRun): void {
 export function openAgentReview(run:AgentRun,changeId:string):void {
   window.dispatchEvent(new CustomEvent("yanfield:agent-review",{detail:{run,changeId}}));
 }
+export async function updateCandidate(
+  run: Pick<AgentRun, "id" | "novelId" | "updatedAt">,
+  changeId: string,
+  action: { op: "reject" } | { op: "restore-version"; index: number },
+): Promise<AgentRun> {
+  const saved = await apiPatch<AgentRun>("/api/ai/agent/" + run.id, {
+    ...action, changeId, novelId: run.novelId, expectedUpdatedAt: run.updatedAt,
+  })
+  broadcastRun(saved)
+  if (saved.changes.some(c => c.id === changeId && c.kind === "blueprint")) notifyDataChanged("blueprint-review")
+  return saved
+}
+
 export async function commitAgent(run:Pick<AgentRun,"id"|"novelId"> & { updatedAt?: string },body:Record<string,unknown>,bridge:EditorBridge|null):Promise<AgentRun> {
   if (committing.has(run.id)) throw new Error(t("正在保存本轮改动"));
   committing.add(run.id);

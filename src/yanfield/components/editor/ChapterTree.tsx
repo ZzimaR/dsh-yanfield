@@ -272,7 +272,7 @@ export function ChapterTree({
       const ok =
         confirm.kind === "delete-volume"
           ? await actions.deleteVolume(confirm.volume.id)
-          : await actions.deleteChapter(confirm.chapter.id);
+          : await actions.deleteChapter(confirm.chapter.id, confirm.chapter.updatedAt);
       if (ok) setConfirm(null);
     } finally {
       setBusy(false);

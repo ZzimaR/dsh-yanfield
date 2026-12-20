@@ -1,6 +1,6 @@
 import * as repo from "@/lib/repo"
 import { tx } from "@/lib/db"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
 import { historyLimitsFor, trimChatHistory } from "@/lib/ai/history"
 import { agentPreamble } from "@/lib/ai/prompts"
@@ -9,7 +9,7 @@ import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
 import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
 import { legacyChapterOperation } from "./chapter-tool"
-import { agentTools } from "./tools"
+import { agentTools, toolInfo } from "./tools"
 import { organizeNotes } from "./changes"
 import { AGENT_INSTRUCTIONS } from "./instructions"
 import { reviewChapters, reviewCommand } from "./review"
@@ -162,10 +162,10 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         if (plan.length) run.plan = plan
       }
       const chapterTool = request.chapterOperation
-      const allowed = request.retryFailed ? ["search", "read", "write", "edit_prose"]
-        : config.outlineOnly ? ["search", "read", "write", "edit_prose"]
-        : chapterTool ? ["search", "read", chapterTool] : undefined;
-      const tools = allowed ? agentTools.filter(tool => allowed.includes(tool.name)) : agentTools;
+      const restricted = request.retryFailed || config.outlineOnly
+      const tools = restricted || chapterTool ? agentTools.filter(({ name }) =>
+        toolInfo(name)?.role === "lookup" || (restricted ? name === "write" || name === "edit_prose" : name === chapterTool)
+      ) : agentTools
       const toolTokens = estimateTokens(JSON.stringify(tools))
       const complete = createCompletion(target, config, request, run, checkpoint, tools, toolTokens, signal)
       const selectedToolInstruction = config.outlineOnly
@@ -227,7 +227,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         return receipt
       }
       yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
-        allowedTools: allowed ? new Set(allowed) : undefined })
+        allowedTools: tools === agentTools ? undefined : new Set(tools.map(tool => tool.name)) })
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"
     }

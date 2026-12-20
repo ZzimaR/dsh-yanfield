@@ -1,0 +1,166 @@
+import assert from "node:assert/strict"
+
+export async function checkWorkspace({ api, agentRun, tool, reply }) {
+  {
+    const testBook = (await api("POST", "/novels", { title: "Time and sources" })).data
+    const create = async (title, content) => (await api("POST", "/chapters", { novelId: testBook.id, title, content })).data
+    const early = await create("Port", "<p>下午三点差一刻，放下跳板。钥匙藏在船舱。</p>")
+    await create("Return", "<p>后来又放下跳板。</p>")
+    const context = { novelId: testBook.id, chapterId: early.id, context: { includeArchives: true } }
+    const lastTool = messages => JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
+    const search = tool("search", { kind: "chapter", match: "content", query: "放下跳板" })
+    const result = await agentRun("只审稿，不改稿。", [
+      search, messages => {
+        assert.deepEqual(lastTool(messages).hits.map(hit => hit.id), [early.id])
+        return tool("read", { kind: "chapter", id: early.id, limit: 18 })
+      }, tool("verify_quotes", { quotes: ["放下跳板", "钥匙藏在船舱"] }),
+      messages => {
+        assert.deepEqual(lastTool(messages).matches.map(m => m.chapters), [[early.id], []])
+        return tool("calculate_time", { minutes: 90, times: ["下午三点差一刻", "三点差一刻"] })
+      }, messages => {
+        assert.equal(lastTool(messages).times[0].time24, "16:15")
+        assert.equal(lastTool(messages).times[1].replacement, "四点十五分")
+        return tool("calculate_time", { minutes: -15, times: ["00:05", "bad", "晚上十二点", "十五点半"] })
+      }, messages => {
+        const { times } = lastTool(messages)
+        assert.equal(times[0].dayOffset, -1)
+        assert.equal(times[0].replacement, "23:50")
+        assert.ok(times[1].error)
+        assert.equal(times[2].time24, "23:45")
+        assert.equal(times[3].replacement, "十五点十五分")
+        return reply
+      },
+    ], context)
+    assert.equal(result.changes.length, 0)
+    const recovered = await agentRun("Find the scene", [search, search, messages => {
+      assert.match(JSON.parse(messages.at(-1).content[0].text).repeatedLookup, /重复将停止/)
+      return tool("read", { kind: "chapter", id: early.id })
+    }, reply], { ...context, context: { includeArchives: false } })
+    assert.equal(recovered.status, "complete")
+    const denied = await agentRun("Review only", [search, reply], { ...context, context: { outlineOnly: true } })
+    assert.equal(denied.steps[0].status, "error")
+    const beyondEnd = await agentRun("Check the chapter directory", [
+      tool("search", { kind: "chapter", query: "第三回" }),
+      messages => {
+        const result = lastTool(messages)
+        assert.equal(result.total, 0)
+        assert.equal(result.chapterCount, 2)
+        assert.equal(result.nextOffset, null)
+        return reply
+      },
+    ], { novelId: testBook.id })
+    assert.equal(beyondEnd.status, "complete")
+    const repeatedText = await create("Landing", "<p>放下跳板，又放下跳板。</p>")
+    const more = await agentRun("Find all references", [
+      tool("search", { kind: "chapter", match: "content", query: "放下跳板", limit: 2 }), messages => {
+        assert.equal(lastTool(messages).nextOffset, 2)
+        return tool("search", { kind: "chapter", match: "content", query: "放下跳板", offset: 2 })
+      }, messages => {
+        assert.deepEqual(lastTool(messages).hits.map(hit => hit.chapterNumber), [3, 3])
+        assert.equal(lastTool(messages).nextOffset, null)
+        return reply
+      },
+    ], { novelId: testBook.id })
+    assert.deepEqual(more.steps[1].targets.map(t => t.id), [repeatedText.id])
+    const session = async () => (await api("POST", "/chat/sessions", { novelId: testBook.id, agentId: "supervisor" })).data.id
+    const sessionId = await session()
+    await agentRun("请保留渡船的名字", [reply], { ...context, sessionId })
+    const history = tool("search", { match: "author-history", query: "渡船" })
+    for (const id of [sessionId, await session()]) {
+      await agentRun("Check earlier instructions", [history, messages => {
+        assert.equal(lastTool(messages).hits.length, id === sessionId ? 1 : 0)
+        return reply
+      }], { ...context, sessionId: id })
+    }
+  }
+  {
+    const book = (await api("POST", "/novels", { title: "Archive of edits" })).data
+    const context = { novelId: book.id }
+    const create = async (title, content) => (await api("POST", "/chapters", { ...context, title, content })).data
+    const lastTool = messages => JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
+    const content = "<p>云开。</p><p>潮起。</p>"
+    const scene = await create("Harbor", content)
+    const read = tool("read", { kind: "chapter", id: scene.id })
+    const patch = (original, replacement) => tool("edit_prose", {
+      id: scene.id, mode: "patch", instruction: "Edit one phrase", edits: [{ original, replacement }],
+    })
+    const edits = await agentRun("把云开改成天晴，潮起改成潮落", [
+      read, patch("云开", "天晴"), read, messages => {
+        assert.equal(lastTool(messages).content, "<p>天晴。</p><p>潮起。</p>")
+        return patch("潮起", "潮落")
+      }, reply,
+    ], context)
+    assert.equal(edits.changes.length, 1)
+    const [change] = edits.changes
+    assert.equal(change.before.content, content)
+    assert.equal(change.after.content, "<p>天晴。</p><p>潮落。</p>")
+    const consecutive = await agentRun("先改天气，接着改潮水", [
+      read, patch("云开", "天晴"), patch("潮起", "潮落"), reply,
+    ], context)
+    assert.equal(consecutive.changes[0].after.content, change.after.content)
+    assert.equal(consecutive.changes.length, 1)
+    const endpoint = "/ai/agent/" + edits.id + "/apply"
+    const saved = async () => (await api("GET", "/chapters/" + scene.id)).data.content
+    assert.equal((await api("POST", endpoint, { ...context, selections: [{ id: change.id }] })).status, 200)
+    assert.equal(await saved(), change.after.content)
+    assert.equal((await api("POST", endpoint, { ...context, op: "undo" })).status, 200)
+    assert.equal(await saved(), content)
+
+    const concurrent = await agentRun("换掉云开", [
+      read, async () => {
+        assert.equal((await api("PATCH", "/chapters/" + scene.id, { content: "<p>作者的新稿。</p>" })).status, 200)
+        return patch("云开", "天晴")
+      }, reply,
+    ], context)
+    assert.equal(concurrent.steps.at(-1).status, "error")
+    assert.equal(concurrent.changes.length, 0)
+    assert.equal(await saved(), "<p>作者的新稿。</p>")
+
+    const original = await create("Original", "<p>序。</p><p>晨曦。</p><p>散场。</p>")
+    const other = await create("Other", "<p>晨曦。</p><p>等了片刻。</p><p>散场。</p>")
+    const trimmed = await agentRun("截掉重复章尾", [
+      tool("organize_chapters", { changes: [{ id: original.id, duplicateTailIn: other.id }], moves: [] }), reply,
+    ], context)
+    assert.equal(trimmed.steps[0].status, "error")
+    assert.equal(trimmed.changes.length, 0)
+
+    const empty = await create("Noon", "")
+    const drafted = await agentRun("起草并修订午间场景", [
+      tool("edit_prose", { mode: "append", id: empty.id, instruction: "午间场景" }),
+      "正午，潮又起。", tool("read", { kind: "chapter", id: empty.id }),
+      tool("edit_prose", { mode: "patch", id: empty.id, instruction: "具体一点", edits: [
+        { original: "潮又起", replacement: "浪头越过了石阶" },
+      ] }), reply,
+    ], { ...context, chapterId: empty.id })
+    assert.equal(drafted.changes[0].after.content, "<p>正午，浪头越过了石阶。</p>")
+
+    const html = "<p>港口。</p>".repeat(800) + "<p>灯&amp;船<strong>靠岸</strong>。</p>"
+    const long = await create("Night", html)
+    const located = await agentRun("核对原句", [
+      tool("search", { kind: "chapter", match: "content", query: "船靠岸" }), messages => {
+        const [hit] = lastTool(messages).hits
+        assert.equal(hit.id, long.id)
+        assert.equal(hit.at, html.indexOf("船"))
+        return tool("read", { kind: "chapter", id: hit.id, offset: hit.at })
+      }, tool("verify_quotes", { quotes: ["船靠岸"] }), messages => {
+        assert.deepEqual(lastTool(messages).matches[0].chapters, [long.id])
+        return reply
+      },
+    ], context)
+    assert.equal(located.status, "complete")
+
+    const sessionId = (await api("POST", "/chat/sessions", { ...context, agentId: "supervisor" })).data.id
+    const chat = { ...context, sessionId }
+    await agentRun("约定在旧港见", [reply], chat)
+    const prompt = "检查约定"
+    const first = await agentRun(prompt, [reply], chat)
+    await agentRun("改约定在新港见", [reply], chat)
+    const retry = await agentRun(prompt, [
+      tool("search", { match: "author-history", query: "约定" }), messages => {
+        assert.deepEqual(lastTool(messages).hits.map(hit => hit.snippet), ["约定在旧港见"])
+        return reply
+      },
+    ], { ...chat, retryRunId: first.id })
+    assert.equal(retry.status, "complete")
+  }
+}

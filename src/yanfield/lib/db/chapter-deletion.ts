@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { deleteChapter } from "@/lib/repo"
 import type { Chapter } from "@/lib/types"
 import { all, get, run, type Row } from "./index"

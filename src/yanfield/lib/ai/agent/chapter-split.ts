@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { splitBlocks } from "@/lib/diff/blocks"
 import * as repo from "@/lib/repo"
 import type { Chapter } from "@/lib/types"

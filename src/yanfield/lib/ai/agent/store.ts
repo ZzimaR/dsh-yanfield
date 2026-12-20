@@ -1,6 +1,6 @@
 import * as repo from "@/lib/repo";
 import { all, get, run as sql, tx } from "@/lib/db";
-import { ApiError } from "@/lib/api-utils";
+import { ApiError } from "@/lib/api-error";
 import { countWords, stripHtml, uid } from "@/lib/ui/cn";
 import { sameFields, validatePatch } from "./schema";
 import { applyBlockDiff, diffBlocks } from "@/lib/diff/blocks";
@@ -303,9 +303,7 @@ function write(kind: EntityKind,id: string | null,novelId: string, patch: Fields
       const data = {...patch,...(typeof patch.content==="string" ? {wordCount:countWords(patch.content)} : {})};
       const ch = id ? repo.updateChapter(id,data) : repo.updateChapter(repo.createChapter(novelId,data as Partial<import("@/lib/types").Chapter>).id,data);
       if (typeof patch.content==="string") {
-        repo.markArchiveStale(ch.id);
-        // Global order differs from volume-local orderIndex. Conservative invalidation avoids stale facts.
-        sql("UPDATE story_archives SET status='stale' WHERE novel_id=? AND status='fresh'",[novelId]);
+        repo.markArchivesStaleAfter(novelId, ch.id)
       }
       return ch as unknown as Fields;
     }
@@ -406,6 +404,7 @@ export function applyChanges(id: string, selections: {id:string; fields?:string[
       let saved=write(change.kind,target||null,value.novelId,patch);
       if (change.chapterInsertion) {
         placeInsertedChapter(value, change, String(saved.id));
+        repo.markArchivesStaleAfter(value.novelId, String(saved.id))
         change.orderedInsertion = true;
         saved = readEntity("chapter", String(saved.id), value.novelId)!;
         patch.orderIndex = saved.orderIndex;
@@ -452,6 +451,7 @@ export function undoChanges(id: string): AgentRun {
         if (c.kind==="chapter") {
           if (chapterDependencies(c.appliedId).length) throw new ApiError("新章已有后续关联资料，请先处理关联后再撤回",409);
           const remaining = c.chapterInsertion ? checkInsertionUndo(value, c) : undefined;
+          repo.markArchivesStaleAfter(value.novelId, c.appliedId)
           repo.deleteChapter(c.appliedId);
           if (remaining) reindexChapters(value.novelId, remaining);
         } else if (c.kind==="world") {
