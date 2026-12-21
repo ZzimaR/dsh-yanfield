@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { AiPanel } from "@/components/ai/AiPanel";
 
 export interface AiPanelSlotProps {

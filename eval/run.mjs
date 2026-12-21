@@ -1,5 +1,5 @@
 import { evaluationKey } from "./key.mjs"
-import { writeFile, mkdtemp, readFile, rm } from "node:fs/promises"
+import { writeFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -27,13 +27,15 @@ if (!process.env.YANFIELD_EVAL_CHILD) {
   }
   process.exit(child.status ?? 1)
 }
+const output = path.join(root, ".tmp-test", "eval")
+await mkdir(output, { recursive: true })
 const dir = process.env.YANFIELD_EVAL_CHILD
 const dbPath = path.join(dir, "custom.db")
 process.env.YANFIELD_DB_PATH = dbPath
 process.env.DSH_HOME = dir
 delete process.env.DEEPSEEK_API_KEY
 
-const host = await import(pathToFileURL(path.join(root, baseline ? ".scratch-before.mjs" : "dist/host.js")).href)
+const host = await import(pathToFileURL(baseline ? path.join(output, "before.mjs") : path.join(root, "dist/host.js")).href)
 const plugin = host.default ?? host
 if (plugin.name !== "dsh-yanfield" || typeof plugin.apply !== "function") {
   throw new Error("宿主入口没有导出 apply")
@@ -81,7 +83,7 @@ const logs = []
 const trace = []
 let calls = 0
 let total = 0
-const save = () => writeFile(path.join(root, ".scratch-" + label + ".json"), JSON.stringify(logs, null, 2))
+const save = () => writeFile(path.join(output, label + ".json"), JSON.stringify(logs, null, 2))
 async function agent(input) {
   const result = await call("POST", "/yanfield/api/ai/agent", JSON.stringify({
     ...input, context: { contextBudget: 65000, maxTokens: 4500 },
@@ -133,7 +135,7 @@ async function evaluate() {
   }
 
   if (long) {
-    const book = await readFile(path.join(root, ".scratch-sanguo.txt"), "utf8")
+    const book = await readFile(path.join(output, "sanguo.txt"), "utf8")
     const sections = book.replace(/\r/g, "").split(/^(?=第[一二三四五六七八九十百]+回：)/m).slice(1, 31)
     assert.equal(sections.length, 30)
     const novelId = (await api("POST", "/novels", { title: "三國志演義" })).id

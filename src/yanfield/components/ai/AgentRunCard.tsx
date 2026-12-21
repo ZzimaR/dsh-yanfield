@@ -9,7 +9,7 @@ import { SourceLinks } from "./SourceLinks"
 import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
-import { Button, ConfirmDialog, Markdown, Sheet, Spinner, useToast } from "@/components/ui/kit";
+import { Button, ConfirmDialog, Sheet, Spinner, useToast } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";

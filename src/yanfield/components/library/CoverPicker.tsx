@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { customCoverKey, resolveCoverStyle } from "@/lib/cover";
 import { COVER_STYLES } from "@/lib/types";
 import { cn } from "@/lib/ui/cn";

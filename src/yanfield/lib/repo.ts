@@ -77,7 +77,7 @@ function norm(v: unknown): unknown {
 }
 
 /** 按列映射打补丁；undefined 字段跳过，自动刷新 updated_at */
-function patch<T extends Row>(
+function patch(
   table: string,
   id: string,
   cols: Record<string, string>,

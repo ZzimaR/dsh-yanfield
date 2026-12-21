@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { AiPanelSlot } from "./AiPanelSlot";
 import { EditorErrorBoundary } from "./EditorErrorBoundary";
 import { useT } from "@/lib/i18n";

@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookOpen, Download, Ellipsis, Pencil, PenLine, Trash } from "lucide-react";

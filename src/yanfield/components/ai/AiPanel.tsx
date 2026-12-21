@@ -25,14 +25,13 @@ import { Button, ConfirmDialog, IconButton, Sheet, Tooltip, useToast } from "@/c
 import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { ApiError } from "@/lib/client/api";
-import { textToInsertHtml, useEditorBridge, type EditorBridge } from "@/lib/editor/bridge";
+import { textToInsertHtml, useEditorBridge } from "@/lib/editor/bridge";
 import { chapterPosition } from "@/lib/editor/chapter-label";
 import { HAND_OFF_EVENT, takeHandOff, type HandOffDetail } from "@/lib/editor/hand-off";
 import type {
   AgentId,
   AiAction,
   AppSettings,
-  Chapter,
   ChatSession,
   ContextConfig,
   DashboardStats,
@@ -40,7 +39,7 @@ import type {
 } from "@/lib/types";
 import { useMediaQuery } from "@/lib/ui/hooks";
 import { readSession, writeSession } from "@/lib/ui/session-cache";
-import { cn, stripHtml, truncate } from "@/lib/ui/cn";
+import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { ActionReview } from "./ActionReview";
 import { AgentPicker } from "./AgentPicker";
@@ -58,7 +57,7 @@ import { broadcastRun, requestAutoReview } from "@/lib/ai/agent/client";
 import { ModelPicker } from "./ModelPicker";
 import { WelcomePanel } from "./WelcomePanel";
 import { MAX_SESSION_TABS, useAiChat } from "./use-ai-chat";
-import type { AgentRequestContext, ChatExtras, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
+import type { AgentRequestContext, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
 import {
   ACTION_LABEL,
   AGENT_TINT_CLASS,
@@ -517,18 +516,6 @@ export function AiPanel({
     () => providers?.items.find((provider) => provider.id === target?.providerId) ?? null,
     [providers, target],
   );
-
-  const buildExtras = React.useCallback((): ChatExtras => {
-    const selection = bridge?.getSelectionText().trim();
-    return {
-      mentions,
-      // 「技能」现在只是输入框里的技能选择器：发送时按普通对话处理
-      mode: mode === "skill" ? "chat" : mode,
-      context: contextConfig,
-      selection: selection || undefined,
-      presetId: null,
-    };
-  }, [bridge, contextConfig, mentions, mode]);
 
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 

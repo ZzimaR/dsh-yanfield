@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { estimateAiCost, formatCny, type TokenPrice } from "@/lib/ai/cost";
 import { t } from "@/lib/i18n";
 import { formatTokens } from "./utils";

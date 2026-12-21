@@ -14,11 +14,11 @@
 npm run build
 node eval/run.mjs --live
 node eval/run.mjs --live --creative
-node eval/score.mjs .scratch-after.json .scratch-after-creative.json
+node eval/score.mjs .tmp-test/eval/after.json .tmp-test/eval/after-creative.json
 ```
 
-同环境对比时，先把基线构建的 `dist/host.js` 复制为根目录 `.scratch-before.mjs`，再构建候选版。给两个在线命令各加 `--baseline` 即可生成对应的 `.scratch-before*.json`。评分命令可同时接收多份结果，任一项未通过会以非零状态退出。每轮会覆盖同名文件，需要多轮时先另存。结果包含原文、回复和候选，双书编辑与审稿评测还会记录正文编辑参数和失败详情，便于重放。请勿提交这些文件。编辑题只在临时数据库中确认对已有章节的候选，审稿和续写不确认改动。
+同环境对比时，先创建 `.tmp-test/eval/` 目录，再把基线构建的 `dist/host.js` 复制为 `.tmp-test/eval/before.mjs`，再构建候选版。给两个在线命令各加 `--baseline` 即可生成对应的 `.tmp-test/eval/before*.json`。评分命令可同时接收多份结果，任一项未通过会以非零状态退出。每轮会覆盖同名文件，需要多轮时先另存。结果包含原文、回复和候选，双书编辑与审稿评测还会记录正文编辑参数和失败详情，便于重放。请勿提交这些文件。编辑题只在临时数据库中确认对已有章节的候选，审稿和续写不确认改动。
 
 ## 十万字任务
 
-将 [Project Gutenberg 第 23950 号文本](https://www.gutenberg.org/cache/epub/23950/pg23950.txt) 保存为根目录 `.scratch-sanguo.txt`，运行 `node eval/run.mjs --live --long`。程序导入前 30 回，在同一会话分三批审稿，随后追溯玉玺流转并起草《封泥》。逐步核对原稿快照、笔记数量、状态和候选。请打开 `.scratch-after-long.json`，对照第六、十五、十七、二十一回逐字检查引文，另审续写的情节和篇幅。长篇结果不计入 24 项。
+将 [Project Gutenberg 第 23950 号文本](https://www.gutenberg.org/cache/epub/23950/pg23950.txt) 保存为 `.tmp-test/eval/sanguo.txt`，运行 `node eval/run.mjs --live --long`。程序导入前 30 回，在同一会话分三批审稿，随后追溯玉玺流转并起草《封泥》。逐步核对原稿快照、笔记数量、状态和候选。请打开 `.tmp-test/eval/after-long.json`，对照第六、十五、十七、二十一回逐字检查引文，另审续写的情节和篇幅。长篇结果不计入 24 项。

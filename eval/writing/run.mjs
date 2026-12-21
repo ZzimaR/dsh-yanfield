@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { digest, label, validate } from "./suite.mjs"
 
-export const root = ".scratch-writing"
+export const root = join(".tmp-test", "eval", "writing")
 export const pathFor = id => join(root, label.parse(id))
 export const load = async file => JSON.parse(await readFile(file, "utf8"))
 export const save = (file, data) => writeFile(file, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 })

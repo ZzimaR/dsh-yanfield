@@ -15,16 +15,14 @@ import {
   Check,
   ChevronDown,
   Gauge,
-  MessageCircle,
   Palette,
-  PenLine,
   Send,
   Sparkles,
   Square,
   UserCog,
   X,
 } from "lucide-react";
-import { Button, Dropdown, IconButton, Kbd, Segmented, type DropdownItem } from "@/components/ui/kit";
+import { Button, Dropdown, IconButton, type DropdownItem } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
@@ -73,12 +71,6 @@ export interface ChatComposerProps {
   focusSignal?: number;
   className?: string;
 }
-
-const MODE_OPTIONS = [
-  { value: "chat", label: "对话", icon: <MessageCircle className="size-3" /> },
-  { value: "draft", label: "起草", icon: <PenLine className="size-3" /> },
-  { value: "skill", label: "技能", icon: <Sparkles className="size-3" /> },
-];
 
 export function ChatComposer({
   value,

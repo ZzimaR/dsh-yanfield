@@ -62,7 +62,6 @@ import { assembleContext, isAiVisibleAtChapter, type AssembledContext } from "@/
 import {
   agentPreamble,
   extractJson,
-  getAgent,
   htmlToText,
   renderTemplate,
   resolvePreset,
@@ -268,7 +267,6 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
       sessionId = session.id;
     }
     const agentId = params.agentId ?? session.agentId;
-    const agent = getAgent(agentId);
     const mode = params.mode ?? session.mode;
 
     // 历史消息要在写入本轮 user 消息之前读取；超出预算的旧消息会被压缩掉

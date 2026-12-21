@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { prepare } from "./suite.mjs"
-import { load, run } from "./run.mjs"
+import { load, root, run } from "./run.mjs"
 import { readRuns, render } from "./report.mjs"
 import { blind, reveal } from "./blind.mjs"
 import { connect } from "./provider.mjs"
@@ -52,14 +52,14 @@ try {
   await run("d", suite, provider, 1)
   await assert.rejects(readRuns(["a", "d"]), /Incompatible/)
   await blind("blind", ["a", "b"])
-  const file = ".scratch-writing/blind/packet/ratings.json"
+  const file = join(root, "blind", "packet", "ratings.json")
   const ratings = await load(file)
   assert.equal(Object.keys(ratings).length, 2)
   await assert.rejects(reveal("blind"), /Expected ratings/)
   for (const row of Object.values(ratings)) Object.assign(row, { brief: 3, continuity: 4, character: 5, prose: 2 })
   await writeFile(file, JSON.stringify(ratings))
   assert.equal((await reveal("blind"))[0].prose, 2)
-  await rm(".scratch-writing/a/tide.1.json")
+  await rm(join(root, "a", "tide.1.json"))
   assert.equal((await readRuns(["a"]))[0].rows[0].failure, "missing")
   await assert.rejects(connect("test", "http://example.org"))
   await assert.rejects(connect("test", "https://example.org/?key=secret"))

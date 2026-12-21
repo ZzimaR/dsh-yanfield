@@ -1,7 +1,6 @@
 "use client";
 
 import { volumeName } from "@/lib/editor/volume-label"
-import * as React from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
