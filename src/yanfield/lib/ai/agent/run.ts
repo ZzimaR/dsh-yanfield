@@ -9,7 +9,7 @@ import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
 import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
 import { legacyChapterOperation } from "./chapter-tool"
-import { agentTools, toolInfo } from "./tools"
+import { executionPolicy } from "./policy"
 import { organizeNotes } from "./changes"
 import { AGENT_INSTRUCTIONS } from "./instructions"
 import { reviewChapters, reviewCommand } from "./review"
@@ -17,7 +17,7 @@ import { runTools, toolError } from "./loop"
 import { proseEditor } from "./prose"
 import { proposalsNeedRecap } from "./recap"
 import { agentReplySources, displayAgentReply, formatAgentReply } from "./reply"
-import { checkCandidateBases, getRun, retireCandidates, saveRun } from "./store"
+import { checkCandidateBases, getRun, retireCandidates, saveRun, validateResume } from "./store"
 import { sameFields } from "./schema"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
 import { rememberDraft } from "./quality"
@@ -41,6 +41,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
   const config=mergeContextConfig(request.context)
+  const policy = executionPolicy({ ...request, context: config })
+  if (policy.mode !== "auto" && request.chapterOperation) throw new ApiError("请切换到自动模式再使用章节操作", 400)
   const selection=config.includeSelection?request.selection:undefined
   const model = target.provider.models.find(item => item.id === target.model)
   const window = model?.contextWindow ?? 0
@@ -65,6 +67,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     run.review = resume.review
     run.steps = resume.steps
     if (request.retryFailed) {
+      validateResume(resume)
       run.draftSwitched = resume.draftSwitched
       run.changes = resume.changes
       run.failedItems = resume.failedItems
@@ -108,7 +111,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     run.requirements = [...priorRun.requirements ?? [], priorRun.request.slice(0, 500)].slice(-3)
   }
   run.requestContext = {
-    chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
+    taskMode: policy.mode, chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
     snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale, chapterOperation: request.chapterOperation ?? null,
   }
@@ -158,16 +161,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       const workspace = openWorkspace(novel, request, config, run, priorRun)
       if (!request.retryFailed && !request.chapterOperation) {
-        const plan = planTask(request.message, workspace.chapters)
+        const plan = planTask(request.message, workspace.chapters).filter(goal => policy.acceptsGoal(goal.kind))
         if (plan.length) run.plan = plan
       }
       const chapterTool = request.chapterOperation
-      const restricted = request.retryFailed || config.outlineOnly
-      const tools = restricted || chapterTool ? agentTools.filter(({ name }) =>
-        toolInfo(name)?.role === "lookup" || (restricted ? name === "write" || name === "edit_prose" : name === chapterTool)
-      ) : agentTools
+      const { tools } = policy
       const toolTokens = estimateTokens(JSON.stringify(tools))
-      const complete = createCompletion(target, config, request, run, checkpoint, tools, toolTokens, signal)
+      const complete = createCompletion(target, config, request, run, checkpoint, tools, toolTokens, signal, policy.limits.requests)
       const selectedToolInstruction = config.outlineOnly
         ? "\n本轮开启仅章纲。章节目录和章节读取只提供标题、位置和是否为空。读章纲获得内容。仅可追加现有章节或起草新章；不要改写已有正文，不要引用对话历史或整理正文资料。"
         : chapterTool
@@ -175,6 +175,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : ""
       const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
       const context = {
+        taskMode: policy.mode,
         plan: run.plan,
         retryOnly: request.retryFailed ? run.failedItems : undefined,
         previousTask: request.continuesCandidate && priorRun ? taskMemory(priorRun) : undefined,
@@ -227,7 +228,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         return receipt
       }
       yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
-        allowedTools: tools === agentTools ? undefined : new Set(tools.map(tool => tool.name)) })
+        policy })
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"
     }

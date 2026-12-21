@@ -87,6 +87,17 @@ export function getRun(id: string): AgentRun {
   return JSON.parse(row.data) as AgentRun;
 }
 
+export function validateResume(run: AgentRun) {
+  const changed = () => new ApiError("任务所用的正文或资料已变化，请重新发起任务", 409)
+  for (const item of run.failedItems ?? []) {
+    if (item.targetId && item.updatedAt && readEntity(item.kind, item.targetId, run.novelId)?.updatedAt !== item.updatedAt) throw changed()
+  }
+  for (const change of run.changes) {
+    if (change.state !== "pending" || !change.targetId || isChapterOperation(change)) continue
+    if (!sameFields(change.before, readEntity(change.kind, change.targetId, run.novelId))) throw changed()
+  }
+}
+
 export function checkCandidateBases(previous: AgentRun, retiredIds: ReadonlySet<string>, retryId?: string): AgentRun {
   const current = getRun(previous.id);
   for (const id of retiredIds) {

@@ -21,9 +21,7 @@ import { toolInfo, clockSchema, quotesSchema, deleteChapterSchema, deleteSchema,
 import { ENTITY_LABEL, isChapterOperation, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
 
-// Ten sequential read/write pairs, a final reply and limited recovery.
-const MAX_ROUNDS = 24
-const MAX_CALLS = 60
+import type { ExecutionPolicy } from "./policy"
 
 const REPLY_LANGUAGE_RULE =
   "Reply in the language of the author's instruction in current.request. Follow any explicit reply language in that full request. authorRequest is a reminder excerpt. Quoted titles, names, reference material, and tool results do not change the reply language. Preserve names as written."
@@ -66,9 +64,9 @@ export async function* runTools(input: {
   signal?: AbortSignal
   toolTokens: number
   retire?: (ids: string[]) => void
-  allowedTools?: ReadonlySet<string>
+  policy: ExecutionPolicy
 }): AsyncGenerator<AiStreamEvent> {
-  const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, allowedTools, retire } = input
+  const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, policy, retire } = input
   const initial = messages.length
   const replyInstruction = replyLanguage(request.message)
   const failures = new Map<string, Failure>()
@@ -84,7 +82,11 @@ export async function* runTools(input: {
     if (run.changes.some(c => c.id === item.targetId || matchesChange(item, c) ||
         (original && c.kind === original.kind && c.targetId === original.targetId && (c.targetId || c.title === original.title)) ||
         c.chapterBatch?.entries.some(entry => entry.before.id === item.targetId))) return
-    if (!run.failedItems?.some(old => sameItem(item, old))) (run.failedItems ??= []).push(item)
+    if (run.failedItems?.some(old => sameItem(item, old))) return
+    const observed = workspace.observed.get(`${item.kind}:${item.targetId}`)
+    if (typeof observed?.updatedAt === "string") item.updatedAt = observed.updatedAt
+    run.failedItems ??= []
+    run.failedItems.push(item)
   }
   const permitted = (item: FailedItem) => !retryOnly || Boolean(run.failedItems?.some(old => sameItem(item, old)))
   const resolved = (item: FailedItem) => {
@@ -127,14 +129,14 @@ export async function* runTools(input: {
     let archiveId: string | undefined
     let patch: Extract<z.infer<typeof proseSchema>, { mode: "patch" }> | undefined
     try {
-      if (allowedTools && !allowedTools.has(call.name)) {
+      const raw: unknown = JSON.parse(call.input)
+      if (!policy.allows(call.name, raw)) {
         step.status = "error"
-        step.detail = "本轮只能使用所选章节操作"
+        step.detail = request.chapterOperation ? "本轮只能使用所选章节操作" : "当前任务模式不允许此操作"
         const error = { code: "TOOL_NOT_ALLOWED", message: step.detail }
         if (!run.changes.length) failures.set("chapter-tool", { tool: call.name, title, error })
-        return { ok: false, error, availableTools: [...allowedTools] }
+        return { ok: false, error, availableTools: policy.tools.map(tool => tool.name) }
       }
-      const raw: unknown = JSON.parse(call.input)
       if (call.name === "calculate_time") {
         const { times, minutes } = clockSchema.parse(raw)
         return { ok: true, times: times.map(t => shiftTime(t, minutes)) }
@@ -432,8 +434,8 @@ export async function* runTools(input: {
       }
       throw new ApiError("工具不存在，请使用本轮提供的工具", 400)
     } catch (error) {
-      if (error instanceof TaskBudgetError || signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error
       if (proseItem && !(error instanceof Error && error.message === "每次最多生成 10 章正文，请先审阅已有候选")) rememberFailure(proseItem)
+      if (error instanceof TaskBudgetError || signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error
       if (call.name === "read") failedLookups.add(key)
       const issue = toolError(error)
       step.status = "error"
@@ -461,7 +463,7 @@ export async function* runTools(input: {
     }
   }
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  for (let round = 0; round < policy.limits.rounds; round++) {
     signal?.throwIfAborted()
     const reminder: AiMessage = {
       role: "user",
@@ -523,7 +525,7 @@ export async function* runTools(input: {
       return
     }
 
-    if (callsMade + calls.length > MAX_CALLS) break
+    if (callsMade + calls.length > policy.limits.calls) break
     messages.push({ role: "assistant", content: text, toolCalls: calls, ...(reasoning ? { reasoning_content: reasoning } : {}) })
     if (reply && run.progress?.at(-1)?.text !== reply) {
       run.progress ??= []

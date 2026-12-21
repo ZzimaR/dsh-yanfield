@@ -32,6 +32,37 @@ export async function checkWorkspace({ api, agentRun, tool, reply }) {
       },
     ], context)
     assert.equal(result.changes.length, 0)
+    const card = { kind: "character", fields: { name: "Ada" } }
+    const write = tool("write", { items: [card] })
+    for (const taskMode of ["research", "review", "plan", "draft", "revise"]) {
+      const blocked = await agentRun("Add a character", [write, messages => {
+        assert.equal(lastTool(messages).error.code, "TOOL_NOT_ALLOWED")
+        return reply
+      }], { ...context, taskMode })
+      assert.equal(blocked.changes.length, 0)
+      assert.equal(blocked.requestContext.taskMode, taskMode)
+    }
+    const cards = await agentRun("Add a character", [write, reply], { ...context, taskMode: "materials" })
+    assert.equal(cards.changes[0].kind, "character")
+    for (const [taskMode, input] of [
+      ["draft", { mode: "rewrite", id: early.id }],
+      ["revise", { mode: "rewrite", title: "New" }],
+      ["draft", { mode: "append", id: early.id, organizeNotes: true }],
+    ]) {
+      const denied = await agentRun("Edit", [tool("edit_prose", { instruction: "Edit", ...input }), reply], { ...context, taskMode })
+      assert.equal(denied.steps[0].detail, "当前任务模式不允许此操作")
+      assert.equal(denied.changes.length, 0)
+    }
+    const revised = await agentRun("Revise", [
+      tool("read", { kind: "chapter", id: early.id }),
+      tool("edit_prose", { mode: "patch", id: early.id, instruction: "Revise", edits: [{ original: "放下跳板", replacement: "慢慢放下跳板" }] }),
+      messages => {
+        assert.equal(lastTool(messages).netWordChange, 2)
+        assert.equal(lastTool(messages).generatedWords, 6)
+        return reply
+      },
+    ], { ...context, taskMode: "revise" })
+    assert.equal(revised.status, "ready")
     const recovered = await agentRun("Find the scene", [search, search, messages => {
       assert.match(JSON.parse(messages.at(-1).content[0].text).repeatedLookup, /重复将停止/)
       return tool("read", { kind: "chapter", id: early.id })

@@ -8,6 +8,16 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "任务模式": "Task mode",
+  "自动选择工具": "Automatic tool selection",
+  "查证（只读）": "Research (read-only)",
+  "审稿（只读）": "Review (read-only)",
+  "续写与新章": "Continue or draft a new chapter",
+  "修订已有正文": "Revise existing prose",
+  "整理设定卡": "Organize story cards",
+  "编写大纲与章纲": "Plan outlines and chapters",
+  "当前任务模式不允许此操作": "This action is unavailable in the current task mode.",
+  "请切换到自动模式再使用章节操作": "Switch to automatic mode to use chapter operations.",
   "开头可能重复上一章结尾，请核对「{text}」": "The opening may repeat the previous ending. Check “{text}”.",
   "查看生成时的回复（候选已变化）": "View original reply (proposals have changed)",
   "任务清单": "Task checklist",
