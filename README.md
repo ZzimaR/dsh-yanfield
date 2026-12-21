@@ -8,13 +8,13 @@
 
 [English](README.en.md) · [安装](#安装) · [功能手册](docs/features.md) · [常见问题](docs/faq.md) · [反馈](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**老黄不肯签字，顾潮生怎么证明他见过那道红线？**
+**老黄不肯签字，顾潮生怎么留下凭据？**
 
-在《退潮线》第九章，跟着写作助手查人物卡、读上一章、核对码头设定，再从「我只管收，不签字」接着写。
+看 DeepSeek Flash 在《退潮线》里查人物卡、读第八章、核对码头设定，再接着「我只管收，不签字」写下去。
 
-<img src="docs/screenshots/tide-mark.gif" width="960" alt="写作助手查阅顾潮生的人物卡、第八章正文和码头设定，说明从哪里接写，逐段生成《存根》的续文，交给作者审阅。">
+<img src="docs/screenshots/tide-mark.gif" width="960" alt="写作助手在第九章《存根》里展开思考，查阅五份资料，生成待审阅的续文。末尾展示全部 13 步执行记录。">
 
-<sub>约 32 秒 · 本地插件实录，思考提示和模型回复为预设内容 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
+<sub>DeepSeek API 实录 · 已开启思考 · 约 71 秒 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
 
 </div>
 

@@ -10,8 +10,8 @@ Screenshots in this directory are used by the READMEs and docs. The `en-*` files
 | `en-editor.png` | Three-column writing desk in English: contents, prose, AI panel |
 | `en-editor-dark.png` | The current English writing desk in the night-sail theme |
 | `en-settings.png` | Settings → Model services in English, with an example custom DSH route |
-| `tide-mark.gif` | One Chinese writing request in 退潮线, from checking the character and setting to drafting the end of chapter 9 for review. |
-| `en-tide-mark.gif` | The same request in the English adaptation, The Tide Mark, in the night-sail theme. |
+| `tide-mark.gif` | DeepSeek Flash continues chapter 9 of 退潮线. The activity log shows 13 steps, including a look at the chapter outline. |
+| `en-tide-mark.gif` | A separate run on the English adaptation, The Tide Mark. The 10 steps include retries after a search error and a rejected edit request. |
 | `yanfield-in-dsh.gif` | 24-second DSH walkthrough (recorded in Chinese): shelf, desk, outline, codex, archives, context preview, reviewing and reverting an example edit, model routes |
 | `install-in-dsh.gif` | 14-second walkthrough of **Plugins → Add plugin** at 1440×900, recorded in an isolated DSH 0.2.2-rc.5 profile in Chinese with the light theme |
 | `install-in-dsh.png` | Still from the installation walkthrough for the website's reduced-motion view |
@@ -32,7 +32,7 @@ Notes:
 - The refreshed screenshots make no model requests and contain no account credentials, real manuscripts, or personal account balances.
 - Static screenshots are captured at 1440×900 and cropped to the panel area.
 - Regenerate static screenshots at the same size and theme, and keep them under 300 KB.
-- 《退潮线》演示使用八章测试稿和第九章《存根》的开头，英文版使用改写稿。真实插件在本地测试宿主和临时书库中执行读取与续写工具。思考提示、工具调用顺序和回复均为预设，速度与用量仅供演示。两段动图均为 1100×860，25 fps，中文约 32 秒，英文约 36 秒。
-- Both recordings use eight sample chapters and the opening of chapter 9 in an isolated library. The built plugin runs its reading and writing tools in a local test host. Thinking cues, tool requests, and replies are scripted. Timing and usage are illustrative. Both GIFs are 1100×860 at 25 fps. The Chinese recording runs for about 32 seconds and the English one for about 36 seconds.
+- 中英文各录制一次完整对话，使用本地测试宿主、临时书库和开启思考的 DeepSeek Flash API。书库包含前八章、第九章开头、设定和章纲。画面中的思考预览、工具调用和续文来自当次请求。两段均为 1100×900、25 fps，中文约 71 秒，英文约 48 秒。
+- Each GIF follows one conversation in the built plugin, running in a local test host with an isolated library of eight chapters, the opening of chapter 9, notes, and outlines. Both runs used the DeepSeek Flash API with thinking enabled. The thinking preview, tool calls, and prose came from each live run. Both GIFs are 1100×900 at 25 fps, about 71 seconds in Chinese and 48 seconds in English.
 - The full tour and installation GIFs keep the DSH sidebar visible and include captions. The product tour is 1440×960. The installation walkthrough is 1440×900.
 - [`screenshots.json`](../../screenshots.json) controls the marketplace gallery and its order.
