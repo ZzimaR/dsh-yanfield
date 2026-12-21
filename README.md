@@ -8,6 +8,10 @@
 
 [English](README.en.md) · [安装](#安装) · [功能手册](docs/features.md) · [常见问题](docs/faq.md) · [反馈](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
+<a href="docs/screenshots/tide-mark.gif"><img src="docs/screenshots/tide-mark.gif" width="780" alt="写作助手在第九章《存根》里展开思考，查阅人物卡、码头设定和两章正文，生成待审阅的续文。末尾展示 9 步执行记录。"></a>
+
+<sub>DeepSeek API 实录 · 已开启思考 · 约 46 秒 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
+
 </div>
 
 ## 最近更新
@@ -67,8 +71,6 @@
 - **局部改稿**　选中一段并说明修改要求，逐段选 **保留** 或 **还原**，再点 **确认审阅结果**。
 - **整理资料**　让助手更新人物、地点和伏笔，核对每项修改后再应用。
 - **保存版本**　正文自动保存。大改前可在 **更多操作 → 章节版本历史** 保存快照，随时预览和恢复。
-
-[看 DeepSeek Flash 续写《退潮线》](docs/screenshots/tide-mark.gif) · [查看逐段审阅](docs/screenshots/review-light.png)
 
 ## 书稿、模型与备份
 

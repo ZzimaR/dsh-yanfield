@@ -8,6 +8,10 @@
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
+<a href="docs/screenshots/en-tide-mark.gif"><img src="docs/screenshots/en-tide-mark.gif" width="780" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log."></a>
+
+<sub>Recorded with the DeepSeek API · Thinking enabled · About 48 seconds · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
+
 </div>
 
 ## Recent updates
@@ -67,8 +71,6 @@ Requires DeepSeek Harness `>=0.2.1-rc.5`.
 - **Revise a passage.** Select text and describe the change. Choose **Keep** or **Revert** for each edit, then **Confirm review**.
 - **Update notes.** Review proposed changes to character profiles, locations, and foreshadowing before applying them.
 - **Save a version.** Prose saves automatically. Save a snapshot under **More actions → Chapter version history** before a major rewrite.
-
-[Watch DeepSeek Flash continue The Tide Mark](docs/screenshots/en-tide-mark.gif) · [See paragraph review in Chinese](docs/screenshots/review-light.png)
 
 ## Manuscripts, models, and backups
 
