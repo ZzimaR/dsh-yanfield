@@ -2,7 +2,7 @@ import { ApiError, handle, ok } from "@/lib/api-utils";
 import { readBody, requireQueryParam } from "@/app/api/_lib/http";
 import { sseResponse, linkedSignal } from "../sse";
 import { runAgent } from "@/lib/ai/agent/run";
-import { listRuns } from "@/lib/ai/agent/store";
+import { listRuns, recentAudits } from "@/lib/ai/agent/store";
 import { topics } from "@/lib/ai/agent/audit-types"
 import { taskModes } from "@/lib/ai/agent/mode"
 import { chapterOperations } from "@/lib/ai/agent/chapter-tool";
@@ -12,7 +12,11 @@ import { z } from "zod";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-export const GET=handle(async request=>ok({items:listRuns(requireQueryParam(request,"novelId","作品"))}));
+export const GET = handle(async request => {
+  const novelId = requireQueryParam(request, "novelId", "作品")
+  const audits = new URL(request.url).searchParams.get("view") === "recent-audits"
+  return ok({ items: audits ? recentAudits(novelId) : listRuns(novelId) })
+})
 export const POST=handle(async request=>{
   const body=await readBody(request);
   const params=z.object({

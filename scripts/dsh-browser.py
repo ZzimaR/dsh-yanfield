@@ -159,6 +159,13 @@ def check(browser, url, locale, width):
     page.keyboard.press("Control+s")
     page.wait_for_timeout(1300)
 
+    prose.click()
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Shift+ArrowRight")
+    expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_visible()
+    page.keyboard.press("ArrowRight")
+    expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_hidden()
+
     def history():
         click("更多操作", "More actions")
         role("menuitem", "章节版本历史", "Chapter version history").click()
@@ -185,10 +192,45 @@ def check(browser, url, locale, width):
     expect(prose).to_have_text(sentence)
     page.keyboard.press("Control+Shift+f")
     search = role("textbox", "搜索正文和资料", "Search manuscript and notes")
+    expect(page.get_by_role("dialog").last).to_contain_text("全部资料类型" if zh else "All material types")
     search.fill("潮痕")
     page.locator("button").filter(has=page.locator("mark")).first.click()
     page.locator(".yf-find-active").first.wait_for()
+    page.get_by_role("button", name="搜索结果 · 潮痕" if zh else "Results · 潮痕").first.click()
+    expect(search).to_have_value("潮痕")
+    expect(page.get_by_role("dialog").locator('button[aria-current="true"] mark')).to_have_text("潮痕")
+    page.keyboard.press("Escape")
     click("返回阅读位置", "Back to reading")
+    click("更多操作", "More actions")
+    role("menuitem", "一致性检查", "Consistency check").click()
+    click("最近报告", "Recent reports")
+    expect(page.get_by_text("暂无已完成的检查报告" if zh else "No completed reports yet", exact=True)).to_be_visible()
+    click("新检查", "New check")
+    expect(role("button", "开始检查", "Start check")).to_be_visible()
+    # Native scroll inside the plugin shadow root does not reach window.
+    viewport = page.viewport_size
+    page.set_viewport_size({**viewport, "height": 320})
+    role("button", "章节范围", "Chapter range").click()
+    role("option", "指定章节范围", "Custom range").click()
+    anchor = role("button", "起始章节", "First chapter")
+    anchor.click()
+    menu = page.get_by_role("listbox").last
+    expect(menu).to_be_visible()
+    page.wait_for_timeout(300)
+    before = anchor.bounding_box()["y"]
+    body = page.get_by_role("dialog").last.locator(".overflow-y-auto").first
+    body.evaluate("el => el.scrollBy(0, 32)")
+    page.wait_for_timeout(300)
+    a, m = anchor.bounding_box(), menu.bounding_box()
+    assert before - a["y"] > 20
+    assert min(abs(m["y"] - a["y"] - a["height"] - 6), abs(a["y"] - m["y"] - m["height"] - 6)) < 2
+    body.evaluate("el => el.scrollTop = el.scrollHeight")
+    page.wait_for_timeout(250)
+    assert anchor.bounding_box()["y"] + a["height"] <= body.bounding_box()["y"]
+    expect(menu).to_be_hidden()
+    page.set_viewport_size(viewport)
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").first.wait_for(state="hidden")
     for cn, en in [("章纲", "Outline"), ("设定", "Codex"), ("档案", "Archives")]:
         role("tab", cn, en).click()
         assert role("tab", cn, en).get_attribute("aria-selected") == "true"

@@ -31,9 +31,10 @@ import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
 import type { AppSettings, Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
+import { AuditNavigation, useAuditNavigation } from "@/components/ai/AuditReport"
 import { AuditDialog } from "./AuditDialog"
 import type { OutlineTarget } from "@/lib/editor/passage"
-import { BookSearch } from "./BookSearch"
+import { BookSearch, type SearchPosition } from "./BookSearch"
 import { usePassageNavigation } from "./usePassageNavigation"
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
@@ -130,8 +131,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const { present: rightDrawerPresent, ...rightDrawerMotion } = useOverlayMotion(!isWide && drawerRightOpen, rightDrawerRef);
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
+  const audit = useAuditNavigation()
   const [auditOpen, setAuditOpen] = React.useState(false)
   const [outlineTarget, setOutlineTarget] = React.useState<OutlineTarget>()
+  const [searchPosition, setSearchPosition] = React.useState<SearchPosition>()
   const [searchOpen, setSearchOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false);
 
@@ -846,6 +849,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   return (
     <EditorBridgeProvider value={bridge}>
+    <AuditNavigation.Provider value={audit.navigation}>
       <div
         className="flex h-full min-h-0 flex-col overflow-hidden bg-paper text-ink"
       >
@@ -920,10 +924,23 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
           {/* 中栏：正文 */}
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {passage.visible && <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-3 py-1">
-              {passage.back && <Button size="sm" variant="ghost" onClick={passage.back}>{tr("返回阅读位置")}</Button>}
-              <Button size="sm" variant="ghost" onClick={openSearch}>{tr("全书搜索")}</Button>
-              <Button size="sm" variant="ghost" onClick={passage.dismiss}>{tr("取消高亮")}</Button>
+            {(passage.visible || searchPosition || audit.finding) && <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface-2 px-3 py-1.5">
+              {audit.finding && <Button size="sm" variant="secondary" className="mr-auto text-accent" onClick={audit.reopen}>
+                {tr("返回检查报告")}
+                <span className="tabular-nums">{audit.finding} / {audit.count} ↑</span>
+              </Button>}
+              {searchPosition && <Button size="sm" variant="secondary" className="mr-auto min-w-0 max-w-full text-accent" onClick={openSearch}>
+                <span className="truncate">{tr("搜索结果 · {query}", { query: searchPosition.query })}</span>
+                <span className="shrink-0 tabular-nums">{searchPosition.index} / {searchPosition.total} ↑</span>
+              </Button>}
+              {passage.visible && passage.back && <Button size="sm" variant="ghost" onClick={passage.back}>{tr("返回阅读位置")}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => {
+                if (!passage.visible) audit.dismiss()
+                setSearchPosition(undefined)
+                passage.dismiss()
+              }}>
+                {passage.visible ? tr("取消高亮") : tr("关闭")}
+              </Button>
             </div>}
             {hasConflict && !activeRecovery ? (
               <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-sm text-ink">
@@ -1077,9 +1094,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           leftPanelMount,
         ) : null}
 
-        {auditOpen && <AuditDialog chapters={chapters} volumes={tree?.volumes ?? []} current={chapterId}
+        {auditOpen && <AuditDialog novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []} current={chapterId}
           price={settings?.aiPricing} onClose={() => setAuditOpen(false)} />}
-        <BookSearch open={searchOpen} novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []}
+        <BookSearch key={novelId} onMinimize={setSearchPosition} open={searchOpen} novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []}
           onClose={() => setSearchOpen(false)} onOpen={hit => {
             setSearchOpen(false)
             if (hit.source) return void passage.openPassage(hit.source)
@@ -1108,6 +1125,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           {selection.empty ? "" : tr("已选中 {n} 字", { n: selection.text.length })}
         </span>
       </div>
+      {audit.dialog}
+    </AuditNavigation.Provider>
     </EditorBridgeProvider>
   );
 }

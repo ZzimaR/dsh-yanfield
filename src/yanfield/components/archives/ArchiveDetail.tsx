@@ -228,8 +228,8 @@ export function ArchiveDetail({
             {archive.conflicts.map((conflict, index) => (
               <div key={index} className="px-3.5 py-2.5">
                 <div className="flex items-start gap-2">
-                  <Badge tone="danger">{tr("待确认")}</Badge>
-                  <div className="min-w-0">
+                  <Badge tone="danger" className="shrink-0 whitespace-nowrap">{tr("待确认")}</Badge>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="text-[12.5px] font-medium text-ink">{conflict.topic || tr("未命名冲突")}</p>
                     <p className="mt-0.5 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{conflict.detail}</p>
                   </div>

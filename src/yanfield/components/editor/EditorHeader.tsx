@@ -204,6 +204,11 @@ export function EditorHeader({
           <SaveButton onSave={onSave} saving={saveState === "saving"} disabled={!canSave} />
         </>}
 
+        <Tooltip label={tr("全书搜索")}>
+          <IconButton label={tr("全书搜索")} onClick={onBookSearch} className="hidden @min-[540px]/editor-header:inline-flex">
+            <Search className="size-4" />
+          </IconButton>
+        </Tooltip>
         <Tooltip label={tr("更多")}>
             <Dropdown
               align="end"

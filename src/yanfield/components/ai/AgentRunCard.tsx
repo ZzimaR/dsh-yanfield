@@ -9,7 +9,7 @@ import { SourceLinks } from "./SourceLinks"
 import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
-import { Button, ConfirmDialog, Markdown, Sheet, useToast } from "@/components/ui/kit";
+import { Button, ConfirmDialog, Markdown, Sheet, Spinner, useToast } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
@@ -436,7 +436,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         </details>)}
       </div>
     })}
-    {run.review && <div className="my-2 space-y-2 rounded-lg border border-line bg-surface-2 p-3 text-xs">
+    {run.review && !run.audit && <div className="my-2 space-y-2 rounded-lg border border-line bg-surface-2 p-3 text-xs">
       <div role="status" className="font-medium text-ink">{tr("跨章审稿 · {done}/{total} 章", {
         done: run.review.chapters.filter(item => item.note).length, total: run.review.chapters.length,
       })}</div>
@@ -449,8 +449,10 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       </details>
       {settled && !run.review.finished && onResume && <Button size="sm" disabled={disabled} onClick={()=>onResume()}>{tr("继续审稿")}</Button>}
     </div>}
-    {run.audit && <AuditReport run={run} disabled={!!disabled || busy} />}
+    {run.audit && <AuditReport run={run} disabled={!!disabled || busy} onResume={onResume} />}
     <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
+    {running && !run.audit && !thinking && !reply && !run.steps.some(step => step.status === "running") &&
+      <div role="status" className="flex items-center gap-2 py-2 text-xs text-ink-3"><Spinner size="sm" />{tr("正在处理任务")}</div>}
     {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
     {reply.trim() && historicalReply ? <details className="px-1 py-1 text-xs text-ink-3">
       <summary className="cursor-pointer">{tr("查看生成时的回复（候选已变化）")}</summary>
@@ -458,6 +460,8 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
     </details> : reply.trim() ? <AgentReply text={reply} streaming={Boolean(streamedText)}/> : null}
     {settled && !live.length && run.changes.some(c => c.state === "reverted") && <p role="status" className="text-xs text-ink-2">{tr("已撤回")}</p>}
     {settled && <SourceLinks run={run} />}
+    {settled && run.searchScope && run.searchScope.throughChapter < run.searchScope.totalChapters &&
+      <p className="px-1 py-1 text-xs text-ink-2">{tr("正文检索仅覆盖前 {throughChapter} 章（全书 {totalChapters} 章），后续章节未检索。", run.searchScope)}</p>}
     {settled && !run.reading?.length && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}
     {settled && run.steps.some(step => step.usedManuscriptTail) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("续写参考了目标章节的章末。")}</p> : null}
     {settled && (chapters.length > 0 || replySources.length > 0) ? <div className="my-2 flex flex-wrap gap-1.5">

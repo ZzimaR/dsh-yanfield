@@ -3,6 +3,11 @@ import type { TranslateValue } from "../core"
 /** editor copy: writing desk chrome, chapter tree, outline, codex, archives, review. */
 export const editor: Record<string, TranslateValue> = {
   "当前章节": "Current chapter",
+  "新检查": "New check",
+  "返回检查报告": "Back to report",
+  "最近报告": "Recent reports",
+  "暂无已完成的检查报告": "No completed reports yet",
+  "全部资料类型": "All material types",
   "全书搜索": "Search book",
   "搜索正文和资料": "Search manuscript and notes",
   "资料类型": "Material type",
@@ -18,6 +23,7 @@ export const editor: Record<string, TranslateValue> = {
   "下一页": "Next page",
   "引用给 AI": "Ask AI",
   "《{title}》中「{text}」": "In “{title}” — “{text}”",
+  "搜索结果 · {query}": "Results · {query}",
   "原文已变化或无法定位，请重新查找": "The source changed or could not be located. Search again.",
   "返回阅读位置": "Back to reading",
   "取消高亮": "Clear highlight",

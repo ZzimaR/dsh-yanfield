@@ -5,11 +5,17 @@ import type { Passage } from "@/lib/editor/passage"
 import type { AgentRun } from "@/lib/ai/agent/types"
 import { useT } from "@/lib/i18n"
 
-export function SourceLink({ source }: { source: Passage }) {
+export function SourceLink({ source, onNavigate, compact, current }: { source: Passage; current?: boolean; compact?: boolean; onNavigate?: () => void }) {
   const bridge = useEditorBridge()
   const tr = useT()
   const number = (bridge?.chapterIds?.indexOf(source.chapterId) ?? -1) + 1
-  return <button type="button" disabled={!bridge?.openPassage} onClick={() => void bridge?.openPassage?.(source)}
+  const navigate = () => { onNavigate?.(); void bridge?.openPassage?.(source) }
+  if (compact) return <button type="button" aria-current={current || undefined} disabled={!bridge?.openPassage} onClick={navigate}
+    className="group block w-full border-l-2 border-jade/50 pl-3 text-left text-[13px] leading-6 text-ink-2 hover:border-jade hover:text-ink aria-[current=true]:border-jade aria-[current=true]:bg-jade-soft/50 aria-[current=true]:text-ink">
+    <span className="mr-3 inline-block max-w-full break-words text-xs font-semibold text-jade underline-offset-4 group-hover:underline">{source.title || number || tr("章节")} ↗</span>
+    <span className="break-words">{source.quote}</span>
+  </button>
+  return <button type="button" disabled={!bridge?.openPassage} onClick={navigate}
       className="my-1 block w-full rounded-md border-l-2 border-jade bg-surface-2 px-3 py-2 text-left text-xs leading-5 text-ink-2 hover:text-jade">
     <span className="block truncate font-medium text-jade">{number || tr("章节")} · {source.title} ↗</span>
     <span className="break-words">{source.before}<strong className="text-ink">{source.quote}</strong>{source.after}</span>

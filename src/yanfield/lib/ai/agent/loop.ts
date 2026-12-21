@@ -96,6 +96,19 @@ export async function* runTools(input: {
   let outputRetry = false
   let redundantRounds = 0
   let lastReadBatch = ""
+  // Keep the oldest visible receipt intact so the next request can reuse its
+  // prefix. If trimming removes it, expand the first remaining copy again.
+  const receipts = new WeakMap<AiMessage, string>()
+  function compactReceipts() {
+    const seen = new Map<string, string>()
+    for (const message of messages) {
+      const original = receipts.get(message)
+      if (!original || !message.toolCallId) continue
+      const first = seen.get(original)
+      if (!first) seen.set(original, message.toolCallId)
+      message.content = first ? JSON.stringify({ sameResultAs: first }) : original
+    }
+  }
   let repeatedReads = 0
   const failedLookups = new Set<string>()
   // Only enforce unambiguous requests for full chapters starting at the beginning.
@@ -116,9 +129,9 @@ export async function* runTools(input: {
   }
   const titleOf = (item: unknown) => {
     if (!item || typeof item !== "object") return ""
-    const { fields, id } = item as Fields
+    const { fields } = item as Fields
     const value = fields && typeof fields === "object" ? fields as Fields : {}
-    return String(value.name ?? value.title ?? id ?? "")
+    return String(value.name ?? value.title ?? "")
   }
 
   async function* execute(call: NativeToolCall, step: AgentStep): AsyncGenerator<AiStreamEvent, Fields> {
@@ -147,7 +160,7 @@ export async function* runTools(input: {
         const args = searchSchema.parse(raw)
         const result = workspace.search(args)
         if ("hits" in result && result.hits) {
-          if (result.match === "content") {
+          if (result.match === "content" || result.match === "chapters") {
             const ids = new Set(result.hits.map(hit => hit.id))
             step.targets = workspace.chapters.filter(({ chapter }) => ids.has(chapter.id)).slice(0, 6)
               .map(({ chapter }) => ({ kind: "chapter", id: chapter.id, title: chapter.title }))
@@ -483,6 +496,7 @@ export async function* runTools(input: {
         replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
       }),
     }
+    compactReceipts()
     if (budget > 0) {
       const overhead = toolTokens + messageTokens(reminder)
       while (messages.reduce((sum, message) => sum + messageTokens(message), overhead) > budget) {
@@ -491,6 +505,7 @@ export async function* runTools(input: {
         if (next < 0) throw new Error("任务材料超过上下文预算，请提高预算或缩小任务范围")
         run.shortenedContext = true
         messages.splice(initial, next - initial)
+        compactReceipts()
       }
     }
     let text = ""
@@ -574,16 +589,12 @@ export async function* runTools(input: {
         readBatch.push(JSON.stringify([call.name, call.input, result]))
       }
       const content = JSON.stringify(result)
+      const receipt: AiMessage = { role: "tool", toolCallId: call.id, toolError: step.status === "error", content }
       if ((call.name === "read" || call.name === "search") && step.status === "complete") {
-        // Compare complete receipts, including source version and range. Keep the
-        // newest copy so trimming older exchanges cannot orphan a reference.
-        const earlier = messages.find(message => message.role === "tool" && message.content === content)
-        if (earlier) {
-          if (run.metrics) run.metrics.repeatedReads++
-          if (content.length > 256) earlier.content = JSON.stringify({ repeatedIn: call.id, id: result.id })
-        }
+        if (run.metrics && messages.some(m => m.role === "tool" && m.content === content)) run.metrics.repeatedReads++
+        if (content.length > 1024) receipts.set(receipt, content)
       }
-      messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content })
+      messages.push(receipt)
     }
     const signature = readBatch.length === calls.length ? JSON.stringify(readBatch) : ""
     repeatedReads = signature && signature === lastReadBatch ? repeatedReads + 1 : 0

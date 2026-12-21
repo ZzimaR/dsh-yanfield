@@ -44,7 +44,7 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
   if (audit && (chapters[0]?.chapterId !== audit.firstId || chapters.at(-1)?.chapterId !== audit.lastId)) {
     throw new Error("章节范围已变化，请重新选择检查范围")
   }
-  run.review = { from, to, chapters }
+  run.review = { from, to, chapters, phase: "reading" }
   if (audit) run.audit = resumeReport(run)
   // Keep a single completed step for each reused note after a resume.
   run.steps = chapters.flatMap(item => {
@@ -105,6 +105,8 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
       signal?.throwIfAborted()
       const start = run.audit.through
       const through = Math.min(notes.length, start + auditBatchSize)
+      run.review.phase = "comparing"
+      yield { type: "agent", run }
       const result = await compareBatch(ask, {
         topics: audit.topics, previous: run.audit.memory,
         // Keep the adjacent scene even when the running summary lost it.
@@ -112,6 +114,10 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
       })
       verify()
       const proposed = mergeReport(run, result, through)
+      if (proposed.findings.length > run.audit.findings.length) {
+        run.review.phase = "verifying"
+        yield { type: "agent", run }
+      }
       const checked = await verifyBatch(run.audit, proposed, ask, budget || 16000)
       verify()
       run.audit = checked

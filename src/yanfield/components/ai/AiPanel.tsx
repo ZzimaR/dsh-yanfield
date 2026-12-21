@@ -473,7 +473,7 @@ export function AiPanel({
     setHasNewProgress(false);
     scrollToLatest();
   }, [scrollToLatest]);
-  React.useEffect(()=>{
+  React.useLayoutEffect(()=>{
     // 空对话（欢迎态）不该自动滚到底：内容比可视区高一点时会把主编卡和开场白切掉。
     const element=scrollRef.current;
     if(chat.activeTab.messages.length===0){
@@ -484,26 +484,26 @@ export function AiPanel({
     }
     followLatest();
   },[activeKey,followLatest]);
-  React.useEffect(()=>{
+  React.useLayoutEffect(()=>{
     if(chat.activeTab.messages.length===0){
       followingRef.current=true;setHasNewProgress(false);
       const element=scrollRef.current;if(element)element.scrollTop=0;
       lastScrollTop.current = 0;
       return;
     }
-    const frame=requestAnimationFrame(()=>{
-      if(followingRef.current)scrollToLatest();
-      else setHasNewProgress(true);
-    });
-    return()=>cancelAnimationFrame(frame);
+    if (followingRef.current) scrollToLatest()
+    else setHasNewProgress(true)
   },[chat.activeTab.messages,scrollToLatest]);
   React.useEffect(()=>{
-    const content=scrollRef.current?.firstElementChild;
-    if(!content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
+    const viewport = scrollRef.current
+    const content = viewport?.firstElementChild
+    if(!viewport || !content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(()=>{
       if(followingRef.current)scrollToLatest();
     });
-    observer.observe(content);return()=>observer.disconnect();
+    observer.observe(viewport)
+    observer.observe(content)
+    return () => observer.disconnect()
   },[activeKey,chat.activeTab.messages.length,scrollToLatest]);
 
   /** 当前实际会用的 Provider / 模型（后端 resolveTarget 规则推导，用于顶栏展示与无模型引导） */
@@ -1014,7 +1014,8 @@ export function AiPanel({
         </div>
       ) : null}
 
-      {/* 对话区 */}
+      {/* Keep the jump control out of the scroll viewport’s layout. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
         tabIndex={0}
@@ -1040,13 +1041,13 @@ export function AiPanel({
           const previous = Math.min(bottom, lastScrollTop.current);
           lastScrollTop.current = top;
           // Compare with the latest valid position so collapsing a block does not look like scrolling up.
-          if (top < previous) followingRef.current = false;
+          if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
           else if (top > previous && bottom - top <= 2) {
             followingRef.current = true;
             setHasNewProgress(false);
           }
         }}
-        className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:outline-accent"
+        className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] px-5 py-5 focus-visible:outline-accent"
       >
         {chat.activeTab.messages.length === 0 ? (
           <WelcomePanel
@@ -1116,7 +1117,12 @@ export function AiPanel({
         )}
       </div>
 
-      {hasNewProgress?<div className="flex shrink-0 justify-center pb-2" aria-live="polite"><button type="button" className="rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-[11px] text-accent" onClick={followLatest}>{tr("有新进展 · 回到底部 ↓")}</button></div>:null}
+      {hasNewProgress && <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center" aria-live="polite">
+        <button type="button" className="pointer-events-auto rounded-full border border-accent/20 bg-surface px-3 py-1 text-[11px] text-accent shadow-sm" onClick={followLatest}>
+          {tr("有新进展 · 回到底部 ↓")}
+        </button>
+      </div>}
+      </div>
       {/* 上下文用量 + 输入区 */}
       <div className="shrink-0">
         {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}

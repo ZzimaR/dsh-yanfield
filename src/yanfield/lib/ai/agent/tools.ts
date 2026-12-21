@@ -37,7 +37,8 @@ export const quotesSchema = z.strictObject({
 export const searchSchema = z.strictObject({
   kind: z.enum(["chapter", ...cardKinds]).optional().describe("Optional directory filter."),
   query: z.string().optional().describe("Literal search term."),
-  match: z.enum(["title", "title-or-summary", "content", "author-history"]).default("title").describe("Use content for saved chapter text or author-history for recent author messages in this conversation."),
+  scope: z.enum(["current", "book"]).optional().describe("Prose only. Search through the current chapter by default, or book for all saved chapters."),
+  match: z.enum(["title", "title-or-summary", "chapters", "content", "author-history"]).default("title").describe("Use chapters for an occurrence list (one row per matching chapter with count and sample), content for individual excerpts, author-history for recent author messages."),
   offset: z.number().int().min(0).max(100000).default(0),
   limit: z.number().int().min(1).max(60).default(30),
 })

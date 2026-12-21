@@ -128,7 +128,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       (!("aiVisible" in row) || isAiVisibleAtChapter(row, chapterIndex, mentioned(kind, row.id))))
   }
 
-  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>) {
+  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>, throughChapter: number) {
     if (config.outlineOnly) throw new Error("仅章纲模式下无法读取或修改此类资料")
     const term = query?.trim() ?? ""
     if (!term || term.length > 120) throw new Error("请输入 1 到 120 个字符的检索词")
@@ -146,7 +146,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         return
       }
       // Batch reads while preserving manuscript order across volumes.
-      const end = chapterIndex ?? chapters.length
+      const end = throughChapter
       for (let i = 0; i < end; i += 32) {
         const batch = directory.slice(i, Math.min(end, i + 32))
         const rows = new Map(repo.getChaptersByIds(batch.map(c => c.id)).map(c => [c.id, c]))
@@ -158,6 +158,34 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
           yield { id, content: text, offsets }
         }
       }
+    }
+    if (match === "chapters") {
+      const hits = []
+      const pageSize = Math.min(limit, 20)
+      let total = 0
+      let occurrencesFound = 0
+      for (const { id, content, offsets } of sources()) {
+        let count = 0
+        for (const _ of occurrences(content, term)) count++
+        if (!count) continue
+        occurrencesFound += count
+        if (total++ < offset || hits.length >= pageSize) continue
+        const at = content.indexOf(term)
+        const chapter = chapterPositions.get(id)!
+        hits.push({ id, chapterNumber: chapter.chapterNumber, title: chapter.title.slice(0, 48),
+          count, at: offsets?.[at].from ?? at, snippet: content.slice(Math.max(0, at - 32), at + term.length + 32) })
+      }
+      // Keep counts literal. Shared aliases can refer to unrelated people.
+      const otherNames = new Set<string>()
+      for (const card of cards("character")) {
+        if (!("aliases" in card) || !("name" in card)) continue
+        const names = [card.name, ...card.aliases]
+        if (names.includes(term)) for (const name of names) {
+          if (name !== term && name.length <= 120) otherNames.add(name)
+        }
+      }
+      return { hits, total, occurrencesFound, literal: term, relatedNames: [...otherNames].slice(0, 10),
+        nextOffset: offset + hits.length < total ? offset + hits.length : null }
     }
     const hits = []
     let skipped = 0
@@ -196,6 +224,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     for (const [id, page] of readBodies) {
       if (!page.updatedAt) continue
       const { content, ranges, title, updatedAt } = page
+      if (!ranges.some(([from, to]) => to > from)) continue
       run.reading.push({ chapterId: id, title, ranges, complete: ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === content.length })
       if (!quotes.size || citations.length >= 24) continue
       const { text, offsets } = indexProse(content)
@@ -213,9 +242,14 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
 
   function search(args: z.infer<typeof searchSchema>) {
     const { kind, query, match, offset, limit } = args
-    if (match === "content" || match === "author-history") {
-      if (match === "content" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
-      return { match, ...searchText(args) }
+    if (match === "chapters" || match === "content" || match === "author-history") {
+      if (match !== "author-history" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
+      const throughChapter = args.scope === "book" ? chapters.length : chapterIndex ?? chapters.length
+      const result = searchText(args, throughChapter)
+      if (match === "author-history") return { match, ...result }
+      const scope = { throughChapter, totalChapters: chapters.length }
+      if (!run.searchScope || throughChapter > run.searchScope.throughChapter) run.searchScope = scope
+      return { match, ...scope, ...(throughChapter < chapters.length && { unsearchedFromChapter: throughChapter + 1 }), ...result }
     }
     if (!kind && !query?.trim()) {
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
@@ -325,6 +359,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const ordered = [...ranges, [start, start + String(page.content).length] as [number, number]].sort((a, b) => a[0] - b[0])
       const joined: [number, number][] = []
       for (const [from, to] of ordered) {
+        if (from === to) continue
         const last = joined.at(-1)
         if (last && from <= last[1]) last[1] = Math.max(last[1], to)
         else joined.push([from, to])

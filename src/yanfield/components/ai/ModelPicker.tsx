@@ -13,6 +13,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { yanfieldPortal } from "@/lib/ui/portal";
+import { followMenu } from "@/lib/ui/anchor-position";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import {
   Check,
@@ -165,8 +166,8 @@ export function ModelPicker({
       top = Math.min(Math.max(8, top), Math.max(8, vh - menuHeight - 8));
       setPos({ top, left, below });
     };
-    place();
-    const frame = window.requestAnimationFrame(place);
+    if (!anchorRef.current || !menuRef.current) return;
+    const stopFollowing = followMenu(anchorRef.current, menuRef.current, place, () => setOpen(false));
     const onPointerDown = (event: PointerEvent) => {
       // shadow DOM 下 event.target 会被重定向到 host，必须用 composedPath 判断
       if (isInsideComposedPath(event, [menuRef.current, anchorRef.current])) return;
@@ -177,14 +178,10 @@ export function ModelPicker({
       event.preventDefault();
       setOpen(false);
     };
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      stopFollowing();
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown, true);
     };

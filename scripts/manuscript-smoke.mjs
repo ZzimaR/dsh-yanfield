@@ -20,10 +20,32 @@ export async function checkManuscript({ api, agentRun, tool }) {
   const other = (await api("POST", "/novels", { title: "Other" })).data.id
   await api("POST", "/chapters", { novelId: other, title: "Storm", content: "<p>brass key</p>" })
   assert.equal((await search("brass key")).total, 3)
-  await api("POST", "/characters", { novelId, name: "Mira", currentState: "No brass key" })
+  await api("POST", "/characters", { novelId, name: "Mira", aliases: ["Captain"], currentState: "No brass key" })
   assert.equal((await search("brass key", { kind: "character" })).items[0].title, "Mira")
 
   const context = { novelId, sessionId, chapterId: second.id, taskMode: "research" }
+  const locations = tool("search", { match: "chapters", query: "brass key" })
+  await agentRun("Which chapters mention the key?", [tool("search", { match: "chapters", scope: "book", query: "brass key" }), messages => {
+    const result = JSON.parse(messages.filter(m => m.role === "tool").at(-1).content[0].text)
+    assert.deepEqual(result.hits.map(h => [h.chapterNumber, h.count]), [[1, 2], [2, 1]])
+    assert.equal(result.occurrencesFound, 3)
+    assert.equal(result.nextOffset, null)
+    return "Both."
+  }], { ...context, chapterId: first.id })
+  const partialSearch = await agentRun("Up to this point?", [locations, messages => {
+    const result = JSON.parse(messages.filter(m => m.role === "tool").at(-1).content[0].text)
+    assert.equal(result.total, 1)
+    assert.equal(result.throughChapter, 1)
+    assert.equal(result.unsearchedFromChapter, 2)
+    return "Storm."
+  }], { ...context, chapterId: first.id })
+  assert.deepEqual(partialSearch.searchScope, { throughChapter: 1, totalChapters: 2 })
+  await agentRun("Look up Mira", [tool("search", { match: "chapters", query: "Mira" }), messages => {
+    const result = JSON.parse(messages.filter(m => m.role === "tool").at(-1).content[0].text)
+    assert.equal(result.total, 0)
+    assert.deepEqual(result.relatedNames, ["Captain"])
+    return "No literal match."
+  }], context)
   const malformed = { finish: "error", failure: { message: 'Tool call "write": invalid JSON\n\nReceived arguments:\nprivate draft' } }
   const recovered = await agentRun("Check the gate", [malformed, "No gate."], context)
   assert.equal(recovered.status, "complete")
@@ -31,6 +53,11 @@ export async function checkManuscript({ api, agentRun, tool }) {
   assert.equal(rejected.status, "error")
   assert.doesNotMatch(JSON.stringify(rejected), /private draft/)
   assert.match(rejected.error, /工具参数/)
+  const pastEnd = await agentRun("Read beyond the end", [
+    tool("read", { kind: "chapter", id: first.id, offset: first.content.length + 1 }), "No excerpt.",
+  ], context)
+  assert.equal(pastEnd.status, "complete")
+  assert.deepEqual(pastEnd.reading, [])
   const verified = await agentRun("Where?", [
     tool("read", { kind: "chapter", id: first.id }),
     tool("verify_quotes", { quotes: ["brass key sank", "opened the gate"] }),
@@ -60,6 +87,9 @@ export async function checkManuscript({ api, agentRun, tool }) {
   assert.equal(bad.status, "error")
   assert.equal(bad.audit.through, 0)
   assert.equal(bad.metrics.requests, 4)
+  const recent = async id => (await api("GET", "/ai/agent?view=recent-audits&novelId=" + id)).data.items
+  assert.deepEqual((await recent(novelId)).map(item => [item.id, item.count]), [[retry.id, 1]])
+  assert.deepEqual(await recent(other), [])
   const run = await agentRun("Review the key", [note, note, JSON.stringify({ memory: "", findings: [finding, invalid, finding] }), messages => {
     assert.match(JSON.stringify(messages), /The brass key sank/)
     assert.match(JSON.stringify(messages), /No brass key remained/)
@@ -103,6 +133,14 @@ export async function checkManuscript({ api, agentRun, tool }) {
   assert.equal(resumed.audit.through, 11)
   assert.equal(resumed.review.finished, true)
   assert.deepEqual(resumed.audit.findings[0].evidence.map(e => e.chapterId), [first.id, more.at(-1).id])
+  const long = await create("Letter", "<p>" + "Where did the key go? ".repeat(60) + "End of letter.</p>")
+  const readLetter = () => tool("read", { kind: "chapter", id: long.id })
+  await agentRun("Check the letter twice", [readLetter(), readLetter(), messages => {
+    const receipts = messages.filter(m => m.role === "tool").slice(-2).map(m => m.content[0].text)
+    assert.match(receipts[0], /End of letter/)
+    assert.ok(JSON.parse(receipts[1]).sameResultAs)
+    return "Checked."
+  }], { ...context, chapterId: long.id })
   await api("DELETE", "/novels/" + other)
   await api("DELETE", "/novels/" + novelId)
   console.log("[dsh-yanfield] manuscript search, citations, audit and recovery ok")

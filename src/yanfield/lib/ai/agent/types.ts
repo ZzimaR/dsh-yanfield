@@ -121,6 +121,7 @@ export interface FailedItem {
 export interface AgentRun {
   audit?: import("./audit-types").AuditReport
   citations?: import("@/lib/editor/passage").Passage[]
+  searchScope?: { throughChapter: number; totalChapters: number }
   reading?: { chapterId: string; title: string; complete: boolean; ranges: [number, number][] }[]
   metrics?: {
     requests: number
@@ -150,6 +151,7 @@ export interface AgentRun {
   requirements?: string[]
   spending?: { tokens: number; cny: number; calls: number }
   review?: {
+    phase?: "reading" | "comparing" | "verifying"
     from: number
     to: number
     chapters: { chapterId: string; updatedAt: string; title: string; note?: string; anchors?: number[] }[]
