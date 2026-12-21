@@ -55,12 +55,23 @@ export function executionPolicy(request: AgentRequest) {
   const names = new Set<string>(tools.map(tool => tool.name))
   return {
     mode, tools, limits: limits[mode],
+    historyShare: grant === readOnly ? 0.15 : 0.25,
     acceptsGoal(kind: EntityKind) {
       return !grant || grant.kinds.includes(kind)
     },
     allows(name: string, input: unknown) {
+      if (!names.has(name)) return false
       const schema = grant?.schemas[name]
-      return names.has(name) && (!schema || schema.safeParse(input).success)
+      if (!grant || !schema) return true
+      // Malformed arguments belong to the normal per-item validation path.
+      // Only reject a call here when the requested capability is out of scope.
+      if (name === "write") {
+        const batch = writeSchema.safeParse(input)
+        return !batch.success || batch.data.items.every(item =>
+          !item || typeof item !== "object" || !("kind" in item) || typeof item.kind !== "string" ||
+          grant.kinds.includes(item.kind))
+      }
+      return schema.safeParse(input).success || !proseSchema.safeParse(input).success
     },
   }
 }

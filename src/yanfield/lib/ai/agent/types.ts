@@ -117,6 +117,15 @@ export interface FailedItem {
   mode?: string
 }
 export interface AgentRun {
+  metrics?: {
+    requests: number
+    peakInput: number
+    toolCalls: number
+    repeatedReads: number
+    historyTokens: number
+    compactedMessages: number
+    toolSchemaTokens: number
+  }
   plan?: TaskGoal[]
   failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;

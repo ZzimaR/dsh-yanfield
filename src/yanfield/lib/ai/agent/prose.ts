@@ -3,7 +3,8 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
-import { checkDraft, continuity, rememberDraft, repeatedOpening } from "./quality"
+import { storyMemory } from "./memory"
+import { checkDraft, rememberDraft, repeatedOpening } from "./quality"
 import { readSavedChapter } from "./chapter-directory"
 import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
@@ -135,17 +136,21 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         tail: mode === "append" && !config.outlineOnly ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
-      const references = new Map(material)
+      const placement = insertion ?? candidate?.chapterInsertion
+      const sceneId = actualId ?? placement?.anchorId ?? workspace.chapters.findLast(
+        entry => entry.chapter.volumeId === (input.mode === "rewrite" ? input.volumeId ?? null : null)
+      )?.chapter.id
+      const scene = !config.outlineOnly && sceneId
+        ? storyMemory(novel.id, config, run.chapterId).scene(sceneId, !actualId && placement?.placement !== "before")
+        : undefined
+      const references = scene?.references(material, workspace.mentioned) ?? new Map(material)
       if (previousDraft) {
         references.set("chapter:" + precedingId, {
           title: previousDraft.title, source: "previousChapterEnding", excerpt: true,
           content: stripHtml(String(previousDraft.after.content)).slice(-1200),
         })
       }
-      // Do not pull in later events when inserting before an existing chapter.
-      const sceneId = actualId ?? insertion?.anchorId ?? candidate?.chapterInsertion?.anchorId
-      const facts = sceneId && continuity(novel.id, config, sceneId,
-        request.message + " " + instruction + " " + JSON.stringify(writerSource), run.chapterId)
+      const facts = scene?.facts(request.message + " " + instruction + " " + JSON.stringify(writerSource))
       if (facts) references.set("continuity", facts)
       if (run.requirements?.length) references.set("earlierRequests", run.requirements)
       const buildWriter = () => {

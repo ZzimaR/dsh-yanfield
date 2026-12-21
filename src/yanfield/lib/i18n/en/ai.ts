@@ -8,6 +8,14 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "本次执行用量": "Usage for this attempt",
+  "模型请求次数": "Model requests",
+  "工具调用次数": "Tool calls",
+  "重复读取次数": "Repeated reads",
+  "压缩或省略的历史消息": "Messages shortened or omitted",
+  "对话历史（估算）": "Chat history (estimated)",
+  "工具定义（估算）": "Tool definitions (estimated)",
+  "单次最大输入": "Largest request input",
   "任务模式": "Task mode",
   "自动选择工具": "Automatic tool selection",
   "查证（只读）": "Research (read-only)",

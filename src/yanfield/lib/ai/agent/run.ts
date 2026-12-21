@@ -2,7 +2,7 @@ import * as repo from "@/lib/repo"
 import { tx } from "@/lib/db"
 import { ApiError } from "@/lib/api-error"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
-import { historyLimitsFor, trimChatHistory } from "@/lib/ai/history"
+import { conversationContext } from "./conversation"
 import { agentPreamble } from "@/lib/ai/prompts"
 import { estimateTokens, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
@@ -16,7 +16,7 @@ import { reviewChapters, reviewCommand } from "./review"
 import { runTools, toolError } from "./loop"
 import { proseEditor } from "./prose"
 import { proposalsNeedRecap } from "./recap"
-import { agentReplySources, displayAgentReply, formatAgentReply } from "./reply"
+import { agentReplySources, formatAgentReply } from "./reply"
 import { checkCandidateBases, getRun, retireCandidates, saveRun, validateResume } from "./store"
 import { sameFields } from "./schema"
 import type { AgentRequest, AgentRun, AgentStep, Fields } from "./types"
@@ -182,23 +182,20 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
-        current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, novelTitle: novel.title, selection,
+        current: { request: request.message, chapterId: run.chapterId, activeChapter: workspace.activeChapter, novelId: novel.id, novelTitle: novel.title, selection,
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
-      const limits = historyLimitsFor(budget ? Math.max(1, budget - toolTokens) : 0)
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
         messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
-      const history = available > 0 ? trimChatHistory(request.history ?? [], {
-        ...limits, maxChars: Math.min(limits.maxChars, Math.floor(available)),
-      }).kept : []
+      const conversation = conversationContext(request.history ?? [], available * policy.historyShare)
+      if (run.metrics) {
+        run.metrics.historyTokens = conversation.tokens
+        run.metrics.compactedMessages = conversation.compacted
+      }
       const messages: AiMessage[] = [
         system,
-        { role: "user", content: JSON.stringify({
-          history: history.map(message => ({ ...message,
-            content: message.role === "assistant" ? displayAgentReply(message.content) : message.content })),
-          ...context,
-        }) },
+        { role: "user", content: JSON.stringify({ ...conversation.payload, ...context }) },
       ]
       const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, retire, signal)
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {

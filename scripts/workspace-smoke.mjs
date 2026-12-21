@@ -63,6 +63,29 @@ export async function checkWorkspace({ api, agentRun, tool, reply }) {
       },
     ], { ...context, taskMode: "revise" })
     assert.equal(revised.status, "ready")
+    const historyRun = await agentRun("Which promise?", [messages => {
+      const context = JSON.parse(messages[1].content[0].text)
+      assert.deepEqual(context.earlierAuthorExcerpts, ["Keep the promise"])
+      assert.equal(context.history.length, 10)
+      assert.doesNotMatch(JSON.stringify(context), /Old inference/)
+      return reply
+    }], { ...context, history: [
+      { role: "user", content: "Keep the promise" }, { role: "assistant", content: "Old inference" },
+      ...Array.from({ length: 10 }, (_, n) => ({ role: n % 2 ? "assistant" : "user", content: String(n) })),
+    ] })
+    assert.equal(historyRun.metrics.compactedMessages, 2)
+    const planned = await agentRun("Plan a scene", [
+      messages => {
+        assert.equal(JSON.parse(messages[1].content[0].text).current.activeChapter.chapterNumber, 1)
+        return tool("read", { kind: "chapter", id: early.id })
+      },
+      tool("write", { items: [{ kind: "blueprint", id: early.id, sourceChapterId: early.id, fields: { hooks: "Wrong shape" } }] }),
+      messages => {
+        assert.equal(lastTool(messages).items[0].error.code, "INVALID_ARGUMENTS")
+        return tool("write", { items: [{ kind: "blueprint", id: early.id, sourceChapterId: early.id, fields: { hooks: ["A new clue"] } }] })
+      }, reply,
+    ], { ...context, taskMode: "plan" })
+    assert.equal(planned.changes[0].kind, "blueprint")
     const recovered = await agentRun("Find the scene", [search, search, messages => {
       assert.match(JSON.parse(messages.at(-1).content[0].text).repeatedLookup, /重复将停止/)
       return tool("read", { kind: "chapter", id: early.id })

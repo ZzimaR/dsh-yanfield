@@ -530,7 +530,7 @@ export function AiPanel({
     }
     if (runId !== agentRunIdRef.current) return;
     const historyMessages = retryMessage ? chat.activeTab.messages.slice(0, Math.max(0, chat.activeTab.messages.findIndex(m=>m.id===retryMessage.id)-1)) : chat.activeTab.messages;
-    const history = historyMessages.filter(m=>m.status!=="streaming").slice(-10).map(m=>({role:m.role,content:m.content}));
+    const history = historyMessages.filter(m=>m.status!=="streaming").slice(-30).map(m=>({role:m.role,content:m.content.slice(0,100000)}));
     const previous = [...(retryMessage ? [retryMessage] : chat.activeTab.messages)].reverse().flatMap(m=>m.actions).find(a=>a.type==="agent-run");
     const lastRunId = previous && typeof previous.payload==="object" && previous.payload ? (previous.payload as {runId?:string}).runId : undefined;
     const candidate = !retryMessage && target?.kind === "candidate" ? target : undefined;

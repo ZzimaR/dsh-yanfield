@@ -73,6 +73,29 @@ function DraftComparison({ current, previous }: { current: string; previous: str
   </div>
 }
 
+function ExecutionMetrics({ run }: { run: AgentRun }) {
+  const tr = useT()
+  const metrics = run.metrics
+  if (!metrics) return null
+  return <details className="mb-3 text-xs text-ink-2">
+    <summary className="cursor-pointer">{tr("本次执行用量")}</summary>
+    <dl className="mt-2 space-y-1 tabular-nums">
+      {[
+        [tr("模型请求次数"), metrics.requests],
+        [tr("工具调用次数"), metrics.toolCalls],
+        [tr("重复读取次数"), metrics.repeatedReads],
+        [tr("压缩或省略的历史消息"), metrics.compactedMessages],
+        [tr("对话历史（估算）"), metrics.historyTokens + " tokens"],
+        [tr("工具定义（估算）"), metrics.toolSchemaTokens + " tokens"],
+        [tr("单次最大输入"), metrics.peakInput + " tokens"],
+        [tr("耗时"), tr("{seconds} 秒", { seconds: (run.usage.latencyMs / 1000).toFixed(1) })],
+      ].map(([label, value]) => <div className="flex flex-wrap justify-between gap-x-2" key={label}>
+        <dt>{label}</dt><dd>{value}</dd>
+      </div>)}
+    </dl>
+  </details>
+}
+
 export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply,streaming,disabled=false,onContinue,onResume}:{runId:string;novelId:string;initial?:AgentRun;shownError?:string;thought?:AgentThought;liveReply?:string;streaming?:boolean;disabled?:boolean;onResume?:(failedOnly?:boolean)=>void;onContinue?:(runId:string)=>void}) {
   const [run,setRun]=React.useState<AgentRun|undefined>(initial);
   const [error,setError]=React.useState("");
@@ -484,6 +507,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
     </div>:null}
     {recordOpen?<Sheet open onClose={()=>setRecordOpen(false)} title={tr("执行记录")} width={440}>
       <div className="px-4 py-3">
+        <ExecutionMetrics run={run} />
         <div role="group" aria-label={tr("执行记录")} className="mb-4 flex gap-2 border-b border-line">
           <Button variant="ghost" size="sm" aria-pressed={recordTab==="steps"} onClick={()=>setRecordTab("steps")}>{tr("工具状态")} · {run.steps.length}</Button>
           <Button variant="ghost" size="sm" aria-pressed={recordTab==="sources"} onClick={()=>setRecordTab("sources")}>{tr("已读取资料 · {count}",{count:run.references.length})}</Button>
