@@ -17,7 +17,8 @@
 - **Consistency checks** compare chapters for conflicts in the timeline, what characters know, and where objects end up. Each finding includes a suggested revision and links to the manuscript.
 - **Book search** covers prose, outlines, and notes. Filter by material type, volume, or chapter range. Return from a passage with your filters, selection, and scroll position intact.
 - **Source verification** lets the assistant list matches by chapter and cite passages. Click a quotation to read the surrounding text.
-- **Writing assistant** supports task permissions, retries after interruptions, chapter memory, and usage tracking. Review proposed changes to prose and notes before applying them.
+- **Task permissions and recovery** let you switch between **Collaborate** and **Read only**. Edits to selected text stay within the selection. Resume an interrupted consistency check in the original chat.
+- **Context optimization** helps reduce token use by organizing writing memory by chapter, condensing older messages, and reusing repeated results for long passages. View usage for each task.
 
 #### Check consistency across chapters
 
