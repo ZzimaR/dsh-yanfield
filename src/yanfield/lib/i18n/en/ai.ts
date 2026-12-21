@@ -8,6 +8,7 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "超过建议字数上限 {count}": "Above the suggested maximum of {count} words",
   "人物状态": "Character state",
   "知情范围": "Character knowledge",
   "空间位置": "Locations",
@@ -33,6 +34,10 @@ export const ai: Record<string, TranslateValue> = {
   "已交叉核对 {done}/{total} 章": "Chapters cross-checked · {done}/{total}",
   "未发现有可定位引文支持的问题。": "No issues supported by verifiable excerpts were found.",
   "{count} 条结果缺少可核验的依据或不在检查范围内，已略过。": "Omitted findings without verifiable evidence or outside the selected scope · {count}",
+  "另有 {count} 条意见超出批次上限，尚未核验。可缩小范围复查。": "Additional issues beyond the batch limit ({count}) were not verified. Review a smaller range.",
+  "替换尚未发送的请求？": "Replace the unsent request?",
+  "当前输入和引用将替换为审稿修订请求。": "The revision request will replace the current text and references.",
+  "仅修订《{title}》": "Revise only “{title}”",
   "处理检查项": "Finding status",
   "准备修订请求": "Prepare revision request",
   "已核对引文，分析与建议仍需判断": "Quotes verified against the source. Interpretations still need review.",

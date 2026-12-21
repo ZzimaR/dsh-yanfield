@@ -9,7 +9,7 @@ import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
 import { ProseEditError } from "./prose-edit"
 import { proposalReceipt } from "./receipt"
-import { TOOL_RECEIPT_LIMIT } from "./read-page"
+import { CHAPTER_RECEIPT_LIMIT, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
 import { stageChapterDirectoryAction } from "./chapter-directory"
@@ -415,12 +415,14 @@ export async function* runTools(input: {
         recovered(`edit_prose:${change.id}`)
         if (change.targetId) recovered(`edit_prose:${change.targetId}`)
         recovered(`edit_prose:${change.title}`)
-        if (typeof result.minimumWords === "number" && Number(result.generatedWords) < result.minimumWords) {
+        // Only an explicit floor is a failed task. The writer already made
+        // its bounded adjustment for an approximate target.
+        if ((args.mode === "append" || args.mode === "rewrite") && args.minimumWords && Number(result.generatedWords) < args.minimumWords) {
           const message = "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。"
           failures.set(`edit_prose:${change.id}`, { tool: call.name, title: change.title, error: { code: "BELOW_TARGET", message } })
           result.notice = message
           result.retry = { mode: args.mode, id: change.id, words: result.targetWords, minimumWords: result.minimumWords }
-        } else if ((args.mode === "append" || args.mode === "rewrite") && !stripHtml(String(change.before?.content ?? ""))) {
+        } else if ((args.mode === "append" || args.mode === "rewrite") && (args.words || !stripHtml(String(change.before?.content ?? "")))) {
           completedDrafts.set(change.id, result)
         }
         if (!args.organizeNotes) return { ok: true, ...result }
@@ -467,6 +469,11 @@ export async function* runTools(input: {
     const reminder: AiMessage = {
       role: "user",
       content: JSON.stringify({
+        taskBudget: {
+          roundsLeft: policy.limits.rounds - round, callsLeft: policy.limits.calls - callsMade,
+          readInFull: [...finishedReads].slice(-10),
+          guidance: "围绕交付目标分配步数。只查影响下一步决定的缺失事实，优先复用已读原文。材料足够即执行，为每项操作和最终答复留出轮次。",
+        },
         pendingGoals: run.plan?.filter(goal => goal.done < goal.expected),
         retryOnly: retryOnly ? run.failedItems : undefined,
         memory: run.shortenedContext && run.changes.length ? taskMemory(run).proposals : undefined,
@@ -550,7 +557,8 @@ export async function* runTools(input: {
       let result = yield* execute(call, step)
       if (result.alreadyPrepared || result.repeatedDraftRead) redundantCalls++
       if (step.status === "running") step.status = "complete"
-      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > TOOL_RECEIPT_LIMIT + 3000) {
+      const receiptLimit = call.name === "read" ? CHAPTER_RECEIPT_LIMIT : TOOL_RECEIPT_LIMIT + 3000
+      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > receiptLimit) {
         result = { ok: false, error: { code: "RESULT_TOO_LARGE", message: "目录结果过长，请减少 limit 或缩小检索范围。" } }
         step.status = "error"
         step.detail = "目录结果过长，请减少 limit 或缩小检索范围。"
@@ -566,7 +574,7 @@ export async function* runTools(input: {
         readBatch.push(JSON.stringify([call.name, call.input, result]))
       }
       const content = JSON.stringify(result)
-      if (call.name === "read" && step.status === "complete") {
+      if ((call.name === "read" || call.name === "search") && step.status === "complete") {
         // Compare complete receipts, including source version and range. Keep the
         // newest copy so trimming older exchanges cannot orphan a reference.
         const earlier = messages.find(message => message.role === "tool" && message.content === content)

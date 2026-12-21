@@ -1,6 +1,6 @@
 import * as repo from "@/lib/repo"
 import { flattenChapters } from "@/lib/ai/context"
-import { excerpt, occurrences, passage, type BookHit, type SearchKind } from "@/lib/editor/passage"
+import { excerpt, occurrences, passage, type OutlineTarget, type BookHit, type SearchKind } from "@/lib/editor/passage"
 import { stripHtml } from "@/lib/ui/cn"
 
 // Search author text, including nested scenes and archive entries, never internal IDs.
@@ -40,12 +40,12 @@ export function searchBook(novelId: string, query: string, filter: {
       }
     }
   }
-  const note = (kind: SearchKind, id: string, title: string, data: unknown, chapterId?: string | null) => {
+  const note = (kind: SearchKind, id: string, title: string, data: unknown, chapterId?: string | null, outline?: OutlineTarget) => {
     if (chapterId && !numbers.has(chapterId)) return
     for (const text of fields(data)) {
       const at = text.indexOf(query)
       if (at < 0) continue
-      if (take()) items.push({ kind, id, title, chapterId: chapterId ?? undefined,
+      if (take()) items.push({ kind, id, title, outline, chapterId: chapterId ?? undefined,
         number: chapterId ? numbers.get(chapterId) : undefined, ...excerpt(text, at, query) })
       break
     }
@@ -56,13 +56,13 @@ export function searchBook(novelId: string, query: string, filter: {
   if (wants("foreshadow")) for (const row of repo.listForeshadows(novelId)) note("foreshadow", row.id, row.title, row, row.plantedChapterId)
   if (wants("archive")) for (const row of repo.listArchives(novelId)) note("archive", row.id, row.chapterTitle, row, row.chapterId)
   if (wants("outline")) {
-    note("outline", novelId, "", repo.getNovelOutline(novelId, false))
+    note("outline", novelId, "", repo.getNovelOutline(novelId, false), null, { kind: "novel", id: novelId })
     const volumes = new Set(chapters.map(({ chapter }) => chapter.volumeId))
     for (const volume of repo.listVolumes(novelId)) {
-      if (volumes.has(volume.id)) note("outline", volume.id, volume.title, repo.getVolumeOutline(volume.id, false))
+      if (volumes.has(volume.id)) note("outline", volume.id, volume.title, repo.getVolumeOutline(volume.id, false), null, { kind: "volume", id: volume.id })
     }
     const titles = new Map(chapters.map(({ chapter }) => [chapter.id, chapter.title]))
-    for (const row of repo.listBlueprints(novelId)) note("outline", row.chapterId, titles.get(row.chapterId) ?? "", row, row.chapterId)
+    for (const row of repo.listBlueprints(novelId)) note("outline", row.chapterId, titles.get(row.chapterId) ?? "", row, row.chapterId, { kind: "blueprint", id: row.chapterId })
   }
   return { items, total }
 }

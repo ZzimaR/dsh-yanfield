@@ -46,7 +46,12 @@ import { FloatWindow } from "@/components/editor/FloatWindow";
 import type { NovelTree } from "@/lib/editor/types";
 import { useT, type Translate } from "@/lib/i18n";
 
-export interface OutlineInlinePanelProps {
+export interface OutlineNavigation {
+  outlineTarget?: import("@/lib/editor/passage").OutlineTarget
+  onOutlineOpened: () => void
+}
+
+export interface OutlineInlinePanelProps extends OutlineNavigation {
   novelId: string;
   chapterId: string | null;
   tree: NovelTree | null;
@@ -224,7 +229,7 @@ function ChapterCard({
 
 /* ============================== 主组件 ============================== */
 
-export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshTree, onSelectChapter }: OutlineInlinePanelProps) {
+export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshTree, onSelectChapter, outlineTarget, onOutlineOpened }: OutlineInlinePanelProps) {
   const tr = useT();
   const encodedNovelId = encodeURIComponent(novelId);
 
@@ -421,6 +426,16 @@ export function OutlineInlinePanel({ novelId, chapterId, tree, loading, refreshT
       setEditor("blueprint");
     });
   };
+
+  React.useEffect(() => {
+    if (!outlineTarget || loading) return
+    onOutlineOpened()
+    switch (outlineTarget.kind) {
+      case "novel": return openNovelEditor()
+      case "volume": return openVolumeEditor(outlineTarget.id)
+      case "blueprint": return openBlueprintEditor(outlineTarget.id)
+    }
+  }, [outlineTarget, loading])
 
   // VolumePanel 的卷列表也走这里，切卷前同样保护未保存的卷纲
   const handleSelectVolume = React.useCallback(

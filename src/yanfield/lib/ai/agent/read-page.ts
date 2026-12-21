@@ -1,13 +1,17 @@
 import { estimateTokens } from "@/lib/ui/cn"
 import type { Fields } from "./types";
 
-export const TOOL_RECEIPT_LIMIT = 4000;
+export const TOOL_RECEIPT_LIMIT = 4000
+export const CHAPTER_RECEIPT_LIMIT = 12000
 
 /** Fit the serialized receipt, including JSON escapes and pagination metadata. */
-export function chapterReadPage(row: Fields, offset: number, limit: number, tokenLimit = Infinity): Fields {
+export function chapterReadPage(row: Fields, offset: number, limit: number, tokenLimit?: number): Fields {
+  // Chapter reads share the remaining context across the calls in a turn.
+  // Keep catalog and note pages compact even with a large model window.
+  const cap = tokenLimit === undefined ? TOOL_RECEIPT_LIMIT : CHAPTER_RECEIPT_LIMIT
   const fits = (value: Fields) => {
     const serialized = JSON.stringify(value)
-    return serialized.length <= TOOL_RECEIPT_LIMIT && estimateTokens(serialized) <= tokenLimit
+    return serialized.length <= cap && estimateTokens(serialized) <= (tokenLimit ?? Infinity)
   }
   const text = String(row.content ?? "");
   const start = Math.min(offset, text.length);

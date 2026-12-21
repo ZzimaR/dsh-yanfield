@@ -1,5 +1,6 @@
 "use client";
 
+import { archiveCoverage } from "@/lib/archive-coverage"
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -82,14 +83,11 @@ export default function NovelOverviewPage() {
   const totalWords = chapterEntries.reduce((sum, entry) => sum + entry.chapter.wordCount, 0);
   const doneChapters = chapterEntries.filter((entry) => entry.chapter.status === "done").length;
   const archives = archivesApi.data?.items ?? [];
-  const archiveCount = archives.length;
+  const { archivedCount: archiveCount, freshCount, staleCount, pendingCount, missingChapters } =
+    archiveCoverage(chapterEntries.map(entry => entry.chapter), archives)
   const archiveRate = chapterCount > 0 ? Math.min(100, Math.round((archiveCount / chapterCount) * 100)) : 0;
   const lastChapter = chapterEntries[0] ?? null;
   const editorBase = `/editor/${novelId}`;
-
-  const staleCount = archives.filter((archive) => archive.status === "stale").length;
-  const pendingCount = archives.filter((archive) => archive.status === "pending").length;
-  const freshCount = archives.filter((archive) => archive.status === "fresh").length;
 
   if (!novel && novelApi.loading) {
     return (
@@ -323,8 +321,12 @@ export default function NovelOverviewPage() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-ink-3">{tr("待提取")}</span>
-                  <Badge tone="default">{pendingCount}</Badge>
+                  <Badge tone="default">{missingChapters.length}</Badge>
                 </div>
+                {pendingCount > 0 && <div className="flex items-center justify-between">
+                  <span className="text-ink-3">{tr("待确认")}</span>
+                  <Badge tone="default">{pendingCount}</Badge>
+                </div>}
               </div>
               <p className="mt-2.5 text-[10.5px] leading-5 text-ink-3">
                 {tr("写完一章就提取一次档案，角色状态与数值总账不会走丢。")}

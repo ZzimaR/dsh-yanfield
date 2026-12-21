@@ -31,6 +31,7 @@ export interface AuditReport {
   through: number
   memory: string
   unverified: number
+  omitted?: number
 }
 
 export const auditBatchSize = 8

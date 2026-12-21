@@ -36,7 +36,16 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       Boolean(retry.requestContext?.previousRunId && /^(?:请基于这份候选继续修改[：:]|(?:Please )?(?:keep editing|continue (?:editing|revising)) (?:this|the) (?:proposal|draft))/i.test(retry.request));
     const savedOperation = retry.requestContext?.chapterOperation
     const chapterOperation = savedOperation === undefined ? legacyChapterOperation(retry.request) : savedOperation
-    request = {...request, ...retry.requestContext, audit: retry.requestContext?.audit, continuesCandidate, chapterOperation, chapterId:retry.chapterId}
+    request = {...request, ...retry.requestContext, audit: retry.requestContext?.audit, revision: retry.requestContext?.revision, continuesCandidate, chapterOperation, chapterId:retry.chapterId}
+  }
+  if (request.revision) {
+    const { chapterId, updatedAt } = request.revision
+    const source = repo.getChapter(chapterId)
+    if (!source || source.novelId !== novel.id || source.updatedAt !== updatedAt) {
+      throw new ApiError("原文已变化或无法定位，请重新查找", 409)
+    }
+    request = { ...request, chapterId, taskMode: "revise", selection: undefined, selectionReference: undefined,
+      previousRunId: undefined, continuesCandidate: false, chapterOperation: null, writingPreset: undefined, snapshot: undefined }
   }
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
@@ -81,7 +90,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const retireIds = new Set<string>()
   const retired: AgentRun[] = []
   let restoredRetry: AgentRun | undefined
-  const previousRunId = request.audit || config.outlineOnly || /^\/review(?:\s|$)/i.test(request.message) ? undefined
+  const previousRunId = request.revision || request.audit || config.outlineOnly || /^\/review(?:\s|$)/i.test(request.message) ? undefined
     : resume ? resume.requestContext?.previousRunId : retry ? retry.requestContext?.previousRunId : request.previousRunId
   let priorRun: AgentRun | undefined
   if (previousRunId) {
@@ -112,7 +121,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     run.requirements = [...priorRun.requirements ?? [], priorRun.request.slice(0, 500)].slice(-3)
   }
   run.requestContext = {
-    audit: request.audit, taskMode: policy.mode, chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
+    revision: request.revision, audit: request.audit, taskMode: policy.mode, chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
     snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale, chapterOperation: request.chapterOperation ?? null,
   }

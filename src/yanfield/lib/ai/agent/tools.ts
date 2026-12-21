@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { MAX_CHAPTER_WORDS } from "./types"
 import { patchSchemas } from "./schema"
 
 export const cardKinds = ["character", "world", "location", "foreshadow"] as const
@@ -49,11 +50,12 @@ export const readSchema = z.strictObject({
 })
 export const writeSchema = z.strictObject({ items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
-  instruction: z.string().min(1).describe("What to write or revise. In patch mode, summarize the exact edits."),
+  instruction: z.string().min(1).describe("Brief for this chapter only: starting situation, intended change and stopping point. In patch mode, summarize the exact edits."),
   organizeNotes: z.boolean().optional().describe("Only when the author explicitly requests extracting notes from the new prose."),
   reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
 }
-const words = z.number().int().min(1).max(8000).optional()
+const words = z.number().int().min(1).max(MAX_CHAPTER_WORDS).optional()
+  .describe("Approximate length for this chapter or addition. If the author also specifies a floor, supply minimumWords separately.")
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
 const inlineEdits = z.array(z.strictObject({
@@ -61,12 +63,13 @@ const inlineEdits = z.array(z.strictObject({
   replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
   placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph."),
 })).min(1).max(30)
+export const selectionSchema = z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage })
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     ...proseTarget, mode: z.literal("patch"), id,
     edits: inlineEdits,
   }),
-  z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage }),
+  selectionSchema,
   z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, outputLanguage }),
   z.strictObject({
     ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, outputLanguage,
@@ -154,7 +157,8 @@ export function describeTool(name: ToolName, schema: z.ZodType = definitions[nam
   if (name !== "edit_prose") return { name, description, parameters }
 
   // Some OpenAI-compatible servers require top-level object properties even for a discriminated union.
-  const modes = parameters.oneOf ?? []
+  if (!parameters.oneOf) return { name, description: "Revise only the selected prose in the current chapter.", parameters }
+  const modes = parameters.oneOf
   const required = modes[0]?.required?.filter(field => modes.every(mode => mode.required?.includes(field)))
   return {
     name,

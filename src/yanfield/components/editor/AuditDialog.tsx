@@ -23,7 +23,7 @@ export function AuditDialog({ chapters, volumes, current, price, onClose }: {
   const count = rows.length
   const words = rows.reduce((total, c) => total + c.wordCount, 0)
   const batches = Math.ceil(count / auditBatchSize)
-  const estimate = price && estimateAiCost(Math.ceil(words * 1.6 + count * 950 + batches * 2000), count * 700 + batches * 1500, price)
+  const estimate = price && estimateAiCost(Math.ceil(words * 1.6 + count * 950 + batches * 5500), count * 700 + batches * 1800, price)
   const start = () => {
     const names = selected.map(t => tr(topicLabels[t])).join(", ")
     const prompt = tr("检查第 {from} 到 {to} 章的一致性（{names}）", { from, to, names }) + (focus.trim() ? " — " + focus.trim() : "")
@@ -59,7 +59,7 @@ export function AuditDialog({ chapters, volumes, current, price, onClose }: {
       </div>
       <textarea maxLength={500} value={focus} onChange={e => setFocus(e.target.value)} placeholder={tr("补充关注点（可选）")}
         aria-label={tr("补充关注点（可选）")} className="w-full rounded-md border border-line bg-surface p-2" />
-      <p className="text-xs leading-5 text-ink-2">{tr("{count} 章 · 约 {calls} 次模型请求", { count, calls: count + batches })} · {estimate == null ? tr("未设置单价") : tr("预估费用 {amount}", { amount: formatCny(estimate) })}</p>
+      <p className="text-xs leading-5 text-ink-2">{tr("{count} 章 · 约 {calls} 次模型请求", { count, calls: count + 2 * batches })} · {estimate == null ? tr("未设置单价") : tr("预估费用 {amount}", { amount: formatCny(estimate) })}</p>
       <p className="text-xs text-ink-3">{tr("按字数和预计输出估算。实际费用取决于模型、缓存和回复长度。可中途停止并继续。")}</p>
     </div>
   </Dialog>

@@ -109,11 +109,13 @@ export function SettingsSectionContent({
   settings,
   update,
   saveSettings,
+  onImported,
 }: {
   active: SettingsSectionKey;
   settings: AppSettings | undefined;
   update: (patch: Partial<AppSettings>) => void;
   saveSettings: () => Promise<void>;
+  onImported?: () => void
 }) {
   switch (active) {
     case "providers":
@@ -129,7 +131,7 @@ export function SettingsSectionContent({
     case "appearance":
       return <AppearanceSection settings={settings} update={update} />;
     case "data":
-      return <DataSection saveSettings={saveSettings} />;
+      return <DataSection onImported={onImported} saveSettings={saveSettings} />;
     case "about":
       return <AboutSection />;
     default:

@@ -21,7 +21,7 @@ import {
 import { Badge, Button, Card, ConfirmDialog, Sheet, useToast } from "@/components/ui/kit";
 import { apiDelete, notifyDataChanged } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
-import { ARCHIVE_STATUS_LABEL, type Chapter, type StoryArchive } from "@/lib/types";
+import { ARCHIVE_STATUS_LABEL, FORESHADOW_STATUS_LABEL, type ForeshadowStatus, type Chapter, type StoryArchive } from "@/lib/types";
 import { cn, formatRelativeTime, formatWords } from "@/lib/ui/cn";
 import { PanelCard, stripChapterNumber } from "@/components/outline/form-kit";
 import { extractChapterArchive } from "./extract";
@@ -337,7 +337,9 @@ export function ArchiveDetail({
                 className="inline-flex items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 py-1 text-[11.5px] text-ink-2"
               >
                 {item.title}
-                {item.status ? <span className="text-ink-3">· {item.status}</span> : null}
+                {item.status ? <span className="text-ink-3">· {Object.hasOwn(FORESHADOW_STATUS_LABEL, item.status)
+                  ? tr(FORESHADOW_STATUS_LABEL[item.status as ForeshadowStatus])
+                  : item.status}</span> : null}
               </span>
             ))}
           </div>

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import * as repo from "@/lib/repo"
-import { extractJson } from "@/lib/ai/prompts"
+import { structured } from "./structured"
 import { stripHtml, uid } from "@/lib/ui/cn"
 import { materialResultSchema, MATERIAL_PROMPT, prepareMaterial, type ExistingMaterial, type MaterialSource } from "./materials"
 import { propose, readEntity, validateLinks } from "./store"
@@ -102,18 +102,16 @@ export async function organizeNotes(run: AgentRun, workspace: Workspace, request
     { role: "system", content: MATERIAL_PROMPT },
     { role: "user", content: JSON.stringify({ authorRequest: request.message, sources, existing, allowedKinds }) },
   ]
-  if (budget > 0 && input.reduce((sum, message) => sum + messageTokens(message), 0) > budget) {
-    throw new Error("资料整理材料超过预算，本轮正文已保留，可引用单章继续整理")
-  }
-  let parsed: z.infer<typeof materialResultSchema> | undefined
-  for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+  const parsed = await structured(materialResultSchema, async feedback => {
+    signal?.throwIfAborted()
+    const messages = feedback ? [...input, { role: "user" as const, content: feedback }] : input
+    if (budget > 0 && messages.reduce((sum, message) => sum + messageTokens(message), 0) > budget) {
+      throw new Error("资料整理材料超过预算，本轮正文已保留，可引用单章继续整理")
+    }
     let raw = ""
-    for await (const chunk of complete(input, { structured: true })) if (chunk.type === "delta") raw += chunk.text
-    const result = materialResultSchema.safeParse(extractJson(raw))
-    if (result.success) parsed = result.data
-    else input.push({ role: "user", content: "请按 cards、kind、fields、evidence 格式返回 JSON，每条证据必须含 field、sourceId、quote。" })
-  }
-  if (!parsed) throw new Error("资料整理未返回有效结构，正文候选已保留")
+    for await (const chunk of complete(messages, { structured: true })) if (chunk.type === "delta") raw += chunk.text
+    return raw
+  }, "资料整理未返回有效结构，正文候选已保留")
   signal?.throwIfAborted()
   const changes: AgentChange[] = []
   let skipped = 0

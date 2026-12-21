@@ -8,7 +8,7 @@ import { cn } from "@/lib/ui/cn";
 import { ArchiveInlinePanel } from "./ArchiveInlinePanel";
 import { ChapterTree } from "./ChapterTree";
 import { CodexPanel } from "./CodexPanel";
-import { OutlineInlinePanel } from "./OutlineInlinePanel";
+import { OutlineInlinePanel, type OutlineNavigation } from "./OutlineInlinePanel";
 import { useT } from "@/lib/i18n";
 
 /** 左栏四个标签页：目录 / 章纲 / 设定 / 档案 */
@@ -18,7 +18,7 @@ function isEditorLeftTab(value: unknown): value is EditorLeftTab {
   return value === "toc" || value === "outline" || value === "codex" || value === "archives";
 }
 
-interface LeftPanelProps {
+interface LeftPanelProps extends OutlineNavigation {
   novelId: string;
   tree: NovelTree | null;
   loading: boolean;
@@ -41,6 +41,7 @@ export const LeftPanel = React.memo(function LeftPanel({
   onTabChange,
   actions,
   onSelectChapter,
+  outlineTarget, onOutlineOpened,
 }: LeftPanelProps) {
   const tr = useT();
 
@@ -103,6 +104,8 @@ export const LeftPanel = React.memo(function LeftPanel({
         {visited.has("outline") ? (
           <div className={tab === "outline" ? "h-full min-h-0" : "hidden"}>
             <OutlineInlinePanel
+              outlineTarget={outlineTarget}
+              onOutlineOpened={onOutlineOpened}
               novelId={novelId}
               chapterId={currentChapterId}
               tree={tree}

@@ -224,6 +224,16 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   assert.match(drafts.steps.at(-1).detail, /10/)
   assert.equal((await api("GET", "/chapters/" + first.id)).data.content, first.content)
 
+  const overflow = await agentRun("Continue the first two scenes", [
+    read(first), append, "The tide ebbed.",
+    read(second), tool("edit_prose", { mode: "append", id: second.id, instruction: "Continue" }),
+    { deltas: ["wave ".repeat(6000), "crest ".repeat(4000), "not a complete draft"] }, "Stopped",
+  ], context)
+  assert.equal(overflow.changes.length, 1)
+  assert.match(overflow.changes[0].after.content, /The tide ebbed/)
+  assert.equal(overflow.preview, "")
+  assert.match(overflow.steps.at(-1).detail, /单章容量/)
+
   const boundaries = await agentRun("续写第1章到第2章", [
     read(first), append, "第1章 Scene 1\nFirst.\n第2章 Scene 2\nSecond.", "Only the first.",
     read(second), tool("edit_prose", { mode: "append", id: second.id, instruction: "Continue" }),
@@ -244,6 +254,23 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
     }, "Ready",
   ], context)
   assert.ok(repeated.changes[1].check.repeatedOpening)
+  const createDraft = (title, volumeId = volume.id) => tool("edit_prose", {
+    mode: "rewrite", title, volumeId, insert: { placement: "end" }, instruction: "Continue the journey.",
+  })
+  const otherVolume = await post("/volumes", { title: "Book II" })
+  const crossing = await agentRun("Continue the journey", [
+    createDraft("Departure"), "The boat slipped beyond the breakwater.",
+    createDraft("Future", otherVolume.id), "A secret at the far shore.",
+    createDraft("Crossing"), messages => {
+      const payload = JSON.stringify(messages)
+      assert.match(payload, /previousChapterEnding.*The boat slipped beyond the breakwater/)
+      assert.doesNotMatch(payload, /A secret at the far shore/)
+      return "The boat slipped beyond the breakwater. It drifted east."
+    }, "Ready",
+  ], context)
+  assert.equal(crossing.changes.length, 3)
+  assert.ok(crossing.changes[2].check.repeatedOpening)
+
   const long = await post("/chapters", { title: "Small budget", content: "<p>" + "山".repeat(3500) + "</p>" })
   const receipt = messages => JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
   const paged = await agentRun("Read this chapter", [
@@ -269,10 +296,21 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
     assert.equal(db.prepare("SELECT status FROM chat_messages WHERE id=?").get(drafts.messageId).status, "aborted")
     const imported = [{ title: "One", content: "Hello" }, { title: "Two", content: "World" }]
     db.exec("CREATE TRIGGER import_failure BEFORE INSERT ON chapters WHEN NEW.title='Two' BEGIN SELECT RAISE(ABORT, 'fixture'); END")
+    const volumeCount = () => db.prepare("SELECT count(*) AS n FROM volumes WHERE novel_id=?").get(novelId).n
+    const beforeImport = volumeCount()
     const failure = await api("POST", "/import/apply", { novelId, chapters: imported, locale: "en" })
     assert.equal(failure.status, 500)
-    assert.equal(db.prepare("SELECT count(*) AS n FROM volumes WHERE novel_id=?").get(novelId).n, 1)
+    assert.equal(volumeCount(), beforeImport)
+    const newBook = { title: "Tide tables" }
+    const createFailure = await api("POST", "/import/apply", { newBook, chapters: imported })
+    assert.equal(createFailure.status, 500)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM novels WHERE title=?").get(newBook.title).n, 0)
     db.exec("DROP TRIGGER import_failure")
+    const created = await api("POST", "/import/apply", { newBook, chapters: imported })
+    assert.equal(created.status, 201)
+    assert.equal(created.data.chapters.length, 2)
+    assert.notEqual(created.data.novelId, novelId)
+    await api("DELETE", "/novels/" + created.data.novelId)
     assert.equal((await post("/import/apply", { chapters: imported, locale: "en" })).volume.title, "Imported chapters")
   } finally {
     db.close()

@@ -33,13 +33,14 @@ export function AuditReport({ run, disabled }: { run: AgentRun; disabled: boolea
   const suggest = (item: Finding) => {
     const source = item.evidence.at(-1)!
     const prompt = tr("请核对以下审稿意见，仅为《{title}》生成修订候选，保留无关文字。", { title: source.title })
-    handToAssistant({ reference: { type: "chapter", id: source.chapterId, label: source.title },
-      taskId: "audit-fix", taskLabel: tr("根据检查结果修订"), referenceOnly: true,
+    handToAssistant({ revision: source, reference: { type: "chapter", id: source.chapterId, label: source.title },
+      taskId: "audit-fix", taskLabel: tr("根据检查结果修订"),
       prompt: [prompt, item.reason, item.suggestion, ...item.evidence.map(e => e.title + " · “" + e.quote + "”")].join("\n") })
   }
   return <section className="my-3 space-y-2 text-xs leading-5 text-ink-2">
     <strong>{tr("已交叉核对 {done}/{total} 章", { done: report.through, total: run.review?.chapters.length ?? 0 })}</strong>
     {finished && !report.findings.length && <p>{tr("未发现有可定位引文支持的问题。")}</p>}
+    {!!report.omitted && <p>{tr("另有 {count} 条意见超出批次上限，尚未核验。可缩小范围复查。", { count: report.omitted })}</p>}
     {!!report.unverified && <p>{tr("{count} 条结果缺少可核验的依据或不在检查范围内，已略过。", { count: report.unverified })}</p>}
     {report.findings.map(item => <details key={item.id} open={item.decision === "open"} className="rounded-lg border border-line p-2">
       <summary className="cursor-pointer font-medium">{tr(topicLabels[item.category])} · {tr(levels[item.severity])} · {tr(statusLabels[item.decision])}</summary>

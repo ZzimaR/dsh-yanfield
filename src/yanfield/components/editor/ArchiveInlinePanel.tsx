@@ -7,6 +7,7 @@
  * - 点击章节：在 FloatWindow 里查看 ArchiveDetail；未建档时可在浮窗内现场提取
  * 同一时间只开一个浮窗；左栏页签切走后浮窗随面板一起隐藏，切回时恢复。
  */
+import { archiveCoverage } from "@/lib/archive-coverage"
 import * as React from "react";
 import { Archive, AlertTriangle, FolderOpen, Info, Sparkles, Square } from "lucide-react";
 import { Button, EmptyState, Progress, Skeleton, useToast } from "@/components/ui/kit";
@@ -106,13 +107,8 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
   const unlinkedArchives = React.useMemo(() => archives.filter(archive => archive.chapterId === null), [archives]);
   const archivesReady = archivesApi.data !== undefined;
 
-  const archivesByChapter = React.useMemo(() => {
-    const map = new Map<string, StoryArchive>();
-    for (const archive of archives) {
-      if (archive.chapterId) map.set(archive.chapterId, archive);
-    }
-    return map;
-  }, [archives]);
+  const { archivesByChapter, archivedCount, missingChapters, staleCount, pendingCount, conflictCount } =
+    React.useMemo(() => archiveCoverage(chapters, archives), [chapters, archives])
 
   /** 有正文的章节（空段落不算），补建只处理这些章 */
   const chaptersWithContent = React.useMemo(
@@ -120,27 +116,11 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
     [chapters],
   );
 
-  const archivedCount = React.useMemo(
-    () => chapters.filter((chapter) => archivesByChapter.has(chapter.id)).length,
-    [chapters, archivesByChapter],
-  );
-  const missingChapters = React.useMemo(
-    () => chapters.filter((chapter) => !archivesByChapter.has(chapter.id)),
-    [chapters, archivesByChapter],
-  );
   const missingWithContent = React.useMemo(
     () => missingChapters.filter((chapter) => chaptersWithContent.has(chapter.id)),
     [missingChapters, chaptersWithContent],
   );
 
-  const chapterIds = React.useMemo(() => new Set(chapters.map((chapter) => chapter.id)), [chapters]);
-  const relevantArchives = React.useMemo(
-    () => archives.filter((archive) => archive.chapterId !== null && chapterIds.has(archive.chapterId)),
-    [archives, chapterIds],
-  );
-  const staleCount = relevantArchives.filter((archive) => archive.status === "stale").length;
-  const pendingCount = relevantArchives.filter((archive) => archive.status === "pending").length;
-  const conflictCount = relevantArchives.filter((archive) => archive.conflicts.length > 0).length;
   const statCount = staleCount + pendingCount + conflictCount;
 
   const volumeGroups = React.useMemo<VolumeGroup[]>(() => {

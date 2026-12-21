@@ -21,6 +21,7 @@ export const POST=handle(async request=>{
     history:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().max(100000)})).max(50).optional(),
     snapshot:z.object({kind:z.enum(["world","character","location","foreshadow"]),id:z.string().nullable(),fields:z.record(z.string(),z.unknown())}).optional(),
     retryFailed: z.boolean().optional(), retryRunId:z.string().optional(),previousRunId:z.string().optional(),continuesCandidate:z.boolean().optional(),mentions:z.array(z.object({type:z.string(),id:z.string(),label:z.string()})).max(30).optional(),
+    revision: z.strictObject({ chapterId: z.string().min(1), updatedAt: z.string().min(1) }).optional(),
     audit: z.strictObject({
       from: z.number().int().positive(), to: z.number().int().positive(),
       firstId: z.string().min(1), lastId: z.string().min(1), topics: z.array(z.enum(topics)).min(1).max(topics.length),

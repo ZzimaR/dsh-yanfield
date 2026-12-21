@@ -1,3 +1,4 @@
+import { reviewChapterOrder } from "@/lib/editor/chapter-label"
 import { occurrences, passage, type Passage } from "@/lib/editor/passage"
 import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
@@ -9,7 +10,7 @@ import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { indexProse } from "./prose-edit"
 import { patchSchemas } from "./schema"
 import { visibleEntity } from "./store"
-import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
+import { ENTITY_LABEL, isChapterOperation, type ChapterInsertion, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
 import type { ContextConfig, Novel } from "@/lib/types"
 import type { z } from "zod"
 import { cardKinds, type readSchema, type searchSchema } from "./tools"
@@ -54,6 +55,30 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
       change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
   }
+  // Project the same reading order the author will see after accepting the
+  // drafts. A new chapter has no database ID until then.
+  function writingPosition(id: string | null, volumeId: string | null, insertion?: ChapterInsertion) {
+    const drafts = run.changes.filter(c => c.kind === "chapter" && !c.targetId && c.state === "pending"
+      && !isChapterOperation(c) && typeof c.after.content === "string")
+    if (!id) {
+      drafts.push({
+        id: "", kind: "chapter", targetId: null, title: "", state: "pending",
+        before: null, after: { volumeId }, chapterInsertion: insertion,
+      })
+    }
+    const groups = new Map<string | null, string[]>(volumes.map(v => [v.id, []]))
+    groups.set(null, [])
+    for (const { chapter } of chapters) groups.get(chapter.volumeId)?.push(chapter.id)
+    for (const draft of drafts) {
+      if (!draft.chapterInsertion) groups.get(typeof draft.after.volumeId === "string" ? draft.after.volumeId : null)?.push(draft.id)
+    }
+    const order = reviewChapterOrder([...groups.values()].flat(), drafts)
+    const index = order.indexOf(id ?? "")
+    const preceding = order[index - 1]
+    const previous = preceding ? pendingProse(preceding) ?? drafts.find(c => c.id === preceding) : undefined
+    return { index, previous, later: index < 0 ? [] : order.slice(index + 1) }
+  }
+
   function chapterDraft(id: string): Fields | undefined {
     const batchEntry = run.changes.find(change => change.state === "pending" &&
       change.chapterBatch?.entries.some(entry => entry.before.id === id))
@@ -327,7 +352,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

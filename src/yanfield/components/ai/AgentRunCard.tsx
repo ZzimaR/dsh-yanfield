@@ -422,6 +422,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       if (!check && !drafts?.length) return null
       return <div key={change.id} className="my-2 space-y-1 break-words text-xs text-ink-2">
         <div>{change.title} · {tr("本次生成 {count} 字", { count: check?.generated ?? countWords(String(change.after.content)) })}</div>
+        {check?.maximum && check.generated > check.maximum ? <p>{tr("超过建议字数上限 {count}", { count: check.maximum })}</p> : null}
         {check?.minimum && check.generated < check.minimum ? <p>{tr("低于最低字数 {count}", { count: check.minimum })}</p> : null}
         {check?.repeatedOpening && <p>{tr("开头可能重复上一章结尾，请核对「{text}」", { text: check.repeatedOpening })}</p>}
         {check?.duplicate && <p>{tr("疑似重复段落「{text}」", { text: check.duplicate })}</p>}

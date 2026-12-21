@@ -33,12 +33,14 @@ export type SearchKind = typeof searchKinds[number]
 export const searchLabels: Record<SearchKind, string> = {
   chapter: "正文", character: "角色", location: "地点", world: "世界观", foreshadow: "伏笔", outline: "大纲", archive: "故事档案",
 }
+export type OutlineTarget = { kind: "novel" | "volume" | "blueprint"; id: string }
 export interface BookHit extends ReturnType<typeof excerpt> {
   kind: SearchKind
   id: string
   title: string
   chapterId?: string
   number?: number
+  outline?: OutlineTarget
   source?: Passage
 }
 export interface BookResults { items: BookHit[]; total: number }

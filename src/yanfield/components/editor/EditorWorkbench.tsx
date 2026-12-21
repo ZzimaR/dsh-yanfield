@@ -32,6 +32,7 @@ import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/them
 import type { AppSettings, Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
 import { AuditDialog } from "./AuditDialog"
+import type { OutlineTarget } from "@/lib/editor/passage"
 import { BookSearch } from "./BookSearch"
 import { usePassageNavigation } from "./usePassageNavigation"
 import { CommandPalette } from "./CommandPalette";
@@ -130,6 +131,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
   const [auditOpen, setAuditOpen] = React.useState(false)
+  const [outlineTarget, setOutlineTarget] = React.useState<OutlineTarget>()
   const [searchOpen, setSearchOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false);
 
@@ -713,6 +715,14 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // The host consumes global shortcuts before bubble listeners run.
+      if (event.shiftKey && !event.altKey && (event.ctrlKey || event.metaKey) && event.code === "KeyF"
+          && !event.isComposing && !event.defaultPrevented && event.key !== "Process") {
+        event.preventDefault()
+        event.stopPropagation()
+        void openSearch()
+        return
+      }
       if (!isSaveShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -720,7 +730,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [saveChapter]);
+  }, [saveChapter, openSearch]);
 
   useHotkeys(
     {
@@ -760,10 +770,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         openLeftTab("archives");
       },
       // 命令面板
-      "mod+shift+f": event => {
-        event.preventDefault()
-        void openSearch()
-      },
       "mod+k": (event) => {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
@@ -780,7 +786,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         else if (immersive) exitImmersive();
       },
     },
-    [openSearch, flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, showLeftDrawer, isWide, drawerRightOpen, closeLeftDrawer, closeRightDrawer, openLeftTab],
+    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, showLeftDrawer, isWide, drawerRightOpen, closeLeftDrawer, closeRightDrawer, openLeftTab],
   );
 
   /* ---------------- 离开页面提示 ---------------- */
@@ -1056,6 +1062,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         </Sheet>
         {leftPanelMount ? createPortal(
           <LeftPanel
+            outlineTarget={outlineTarget}
+            onOutlineOpened={() => setOutlineTarget(undefined)}
             novelId={novelId}
             tree={tree}
             loading={loading}
@@ -1075,10 +1083,13 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           onClose={() => setSearchOpen(false)} onOpen={hit => {
             setSearchOpen(false)
             if (hit.source) return void passage.openPassage(hit.source)
-            if (hit.kind === "archive" || hit.kind === "outline") {
-              const tab = hit.kind === "archive" ? "archives" : "outline"
-              if (hit.chapterId) void selectChapter(hit.chapterId).then(ok => { if (ok) openLeftTab(tab) })
-              else openLeftTab(tab)
+            if (hit.outline) {
+              setOutlineTarget(hit.outline)
+              return openLeftTab("outline")
+            }
+            if (hit.kind === "archive") {
+              if (hit.chapterId) void selectChapter(hit.chapterId).then(ok => { if (ok) openLeftTab("archives") })
+              else openLeftTab("archives")
               return
             }
             window.dispatchEvent(new CustomEvent("yanfield:agent-navigate", { detail: { novelId, kind: hit.kind, id: hit.id } }))

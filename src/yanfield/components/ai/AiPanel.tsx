@@ -21,7 +21,7 @@ import { Check, CircleAlert, Cpu, MessagesSquare, Plus, Settings2, X } from "luc
 import { DiffReview } from "@/components/diff/DiffReview";
 import { TaskModeMenu } from "./TaskModeMenu"
 import type { TaskMode } from "@/lib/ai/agent/mode"
-import { Button, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
+import { Button, ConfirmDialog, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { ApiError } from "@/lib/client/api";
@@ -155,6 +155,7 @@ export interface AiPanelProps {
 }
 
 type ComposerTarget =
+  | { kind: "revision"; chapterId: string; updatedAt: string; title: string }
   | { kind: "candidate"; runId: string }
   | { kind: "operation"; operation: NonNullable<AgentRequest["chapterOperation"]> };
 
@@ -398,6 +399,22 @@ export function AiPanel({
     openSettingsDialog("agents");
   }, []);
 
+  const [pendingRevision, setPendingRevision] = React.useState<HandOffDetail>()
+  const prepareRevision = React.useCallback((detail: HandOffDetail) => {
+    if (!detail.revision) return
+    const { chapterId, updatedAt, title } = detail.revision
+    setTargets(prev => ({ ...prev, [activeKey]: { kind: "revision", chapterId, updatedAt, title } }))
+    setDraft(detail.prompt)
+    setMentions(detail.reference ? [detail.reference] : [])
+    setReferenceSnapshots(prev => ({ ...prev, [activeKey]: undefined }))
+    setTask(null)
+    setPendingRevision(undefined)
+    setMode("chat")
+    setFocusSignal(value => value + 1)
+  }, [activeKey, setDraft, setMentions])
+
+  React.useEffect(() => setPendingRevision(undefined), [activeKey])
+
   React.useEffect(() => {
     const apply = () => {
       const detail: HandOffDetail | null = takeHandOff();
@@ -410,8 +427,12 @@ export function AiPanel({
         void sendAgentRef.current(detail.prompt, undefined, null, false, detail.audit)
         return
       }
+      if (detail.revision) {
+        if (draft.trim()) setPendingRevision(detail)
+        else prepareRevision(detail)
+        return
+      }
       if(detail.referenceOnly) {
-        if (detail.taskId === "audit-fix") setTaskMode("revise")
         if (detail.prompt) {
           setDrafts(prev => ({ ...prev, [activeKey]: [prev[activeKey] ?? draft, detail.prompt].filter(Boolean).join("\n") }))
         }
@@ -430,7 +451,7 @@ export function AiPanel({
     apply();
     window.addEventListener(HAND_OFF_EVENT, apply);
     return () => window.removeEventListener(HAND_OFF_EVENT, apply);
-  }, [activeKey]);
+  }, [activeKey, draft, prepareRevision]);
   React.useEffect(() => {
     const focusComposer = () => setFocusSignal((value) => value + 1);
     window.addEventListener("yanfield:editor-focus-ai", focusComposer);
@@ -517,6 +538,7 @@ export function AiPanel({
     sendingRef.current=true;setPreparing(true);
     const originalKey=chat.activeKey;
     const savedRequest = retryMessage ? readAgentRequestContext(retryMessage) : undefined;
+    const revision = target?.kind === "revision" ? { chapterId: target.chapterId, updatedAt: target.updatedAt } : undefined
     const requestContext: AgentRequestContext = {
       agentId: savedRequest?.agentId ?? chat.activeTab.agentId,
       chapterId: retryMessage ? (savedRequest ? savedRequest.chapterId : chapterId ?? null) : (task?.targetChapterId || chapterId || null),
@@ -529,13 +551,13 @@ export function AiPanel({
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
     };
-    if (audit) {
-      requestContext.chapterId = audit.lastId
-      requestContext.mentions = []
+    if (revision || audit) {
+      requestContext.chapterId = revision?.chapterId ?? audit!.lastId
+      if (audit) requestContext.mentions = []
       requestContext.selection = undefined
     }
     const selection = requestContext.selection
-    const writingPreset = retryMessage || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
+    const writingPreset = retryMessage || revision || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
     const range = !retryMessage && selection && selection === bridge?.getSelectionText().trim()
       && bridge?.getChapterId?.() === requestContext.chapterId ? bridge.getSelectionRange?.() : undefined;
     const selectionReference = range ? { ...range, chapterTitle: chapterTitle ?? "" } : undefined;
@@ -560,7 +582,7 @@ export function AiPanel({
     const references=requestContext.mentions;
     const attached=referenceSnapshots[originalKey];
     const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
-    requestContext.snapshot=audit ? undefined : snapshot;
+    requestContext.snapshot=revision || audit ? undefined : snapshot;
     const sessionId=await chat.prepareSession();
     if (runId !== agentRunIdRef.current) return;
     if(activeTabKeyRef.current!==originalKey){sendingRef.current=false;setPreparing(false);return;}
@@ -597,7 +619,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({audit,taskMode:audit ? "review" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit ? [] : history,previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
+      await streamAiAgent({revision,audit,taskMode:audit ? "review" : revision ? "revise" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit || revision ? [] : history,previousRunId:revision ? undefined : previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -1097,8 +1119,11 @@ export function AiPanel({
       {hasNewProgress?<div className="flex shrink-0 justify-center pb-2" aria-live="polite"><button type="button" className="rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-[11px] text-accent" onClick={followLatest}>{tr("有新进展 · 回到底部 ↓")}</button></div>:null}
       {/* 上下文用量 + 输入区 */}
       <div className="shrink-0">
+        {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}
+          description={tr("当前输入和引用将替换为审稿修订请求。")}
+          onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}
         <ChatComposer
-          taskMenu={<TaskModeMenu value={taskMode} onChange={setTaskMode} disabled={chat.streaming} />}
+          taskMenu={<TaskModeMenu value={composerTarget?.kind === "revision" ? "revise" : taskMode} onChange={setTaskMode} disabled={chat.streaming || composerTarget?.kind === "revision"} />}
           value={draft}
           onChange={setDraft}
           mode={mode}
@@ -1121,13 +1146,13 @@ export function AiPanel({
               : tr("输入要求，/ 选技能，@ 引用资料…")
           }
           onOpenContext={openContextPreview}
-          includeSelection={contextConfig.includeSelection}
+          includeSelection={contextConfig.includeSelection && composerTarget?.kind !== "revision"}
           agentName={localizedAgentName(activeAgent)}
           onOpenAgent={hasAgentChoice ? () => setAgentSheetOpen(true) : undefined}
           style={style}
           onStyleChange={handleStyleChange}
           skillOptions={SKILL_OPTIONS}
-          target={composerTarget ? { label: composerTarget.kind === "candidate" ? "继续修改候选"
+          target={composerTarget ? { label: composerTarget.kind === "revision" ? tr("仅修订《{title}》", { title: composerTarget.title }) : composerTarget.kind === "candidate" ? "继续修改候选"
             : SKILL_OPTIONS.find(option => option.chapterOperation === composerTarget.operation)?.label ?? "技能" } : undefined}
           onClearTarget={() => setTargets(prev => ({ ...prev, [activeKey]: null }))}
           onChapterOperation={operation => setTargets(prev => ({ ...prev, [activeKey]: { kind: "operation", operation } }))}

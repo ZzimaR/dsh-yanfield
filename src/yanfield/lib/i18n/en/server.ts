@@ -10,6 +10,8 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "模型返回的工具参数格式有误，请重试或拆分请求。": "The model returned invalid tool arguments. Retry or split the request.",
+  "只能修订指定的章节": "Only the specified chapter can be revised.",
   "检查报告格式无效，请继续审稿以重试当前批次": "Invalid report format. Resume the review to retry this batch.",
   "章节范围已变化，请重新选择检查范围": "The chapters changed. Select the range again.",
   "检查项无效": "Invalid review item.",
@@ -19,6 +21,7 @@ export const server: Record<string, TranslateValue> = {
   "同名或别名对应多张卡片，请手动确认": "Several cards match this name or alias. Please check which card to use.",
   "当前没有对应章节的选区，请选择后重试": "Select a passage in this chapter and try again.",
   "写作材料超过上下文预算，请提高预算或缩小范围": "The writing material exceeds the context budget. Increase the budget or narrow the scope.",
+  "生成超过单章容量，已停止，请缩小范围后重试": "Generation exceeded the chapter limit and stopped. Narrow the scope and try again.",
   "模型未返回内容": "The model returned no content.",
   "本轮为追加任务，不能改动原文，请只修订新增段落": "This task adds to the original text. Only the new paragraphs can be revised.",
   "没有可修改的字段": "There are no editable fields.",

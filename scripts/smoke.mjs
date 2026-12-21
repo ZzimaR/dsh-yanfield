@@ -73,7 +73,7 @@ const ctx = {
             }
           }
         } else if (value) yield { type: "text-delta", text: value }
-        yield { type: "finish", reason: { kind: value?.finish ?? "stop" } }
+        yield { type: "finish", reason: { kind: value?.finish ?? "stop", failure: value?.failure } }
         return
       }
       outputLimits.push(maxTokens)
@@ -531,6 +531,14 @@ try {
     replaceSelection(1, "New line."), reply,
   ], { chapterId: repeated.id, selection: "Same line.", selectionReference: { ...range, to: 21, endLine: 2 }, context: { includeSelection: true } })
   assert.equal(duplicated.changes[0].after.content, repeatedHtml.replace("Same <strong>", "New <strong>"))
+  const outsideSelection = await agentRun("Polish the ending", [
+    tool("read", { kind: "chapter", id: repeated.id }),
+    tool("edit_prose", { id: repeated.id, mode: "patch", instruction: "Change outside selection",
+      edits: [{ original: "Untouched.", replacement: "Changed." }] }),
+    reply,
+  ], { chapterId: repeated.id, selection: quote, selectionReference: range, context: { includeSelection: true } })
+  assert.deepEqual(outsideSelection.changes, [])
+  assert.equal(outsideSelection.steps.at(-1).detail, "当前任务模式不允许此操作")
   const shortSelection = await agentRun("这里顺一点", [
     (messages) => {
       assert.equal(JSON.parse(messages[1].content[0].text).current.selection, "Same line.")
@@ -624,6 +632,25 @@ try {
   assert.equal(measuredAppend.incomplete, undefined)
   assert.equal(measuredAppend.changes.length, 1)
   assert.equal(measuredAppend.changes[0].after.content, repeatedHtml + "<p>She reached home before the storm.</p>")
+  const concise = await agentRun("Continue in about ten words", [
+    tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue", words: 10, minimumWords: 8 }),
+    "She reached home before the storm and sat beside the fire until it was dark.",
+    messages => {
+      const feedback = JSON.parse(messages.at(-1).content[0].text)
+      assert.equal(feedback.maximumWords, 11)
+      assert.match(messages.at(-2).content[0].text, /sat beside the fire/)
+      assert.doesNotMatch(JSON.stringify(messages), /referenceMaterials/)
+      assert.match(feedback.instruction, /67%/)
+      return "She made it home before the first drop of rain."
+    }, reply,
+  ], { chapterId: repeated.id })
+  assert.equal(concise.changes[0].check.generated, 10)
+  const approximate = await agentRun("About twenty words", [
+    tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue", words: 20 }),
+    "The wind rose.", "The wind rose and rattled the shutters.", reply,
+  ], { chapterId: repeated.id })
+  assert.equal(approximate.incomplete, undefined)
+  assert.equal(approximate.changes[0].check.generated, 7)
   const shortDraft = await agentRun("Continue with at least fifty words", [
     tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue", minimumWords: 50 }),
     "Short draft.", "Still short.", reply,
@@ -633,13 +660,8 @@ try {
   await checkManuscript({ api, agentRun, tool })
   await checkWorkspace({ api, agentRun, tool, reply })
 
-  const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
-  const importedCards = await agentRun(cardImport, [
-    (messages, tools) => {
-      const current = JSON.parse(messages[1].content[0].text)
-      assert.equal(current.current.request, cardImport)
-      assert.equal(current.history[0].content, "不要动设定，只改第一章正文。")
-      assert.equal(current.previousCandidates.length, 1)
+  await agentRun("List the tools", [
+    (_messages, tools) => {
       assert.deepEqual(tools.map(tool => tool.name), [
         "search", "calculate_time", "verify_quotes", "read", "write", "edit_prose", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters", "delete",
       ])
@@ -653,6 +675,18 @@ try {
       assert.deepEqual([...proseParameters.required].sort(), ["instruction", "mode"])
       assert.equal(proseParameters.oneOf.length, 4)
       assert.equal(tools.find(tool => tool.name === "search").parameters.properties.limit.maximum, 60)
+      return reply
+    },
+  ])
+  const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
+  const importedCards = await agentRun(cardImport, [
+    (messages, tools) => {
+      const current = JSON.parse(messages[1].content[0].text)
+      assert.equal(current.current.request, cardImport)
+      assert.equal(current.history[0].content, "不要动设定，只改第一章正文。")
+      assert.equal(current.previousCandidates.length, 1)
+      assert.equal(tools.find(t => t.name === "edit_prose").parameters.properties.mode.const, "selection")
+      assert(!tools.some(t => t.name === "organize_chapters"))
       return tool("edit_prose", { id: repeated.id, mode: "rewrite", reason: current.history[0].content, instruction: "Continue the old task" })
     },
     tool("write", { items: [{ kind: "world", id: firstCard.id, fields: { summary: "Unauthorized update" } }] }),
@@ -1072,7 +1106,16 @@ try {
 
   const manuscript = `<p>${'She said "wait". '.repeat(290)}The bridge closed.</p>`
   const longChapter = (await api("POST", "/chapters", { novelId, title: "Long chapter", content: manuscript })).data
-  const readChapter = (offset) => tool("read", { kind: "chapter", id: longChapter.id, offset })
+  await agentRun("Read the long chapter in full", [
+    tool("read", { kind: "chapter", id: longChapter.id }),
+    (messages) => {
+      const page = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+      assert.equal(page.content, manuscript)
+      assert.equal(page.nextOffset, null)
+      return reply
+    },
+  ], { context: { contextBudget: 32000 } })
+  const readChapter = (offset) => tool("read", { kind: "chapter", id: longChapter.id, offset, limit: 2800 })
   function chapterReceipt(messages) {
     const receipt = messages.findLast(message => message.role === "tool").content[0].text
     assert(receipt.length <= 4000)

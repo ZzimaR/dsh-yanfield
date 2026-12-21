@@ -1,4 +1,4 @@
-import { auditNote, compareNotes, mergeReport, resumeReport } from "./audit"
+import { auditNote, compareBatch, mergeReport, resumeReport, verifyBatch } from "./audit"
 import { auditBatchSize } from "./audit-types"
 import { storyMemory } from "./memory"
 import { flattenChapters } from "@/lib/ai/context"
@@ -65,7 +65,7 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
       if (chunk.type === "delta") text += chunk.text
     }
     signal?.throwIfAborted()
-    if (!text.trim()) throw new Error("模型没有给出下一步操作")
+    if (!structured && !text.trim()) throw new Error("模型没有给出下一步操作")
     return text.trim()
   }
 
@@ -105,11 +105,16 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
       signal?.throwIfAborted()
       const start = run.audit.through
       const through = Math.min(notes.length, start + auditBatchSize)
-      const raw = await ask(compareNotes, {
-        topics: audit.topics, previous: run.audit.memory, chapters: notes.slice(start, through),
-      }, true)
+      const result = await compareBatch(ask, {
+        topics: audit.topics, previous: run.audit.memory,
+        // Keep the adjacent scene even when the running summary lost it.
+        precedingChapter: notes[start - 1], chapters: notes.slice(start, through),
+      })
       verify()
-      run.audit = mergeReport(run, raw, through)
+      const proposed = mergeReport(run, result, through)
+      const checked = await verifyBatch(run.audit, proposed, ask, budget || 16000)
+      verify()
+      run.audit = checked
       checkpoint()
       yield { type: "agent", run }
     }

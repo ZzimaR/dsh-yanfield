@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { EntityKind, Fields } from "./types";
 
-const text = z.string().max(100000);
+export const MAX_TEXT_LENGTH = 100000
+const text = z.string().max(MAX_TEXT_LENGTH)
 const name = z.string().trim().min(1).max(200);
 const list = z.array(z.string().max(5000)).max(100);
 const scene = z.object({

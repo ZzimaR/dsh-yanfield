@@ -28,7 +28,7 @@ import { useLocalStorageState } from "@/lib/ui/hooks";
 import { CHAPTER_STATUS_LABEL, type Chapter } from "@/lib/types";
 import { sameListOrderIndex } from "@/lib/editor/reorder";
 import { suggestedChapterName } from "@/lib/editor/chapter-label";
-import { suggestedVolumeName, volumeLabel } from "@/lib/editor/volume-label";
+import { suggestedVolumeName, volumeLabel, volumeName } from "@/lib/editor/volume-label";
 import { flattenChapters, type NovelTree, type TreeActions, type TreeVolume } from "@/lib/editor/types";
 import { PromptDialog } from "./PromptDialog";
 import { useT } from "@/lib/i18n";
@@ -559,7 +559,7 @@ export function ChapterTree({
                 isCurrentVolume ? "text-ink" : "text-ink-2",
               )}
             >
-              {volume.title || tr("未命名卷")}
+              {volume.title ? volumeName(volume.title) : tr("未命名卷")}
             </span>
             <span className="ml-auto shrink-0 pl-1 text-[10.5px] tabular-nums text-ink-4">
               {tr("{n} 章", {

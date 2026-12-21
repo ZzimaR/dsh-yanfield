@@ -1,0 +1,246 @@
+"""Exercise the built plugin in an isolated, installed DSH web profile. No model calls."""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def host():
+    with tempfile.TemporaryDirectory(prefix="yanfield-") as temp:
+        home = Path(temp)
+        dest = home / "profiles/web/node_modules/dsh-yanfield"
+        dest.mkdir(parents=True)
+        for name in ("dist", "locale"):
+            shutil.copytree(ROOT / name, dest / name)
+        for name in ("package.json", "icon.svg", "cordis.patch.yml"):
+            shutil.copy(ROOT / name, dest)
+        env = {**os.environ, "DSH_HOME": temp, "YANFIELD_DB_PATH": str(home / "test.db")}
+        env.pop("DEEPSEEK_API_KEY", None)
+        args = [shutil.which("dsh"), "web", "--patch", str(dest / "cordis.patch.yml"),
+                "--no-open", "--host", "127.0.0.1", "--port", "0"]
+        with (home / "server.log").open("w+") as log:
+            process = subprocess.Popen(args, env=env, cwd=home, stdout=log, stderr=log)
+            try:
+                for _ in range(240):
+                    if process.poll() is not None:
+                        raise RuntimeError("DSH exited before startup")
+                    output = Path(log.name).read_text(errors="replace")
+                    url = re.search(r"http://127\.0\.0\.1:\d+/\?token=\S+", output)
+                    if url:
+                        yield url.group()
+                        return
+                    time.sleep(.25)
+                raise TimeoutError("DSH did not start")
+            finally:
+                if process.poll() is None:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       stdout=subprocess.DEVNULL, check=True)
+                    else:
+                        process.terminate()
+                    process.wait(timeout=15)
+                    # taskkill can return before the last SQLite handle is released.
+                    if os.name == "nt":
+                        time.sleep(1)
+
+
+def check(browser, url, locale, width):
+    zh = locale.startswith("zh")
+    errors = []
+    responses = []
+
+    def observe(response):
+        path = urlsplit(response.url).path
+        if path.startswith("/yanfield/api/"):
+            responses.append((path, response.status))
+            if response.status >= 400:
+                errors.append((path, response.status))
+
+    def open_page():
+        page = browser.new_page(locale=locale, viewport={"width": width, "height": 900})
+        page.set_default_timeout(9000)
+        page.on("response", observe)
+        page.on("pageerror", lambda error: errors.append(error.name))
+
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+        except Exception:
+            raise RuntimeError("Could not open DSH") from None
+        # First-run onboarding may finish loading after the sidebar.
+        notice = page.get_by_text(re.compile(r"^(继续|Continue)$")).first
+        try:
+            notice.wait_for(timeout=4000)
+        except PlaywrightTimeout:
+            pass
+        if notice.is_visible():
+            notice.click()
+            notice.wait_for(state="hidden")
+        page.wait_for_timeout(1200)
+        page.keyboard.press("Escape")
+        return page
+
+    def role(kind, cn, en):
+        return page.get_by_role(kind, name=cn if zh else en, exact=True).first
+
+    def click(cn, en):
+        role("button", cn, en).click()
+
+    def shelf():
+        click("砚田", "Yanfield")
+        role("heading", "我的书架", "My library").wait_for()
+        role("button", "新建作品", "New book").wait_for()
+        page.locator("article").first.wait_for()
+        assert any(path == "/yanfield/api/novels" and status == 200
+                   for path, status in responses), responses
+
+    page = open_page()
+    shelf()
+    print(locale, width, "shelf OK", flush=True)
+    page.keyboard.press("Escape")
+    click("切换主题", "Switch theme")
+    click("设置", "Settings")
+    for cn, en in [("模型服务", "Model services"), ("提示词预设", "Prompt presets"),
+                   ("智能体", "Agent"), ("AI 与上下文", "AI & context"),
+                   ("编辑器", "Editor"), ("外观", "Appearance"), ("数据", "Data"), ("关于", "About")]:
+        click(cn, en)
+        assert role("button", cn, en).get_attribute("aria-current") == "page"
+    click("数据", "Data")
+    click("导出备份", "Export backup")
+    with page.expect_download() as backup:
+        click("下载备份", "Download backup")
+    assert backup.value.path().stat().st_size > 0
+    click("导入备份", "Import backup")
+    page.get_by_role("dialog").last.locator("input[type=file]").set_input_files({
+        "name": backup.value.suggested_filename, "mimeType": "application/octet-stream",
+        "buffer": backup.value.path().read_bytes(),
+    })
+    click("预览备份", "Preview backup")
+    role("button", "恢复整库", "Restore full library").wait_for()
+    page.keyboard.press("Escape")
+    # The settings overlay must release the new book after a successful import.
+    story = "潮水退去，渡船下露出一块刻着母亲名字的木牌。"
+    page.locator('input[accept*=".txt"]').set_input_files({
+        "name": f"归港-{locale}.txt", "mimeType": "text/plain",
+        "buffer": ("第一章 木牌\n" + story).encode(),
+    })
+    click("确认导入", "Import")
+    role("button", "关闭设置", "Close settings").wait_for(state="hidden")
+    role("link", "打开编辑器", "Open editor").click()
+    page.locator(".ProseMirror").get_by_text(story, exact=True).wait_for()
+    print(locale, "TXT import and navigation OK", flush=True)
+    page.close()
+    page = open_page()
+    shelf()
+    click("新建作品", "New book")
+    title = "渡船来信 " + locale
+    dialog = page.get_by_role("dialog").last
+    dialog.get_by_role("textbox").first.fill(title)
+    dialog.get_by_role("textbox").last.fill("第一卷 归航")
+    click("创建作品", "Create book")
+    page.get_by_text(title, exact=True).first.wait_for()
+    role("link", "打开编辑器", "Open editor").click()
+    click("新建章", "New chapter")
+    dialog.get_by_role("textbox").first.fill("潮痕")
+    dialog.get_by_role("textbox").first.press("Enter")
+    prose = page.locator(".ProseMirror").first
+    prose.click()
+    sentence = "渡船靠岸时，信封上的潮痕已经漫过了落款。"
+    page.keyboard.insert_text(sentence)
+    page.keyboard.press("Control+s")
+    page.wait_for_timeout(1300)
+
+    def history():
+        click("更多操作", "More actions")
+        role("menuitem", "章节版本历史", "Chapter version history").click()
+
+    history()
+    click("保存版本快照", "Save snapshot")
+    page.get_by_text(re.compile("手动快照|Manual snapshot")).first.wait_for()
+    page.keyboard.press("Escape")
+    prose.click()
+    page.keyboard.press("Control+f")
+    role("textbox", "查找内容", "Find text").fill("潮痕")
+    role("textbox", "替换内容", "Replacement").fill("水印")
+    click("全部替换", "Replace all")
+    assert "水印" in prose.inner_text()
+    click("关闭查找替换", "Close find and replace")
+    history()
+    click("恢复此版本", "Restore version")
+    page.get_by_role("button", name="恢复此版本" if zh else "Restore version", exact=True).last.click()
+    page.get_by_text("已恢复正文版本" if zh else "Manuscript version restored", exact=True).first.wait_for()
+    expect(page.get_by_role("button", name="恢复此版本" if zh else "Restore version", exact=True)).to_have_count(1)
+    expect(role("button", "保存版本快照", "Save snapshot")).to_be_enabled()
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").first.wait_for(state="hidden")
+    expect(prose).to_have_text(sentence)
+    page.keyboard.press("Control+Shift+f")
+    search = role("textbox", "搜索正文和资料", "Search manuscript and notes")
+    search.fill("潮痕")
+    page.locator("button").filter(has=page.locator("mark")).first.click()
+    page.locator(".yf-find-active").first.wait_for()
+    click("返回阅读位置", "Back to reading")
+    for cn, en in [("章纲", "Outline"), ("设定", "Codex"), ("档案", "Archives")]:
+        role("tab", cn, en).click()
+        assert role("tab", cn, en).get_attribute("aria-selected") == "true"
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_timeout(1800)
+    page.keyboard.press("Escape")
+    click("砚田", "Yanfield")
+    page.wait_for_timeout(1200)
+    if role("heading", "我的书架", "My library").is_visible():
+        page.get_by_text(title, exact=True).first.click()
+    if role("link", "打开编辑器", "Open editor").is_visible():
+        role("link", "打开编辑器", "Open editor").click()
+    page.get_by_text(sentence, exact=True).first.wait_for()
+    assert not errors, errors
+    print(locale, width, "settings, backup preview, search, version restore and reopen OK", flush=True)
+    if zh:
+        role("tab", "目录", "Contents").click()
+        click("沉浸模式", "Immersive mode")
+        role("button", "沉浸模式", "Immersive mode").wait_for(state="hidden")
+        page.keyboard.press("Escape")
+        role("button", "沉浸模式", "Immersive mode").wait_for()
+        click("新建卷", "New volume")
+        dialog.get_by_role("textbox").first.fill("归港")
+        dialog.get_by_role("textbox").first.press("Enter")
+        page.get_by_text("归港", exact=True).first.wait_for()
+        click("章节操作", "Chapter actions")
+        page.get_by_role("menuitem", name=re.compile("移入.*归港")).click()
+        page.get_by_role("button", name=re.compile("第2卷.*归港.*1 章")).wait_for()
+        click("新建章", "New chapter")
+        dialog.get_by_role("textbox").first.fill("未发出的信")
+        dialog.get_by_role("textbox").first.press("Enter")
+        page.get_by_text("未发出的信", exact=True).first.wait_for()
+        page.get_by_role("button", name="章节操作", exact=True).last.click()
+        role("menuitem", "删除章节", "Delete chapter").click()
+        click("删除", "Delete")
+        page.get_by_text("未发出的信", exact=True).first.wait_for(state="hidden")
+        page.get_by_text(sentence, exact=True).first.wait_for()
+        print("chapter move, create and delete OK", flush=True)
+    print(locale, width, "settings, create, edit, save and reopen OK")
+    page.close()
+
+
+if __name__ == "__main__":
+    with host() as url, sync_playwright() as playwright:
+        anonymous = playwright.request.new_context()
+        try:
+            assert anonymous.get(url.split("?")[0] + "yanfield/api/novels").status in (401, 403)
+        finally:
+            anonymous.dispose()
+        browser = playwright.chromium.launch(channel="chrome")
+        try:
+            for locale, width in [("zh-CN", 1440), ("en-US", 860)]:
+                check(browser, url, locale, width)
+        finally:
+            browser.close()

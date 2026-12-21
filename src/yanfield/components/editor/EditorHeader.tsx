@@ -1,5 +1,6 @@
 "use client";
 
+import { volumeName } from "@/lib/editor/volume-label"
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -150,7 +151,7 @@ export function EditorHeader({
               </span>
             )}
             <span className="hidden max-w-[110px] truncate text-ink-3 @min-[880px]/editor-header:block" title={volumeTitle}>
-              {volumeTitle}
+              {volumePosition === undefined ? volumeTitle : volumeName(volumeTitle)}
             </span>
           </>
         ) : null}
