@@ -7,6 +7,7 @@ import { messageTokens, TaskBudgetError, type Complete } from "./complete"
 import { matchesChange, sameItem, taskMemory, verifyPlan } from "./task"
 import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
+import { ProseEditError } from "./prose-edit"
 import { proposalReceipt } from "./receipt"
 import { TOOL_RECEIPT_LIMIT } from "./read-page"
 import { proposeDelete } from "./store"
@@ -49,6 +50,7 @@ export function toolError(error: unknown) {
     return { code: "INVALID_ARGUMENTS", message: "参数不合法，请按工具定义修正。",
       fields: error.issues.slice(0, 4).map(issue => ({ path: issue.path.join("."), message: issue.message })) }
   }
+  if (error instanceof ProseEditError) return { code: error.code, message: error.message }
   if (error instanceof SyntaxError) return { code: "INVALID_JSON", message: "工具参数必须是合法的 JSON 对象。" }
   if (error instanceof ApiError) return { code: error.status === 409 ? "CONFLICT" : "INVALID_TARGET", message: error.message }
   return { code: "TOOL_FAILED", message: error instanceof Error ? error.message : "工具执行失败" }
@@ -442,23 +444,18 @@ export async function* runTools(input: {
         return result
       }
       if (issue.fields?.length) step.issues = [{ title, message: issue.message, fields: issue.fields }]
-      if (patch && (
-        issue.message === "选区已变化或无法定位，请重新选择正文" ||
-        issue.message === "修订未能保留原来的段落结构，请重试或缩小选区"
-      )) {
+      if (patch && error instanceof ProseEditError && patch.edits.every(edit => !edit.replacement.trim())) {
         const hint = suggestChapterTailRepair(run.novelId, patch.id)
-        step.detail = hint ? "段内修改未匹配，已找到可核对的重复章尾" : "段内修改没有匹配到唯一的原文"
-        const error = { code: "PATCH_NOT_LOCATED", message: step.detail }
-        const result = failure(key, call.name, title, error)
-        if (!hint) return { ...result, patchScope: "single_paragraph_exact_excerpt_or_full_paragraph_for_insertion" }
-        const { removedText, ...match } = hint
-        const tail = stripHtml(removedText)
-        if (patch.edits.every(edit => !edit.replacement.trim() && tail.includes(edit.original.trim().slice(0, 24)))) {
+        if (!hint) return failure(key, call.name, title, issue)
+        step.detail = "局部修改未匹配，已找到可核对的重复章尾"
+        const result = failure(key, call.name, title, { code: "PATCH_NOT_LOCATED", message: step.detail })
+        const tail = stripHtml(hint.removedText)
+        if (patch.edits.every(edit => tail.includes(edit.original.trim().slice(0, 24)))) {
           tailRecovery.set(key, hint.duplicateTailIn)
         }
-        return { ...result, patchScope: "single_paragraph_exact_excerpt",
-          forDuplicatedTail: { tool: "organize_chapters", changes: [{ id: patch.id, duplicateTailIn: match.duplicateTailIn }],
-            retainedIn: match.title, matchingParagraphs: match.paragraphs } }
+        return { ...result,
+          forDuplicatedTail: { tool: "organize_chapters", changes: [{ id: patch.id, duplicateTailIn: hint.duplicateTailIn }],
+            retainedIn: hint.title, matchingParagraphs: hint.paragraphs } }
       }
       return toolInfo(call.name)?.role === "write" ? failure(key, call.name, title, issue) : { ok: false, error: issue }
     }

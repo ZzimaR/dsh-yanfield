@@ -17,7 +17,7 @@ node eval/run.mjs --live --creative
 node eval/score.mjs .scratch-after.json .scratch-after-creative.json
 ```
 
-同环境对比时，先把基线构建的 `dist/host.js` 复制为根目录 `.scratch-before.mjs`，再构建候选版。给两个在线命令各加 `--baseline` 即可生成对应的 `.scratch-before*.json`。评分命令可同时接收多份结果，任一项未通过会以非零状态退出。每轮会覆盖同名文件，需要多轮时先另存。结果包含原文、回复和候选，请勿提交。编辑题只在临时数据库中确认对已有章节的候选，审稿和续写不确认改动。
+同环境对比时，先把基线构建的 `dist/host.js` 复制为根目录 `.scratch-before.mjs`，再构建候选版。给两个在线命令各加 `--baseline` 即可生成对应的 `.scratch-before*.json`。评分命令可同时接收多份结果，任一项未通过会以非零状态退出。每轮会覆盖同名文件，需要多轮时先另存。结果包含原文、回复和候选，双书编辑与审稿评测还会记录正文编辑参数和失败详情，便于重放。请勿提交这些文件。编辑题只在临时数据库中确认对已有章节的候选，审稿和续写不确认改动。
 
 ## 十万字任务
 

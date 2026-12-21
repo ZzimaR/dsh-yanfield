@@ -57,9 +57,9 @@ const words = z.number().int().min(1).max(8000).optional()
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
 const inlineEdits = z.array(z.strictObject({
-  original: z.string().min(1).max(4000).describe("Unique verbatim excerpt within one paragraph. With placement, supply the entire unambiguous top-level paragraph."),
+  original: z.string().min(1).max(4000).describe("Unique verbatim excerpt. With placement, supply the entire unambiguous top-level paragraph."),
   replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
-  placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph. Omit for a replacement within the paragraph."),
+  placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph."),
 })).min(1).max(30)
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
@@ -118,7 +118,7 @@ export const organizeChaptersSchema = z.strictObject({
     summary: z.string().trim().max(2000).optional(),
     transition: z.strictObject({ edge: z.enum(["start", "end"]), text: z.string().trim().min(1).max(1000) })
       .optional().describe("Insert a short plain-text transition at the beginning or end of the final chapter text."),
-    inlineEdits: inlineEdits.optional().describe("Exact single-paragraph edits in the retained chapter text."),
+    inlineEdits: inlineEdits.optional().describe("Exact edits in the retained chapter text."),
     duplicateTailIn: id.optional().describe("Existing chapter already containing the source's duplicated ending. The server verifies and trims the exact duplicated suffix; no copied prose or anchor needed."),
   })).max(30).default([]),
   moves: z.array(z.strictObject({ id, anchorId: id, placement: z.enum(["before", "after"]) })).max(30).default([]),
@@ -130,7 +130,7 @@ const definitions = {
   verify_quotes: ["helper", "查证引文", quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
   read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
   write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
-  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch only replaces an exact unique excerpt within one paragraph. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
+  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch replaces a unique excerpt, preserving paragraph boundaries. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
   split_chapter: ["write", "准备拆章", splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
   move_chapter: ["write", "准备移动章节", moveChapterSchema, "Move a chapter before or after another. Read both first."],
   rename_chapter: ["write", "准备重命名章节", renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],

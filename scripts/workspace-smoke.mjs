@@ -139,6 +139,49 @@ export async function checkWorkspace({ api, agentRun, tool, reply }) {
     assert.equal(concurrent.changes.length, 0)
     assert.equal(await saved(), "<p>作者的新稿。</p>")
 
+    {
+      // Both lines recur. Only the full exchange is a unique anchor.
+      const answer = "<p>“<strong>六点</strong>那趟走了。”</p>"
+      const question = "<p>老孙抬头：“车不赶了？”</p>"
+      const html = answer + question + "<p></p>" + answer + question + "<p>风停。<br>灯&amp;船。</p>"
+      const { id } = await create("末班车", html)
+      const read = tool("read", { kind: "chapter", id })
+      const revise = edits => tool("edit_prose", { id, mode: "patch", instruction: "校对对话", edits })
+      const dialog = { original: "“车不赶了？”\n\n“六点那趟走了。”", replacement: "“车还赶吗？”\n“七点半那趟走了。”" }
+      const final = { original: "风停。\r\n灯&船", replacement: "起风。\n船&灯" }
+      const expected = answer + question.replace("不赶了", "还赶吗") + "<p></p>" + answer.replace("六点", "七点半") +
+        question + "<p>起风。<br>船&amp;灯。</p>"
+      const run = await agentRun("校对末班车的对话和结尾", [read, revise([dialog, final]), reply], context)
+      assert.equal(run.changes[0].after.content, expected)
+      const saved = async () => (await api("GET", "/chapters/" + id)).data.content
+      const endpoint = "/ai/agent/" + run.id + "/apply"
+      assert.equal(await saved(), html)
+      assert.equal((await api("POST", endpoint, { ...context, selections: [{ id: run.changes[0].id }] })).status, 200)
+      assert.equal(await saved(), expected)
+      assert.equal((await api("POST", endpoint, { ...context, op: "undo" })).status, 200)
+      assert.equal(await saved(), html)
+      const batch = await agentRun("整理末班车", [read, tool("organize_chapters", {
+        changes: [{ id, inlineEdits: [dialog, final] }], moves: [],
+      }), reply], context)
+      assert.equal(batch.changes[0].chapterBatch.entries[0].after.content, expected)
+
+      for (const [invalid, code] of [
+        [{ ...dialog, replacement: "车开走了。" }, "PATCH_STRUCTURE"],
+        [{ original: "走了。”\n老孙", replacement: "晚了。”\n老孙" }, "PATCH_NOT_LOCATED"],
+        [{ original: "六点那趟走了。”\n风停。", replacement: "走了。\n雨停。" }, "PATCH_NOT_LOCATED"],
+        [{ original: "灯&船", replacement: "码头" }, "TOOL_FAILED"],
+        [{ ...dialog, replacement: "车呢？\n<b>走了。</b>" }, "TOOL_FAILED"],
+      ]) {
+        const rejected = await agentRun("校对末班车", [read, revise([final, invalid]), messages => {
+          assert.equal(lastTool(messages).error.code, code)
+          return reply
+        }], context)
+        assert.equal(rejected.steps.at(-1).status, "error")
+        assert.equal(rejected.changes.length, 0)
+      }
+      assert.equal(await saved(), html)
+    }
+
     const original = await create("Original", "<p>序。</p><p>晨曦。</p><p>散场。</p>")
     const other = await create("Other", "<p>晨曦。</p><p>等了片刻。</p><p>散场。</p>")
     const trimmed = await agentRun("截掉重复章尾", [

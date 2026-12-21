@@ -17,7 +17,7 @@ node eval/run.mjs --live --creative
 node eval/score.mjs .scratch-after.json .scratch-after-creative.json
 ```
 
-For a matched comparison, copy the baseline build's `dist/host.js` to `.scratch-before.mjs` in the repository root before building the candidate. Add `--baseline` to both live commands to produce `.scratch-before*.json`. The scorer accepts multiple files and exits with a nonzero status for any failed check. Save each round separately before repeating it. Results contain prose, replies, and drafts. Keep them out of Git. Only edits to existing chapters are accepted in the temporary database. Review and continuation tasks leave all proposals pending.
+For a matched comparison, copy the baseline build's `dist/host.js` to `.scratch-before.mjs` in the repository root before building the candidate. Add `--baseline` to both live commands to produce `.scratch-before*.json`. The scorer accepts multiple files and exits with a nonzero status for any failed check. Save each round separately before repeating it. Results contain prose, replies, and drafts. The two-book editing and review runs also record prose edit arguments and error details for replay. Keep these files out of Git. Only edits to existing chapters are accepted in the temporary database. Review and continuation tasks leave all proposals pending.
 
 ## Long manuscript
 

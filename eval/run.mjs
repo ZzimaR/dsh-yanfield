@@ -120,6 +120,7 @@ async function evaluate() {
     total += usage.total_tokens
     const m = choice.message
     trace.push({ model: resolved, tokens: usage.total_tokens, tools: m.tool_calls?.map(c => c.function.name),
+      edits: !long && !creative ? m.tool_calls?.filter(c => c.function.name === "edit_prose").map(c => c.function.arguments) : undefined,
       searches: m.tool_calls?.filter(c => c.function.name === "search").map(c => c.function.arguments) })
     console.log(label, calls, total, m.tool_calls?.map(c => c.function.name))
     if (m.content) yield { type: "text-delta", text: m.content }
@@ -201,6 +202,7 @@ async function evaluate() {
       assert.deepEqual(saved.map(c => c.slice(0, 2)), original.map(c => c.slice(0, 2)))
       logs.push({
         model, book, task: creative ? "continue" : i ? "review" : "edit", status: run.status, incomplete: run.incomplete, summary: run.summary,
+        errors: run.steps.filter(s => s.status === "error" || s.status === "partial").map(s => s.detail),
         targets: pending.map(c => ({ kind: c.kind, title: c.title, new: !c.targetId })),
         calls: calls - start.calls, tokens: total - start.total, changes: pending.length,
         drafts: creative ? pending.filter(c => c.kind === "chapter" && !c.targetId).map(c => c.after) : undefined,
