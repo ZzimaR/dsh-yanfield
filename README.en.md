@@ -8,19 +8,47 @@
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-<a href="docs/screenshots/en-report-source.png"><img src="docs/screenshots/en-report-source.png" width="720" alt="The Swallow Key in Yanfield. The source passage is highlighted in the editor, with Back to report above it and the completed check on the right."></a>
-
-<sub>Click a quotation to read it in context. Choose Back to report to pick up where you left off.</sub>
-
 </div>
 
 ## Recent updates
 
-- **[In development · #32](https://github.com/ZzimaR/dsh-yanfield/pull/32)** Book search remembers your selected result. Consistency checks open in a separate report. Expand the evidence, jump to the manuscript, and return to the same finding. Revision requests keep the target chapter, and menus follow their buttons as you scroll.
-- **Merged into main** · [Source checks and draft review](https://github.com/ZzimaR/dsh-yanfield/pull/28), [task permissions and retries](https://github.com/ZzimaR/dsh-yanfield/pull/29), and [chapter memory and usage tracking](https://github.com/ZzimaR/dsh-yanfield/pull/30).
-- **[0.2.8 · Dec 20](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.8)** Fixed a sign-in issue that kept some DSH 0.3 users from opening their shelves.
+### v0.3.0
 
-The screenshots show a development build. Installing by package name gives you the published version, which may lack some of these controls.
+- **Consistency checks** compare chapters for conflicts in the timeline, what characters know, and where objects end up. Each finding includes a suggested revision and links to the manuscript.
+- **Book search** covers prose, outlines, and notes. Filter by material type, volume, or chapter range. Return from a passage with your filters, selection, and scroll position intact.
+- **Source verification** lets the assistant list matches by chapter and cite passages. Click a quotation to read the surrounding text.
+- **Writing assistant** supports task permissions, retries after interruptions, chapter memory, and usage tracking. Review proposed changes to prose and notes before applying them.
+
+#### Check consistency across chapters
+
+Open **More actions → Consistency check**. Choose the chapters and checks, review the estimated cost, then select **Start check**. Open **View report** and expand **Source** to compare the passages. The check leaves your manuscript unchanged.
+
+<p align="center">
+  <a href="docs/screenshots/en-consistency-report.png"><img src="docs/screenshots/en-consistency-report.png" width="680" alt="Consistency report with source passages"></a>
+</p>
+
+Click a quotation to jump to the highlighted passage. Choose **Back to report** to return to the same finding. Mark a deliberate discrepancy **Intentional**, or choose **Prepare revision request** to edit the instructions before sending. Reopen a closed report under **Consistency check → Recent reports**.
+
+<p align="center">
+  <a href="docs/screenshots/en-report-source.png"><img src="docs/screenshots/en-report-source.png" width="720" alt="Highlighted passage and Back to report"></a>
+</p>
+
+#### Search the book and return to a match
+
+Press `Ctrl / ⌘ + Shift + F` and enter a name or phrase. Open a match to read it in context. Click the search term and result number above the manuscript to return to the list. Choose **Ask AI** beside a match to include it in a question.
+
+<details>
+<summary>Show book search and passage navigation</summary>
+
+<p align="center">
+  <a href="docs/screenshots/en-book-search.png"><img src="docs/screenshots/en-book-search.png" width="660" alt="Book search results"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/en-search-position.png"><img src="docs/screenshots/en-search-position.png" width="660" alt="Return to the selected match"></a>
+</p>
+
+</details>
 
 ## Install
 
@@ -32,43 +60,12 @@ Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
 [Installation video in Chinese](docs/screenshots/install-in-dsh.gif) · [Models and cost](docs/en/ai-and-cost.md)
 
-## How did the brass key get back on Nell’s wrist?
-
-In chapter 2 of *The Swallow Key*, the cord snaps. Nell and her father drag the river until dawn and find nothing but half a shoe. In chapter 3, she unties the cord at her wrist and unlocks the warehouse.
-
-Open **More actions → Consistency check**, choose **Entire book**, and select **Object tracking**. Try “Trace the brass key. Flag any contradiction and suggest one small fix.” Turn off **Use outlines only** and review the estimated requests and cost before choosing **Start check**.
-
-<p align="center">
-  <a href="docs/screenshots/en-consistency-report.png"><img src="docs/screenshots/en-consistency-report.png" width="680" alt="The report explains the conflict, suggests a revision, and shows the passages about the brass key."></a>
-</p>
-
-- **Check the evidence.** Choose **View report** and expand **Source**. Click a quotation to jump to the passage. **Back to report** restores the expanded finding. **Back to reading** takes you to your previous place in the manuscript.
-- **Decide what to change.** If the key’s return is a clue, mark the finding **Intentional**. If the recovery scene is missing, choose **Prepare revision request** and edit the instructions before sending. Running the check leaves the manuscript unchanged.
-- **Pick up later.** Choose **Resume review** in the original chat after an interruption. Find up to ten completed reports under **Consistency check → Recent reports** and older ones in **Chat History**.
-
-## Looking for a line?
-
-Press `Ctrl / ⌘ + Shift + F` and search for “brass key.” Filter by material type, volume, or chapter range. Open a prose match, then click the search term and result number above the manuscript to return to the same place in the list. Choose **Refresh** after editing.
-
-<details>
-<summary>See book search and passage navigation</summary>
-
-<p align="center">
-  <a href="docs/screenshots/en-book-search.png"><img src="docs/screenshots/en-book-search.png" width="660" alt="Book search shows matches for brass key and highlights the selected result."></a>
-  <a href="docs/screenshots/en-search-position.png"><img src="docs/screenshots/en-search-position.png" width="660" alt="The editor highlights brass key and shows the result number above the manuscript."></a>
-</p>
-</details>
-
-Choose **Ask AI** beside a match and ask “Who saw the key last? Separate eyewitnesses from people who heard about it.” A quotation verifies the wording. You still decide what each character knew.
-
 ## Writing and revision
 
-| Goal | Try this |
-| --- | --- |
-| Draft a chapter | “Start a chapter called The Reply. Pick up as her father wrings out the net. Keep the sender’s identity a secret.” |
-| Revise a passage | Select a paragraph and ask “Show the hesitation through action. Keep the last line.” Choose **Keep** or **Revert** for each edit, then **Confirm review**. |
-| Organize notes | “Create a character profile for Nell’s father. Track the swallow’s chipped tail as a clue.” Review the proposed changes before applying them. |
-| Save a version | Prose saves automatically. Before a major rewrite, save a snapshot under **More actions → Chapter version history**. You can preview and restore it later. |
+- **Draft a chapter.** Give the assistant the chapter outline and select the notes it should use.
+- **Revise a passage.** Select text and describe the change. Choose **Keep** or **Revert** for each edit, then **Confirm review**.
+- **Update notes.** Review proposed changes to character profiles, locations, and foreshadowing before applying them.
+- **Save a version.** Prose saves automatically. Save a snapshot under **More actions → Chapter version history** before a major rewrite.
 
 [Watch DeepSeek Flash continue The Tide Mark](docs/screenshots/en-tide-mark.gif) · [See paragraph review in Chinese](docs/screenshots/review-light.png)
 
