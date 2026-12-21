@@ -294,7 +294,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

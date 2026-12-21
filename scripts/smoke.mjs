@@ -1762,7 +1762,7 @@ try {
 
   await checkReviewRegressions({ api, call, dbPath, agentRun, tool, reply, scriptedReplies })
 
-  await checkWriting({ api, dbPath, agentRun, tool, async restart() {
+  await checkWriting({ api, call, dbPath, agentRun, tool, async restart() {
     const fresh = await import(pathToFileURL(path.join(root, "dist", "host.js")).href + "?writing-restart")
     fresh.apply(ctx)
     handler = fresh.createHttpHandler(ctx)

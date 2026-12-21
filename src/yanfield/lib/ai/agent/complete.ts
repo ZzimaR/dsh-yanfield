@@ -16,8 +16,11 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
   run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal, maxRequests = Infinity) {
   const settings = getSettings()
   const price = getEffectiveAiPricing(settings)
+  const metrics = run.metrics = {
+    requests: 0, peakInput: 0, toolCalls: 0, repeatedReads: 0,
+    historyTokens: 0, compactedMessages: 0, toolSchemaTokens: toolTokens,
+  }
   const spent = run.spending ??= { tokens: 0, cny: 0, calls: 0 }
-  let calls = 0
   let pricedCalls = 0
   const thinking = thinkingProfile(target.provider, target.model)
   const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
@@ -25,7 +28,7 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
   return async function* complete(messages: AiMessage[], options: {
     tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
   } = {}): AsyncGenerator<ProviderChunk> {
-    if (calls >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
+    if (metrics.requests >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
     const input = messages.map(message => message.role === "system" ? {
       ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
     } : message)
@@ -72,14 +75,15 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
       spent.cny += usage?.cost?.currency === "CNY" ? usage.cost.amount :
         ((inputUsed - cached) * price.inputPerMillion + cached * (price.cachedInputPerMillion ?? price.inputPerMillion) +
           outputUsed * price.outputPerMillion) / 1e6
-      calls++
+      metrics.requests++
+      metrics.peakInput = Math.max(metrics.peakInput, inputUsed)
       if (usage?.cost && (!run.usage.reportedCost || run.usage.reportedCost.currency === usage.cost.currency)) {
         pricedCalls++
         run.usage.reportedCost = { ...usage.cost, amount: (run.usage.reportedCost?.amount ?? 0) + usage.cost.amount, complete: false }
       }
-      if (run.usage.reportedCost) run.usage.reportedCost.complete = pricedCalls === calls
+      if (run.usage.reportedCost) run.usage.reportedCost.complete = pricedCalls === metrics.requests
       run.usage.estimatedTokens = Boolean(run.usage.estimatedTokens || !usage)
-      run.usage.promptTokens += usage?.promptTokens ?? (input.reduce((sum, message) => sum + messageTokens(message), 0) + (tools ? toolTokens : 0))
+      run.usage.promptTokens += inputUsed
       run.usage.completionTokens += usage?.completionTokens ?? outputTokens
       if (usage?.cachedInputTokens !== undefined) {
         run.usage.cachedInputTokens = (run.usage.cachedInputTokens ?? 0) + usage.cachedInputTokens

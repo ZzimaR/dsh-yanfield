@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { DatabaseSync } from "node:sqlite"
 
-export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
+export async function checkWriting({ api, call, dbPath, agentRun, tool, restart }) {
   const novelId = (await api("POST", "/novels", { title: "Writing regression tests" })).data.id
   const post = async (path, data) => {
     const result = await api("POST", path, { novelId, ...data })
@@ -152,11 +152,49 @@ export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
       context: { contextBudget: 0, includeCharacters: enabled, includeForeshadows: enabled },
     })
   }
+  // Read later prose first, then write at an earlier point in the story.
+  const archivedState = async (chapter, state) => post("/archives", {
+    chapterId: chapter.id, status: "fresh", generatedBy: "manual",
+    characterStates: [{ name: "Visible", state, changes: "" }],
+  })
+  await archivedState(second, "Compass lent to Mira")
+  await archivedState(chapters[3], "Compass shattered")
+  const memory = await agentRun("Continue Visible's journey", [
+    read(chapters[4]), read(chapters[2]), read(chapters[2]),
+    tool("edit_prose", { mode: "append", id: chapters[2].id, instruction: "Follow Visible" }),
+    messages => {
+      const prompt = JSON.stringify(messages)
+      assert.match(prompt, /Compass lent to Mira/)
+      assert.doesNotMatch(prompt, /Compass shattered|Scene 5 begins|Carries the compass|obsolete detail/)
+      return "Visible waited by the river."
+    }, "Ready",
+  ], { ...context, taskMode: "draft", chapterId: chapters[4].id,
+    context: { includeArchives: true, archiveDepth: 3, includeCharacters: true } })
+  assert.equal(memory.metrics.repeatedReads, 1)
+  assert.equal(memory.metrics.requests, 6)
+  assert.equal(memory.metrics.toolCalls, 4)
+  assert.ok(memory.metrics.peakInput > 0)
+  assert.equal((await api("GET", "/archives?chapterId=" + second.id)).data.item.generatedBy, "manual")
+  const historical = await agentRun("Continue Visible's journey", [
+    read(first), append, messages => {
+      assert.doesNotMatch(JSON.stringify(messages), /Compass lent|Compass shattered|Carries the compass/)
+      return "Visible waited."
+    }, "Ready",
+  ], { ...context, taskMode: "draft", chapterId: chapters[4].id })
+  assert.equal(historical.status, "ready")
+  const stopped = await agentRun("Append", [read(second),
+    tool("edit_prose", { mode: "append", id: second.id, instruction: "Continue" }), { finish: "aborted" }], context)
+  assert.ok(stopped.failedItems[0].updatedAt)
   const command = "/review 1-3 Check the timeline"
   const paused = await agentRun(command, ["First note", "Second note", { finish: "aborted" }], context)
   assert.equal(paused.status, "aborted")
   assert.equal(paused.review.chapters.filter(item => item.note).length, 2)
   await api("PATCH", "/chapters/" + second.id, { content: "<p>Revised scene.</p>" })
+  const staleRetry = await call("POST", "/yanfield/api/ai/agent", JSON.stringify({
+    ...context, message: "Append", retryRunId: stopped.id, retryFailed: true,
+  }))
+  assert.match(staleRetry.body, /任务所用的正文或资料已变化/)
+  assert.doesNotMatch(staleRetry.body, /"type":"agent"/)
   const resumed = await agentRun(command, [messages => {
     assert.match(JSON.stringify(messages), /Revised scene/)
     return "Updated note"

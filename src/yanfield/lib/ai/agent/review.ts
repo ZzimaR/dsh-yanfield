@@ -1,4 +1,4 @@
-import { continuity } from "./quality"
+import { storyMemory } from "./memory"
 import { flattenChapters } from "@/lib/ai/context"
 import type { AiMessage } from "@/lib/ai/provider"
 import { getChapter } from "@/lib/repo"
@@ -92,7 +92,8 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
   }
   verify()
   const notes = chapters.map(({ title, note }, index) => ({ number: from + index, title, note }))
-  const facts = chapters.map((item, index) => continuity(run.novelId, config, item.chapterId, focus + " " + notes[index].note, run.chapterId)).filter(Boolean)
+  const memory = storyMemory(run.novelId, config, run.chapterId)
+  const facts = chapters.map((item, index) => memory.scene(item.chapterId)?.facts(focus + " " + notes[index].note)).filter(Boolean)
   while (facts.length && estimateTokens(JSON.stringify({ notes, facts, focus })) + 500 > (budget || 16000)) {
     facts.shift()
     run.shortenedContext = true

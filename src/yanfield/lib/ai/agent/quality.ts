@@ -1,6 +1,3 @@
-import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
-import { listArchives, listCharacters, listForeshadows } from "@/lib/repo"
-import type { ContextConfig } from "@/lib/types"
 import { stripHtml } from "@/lib/ui/cn"
 import { isChapterOperation, type AgentChange, type DraftCheck } from "./types"
 import { sameFields } from "./schema"
@@ -44,30 +41,4 @@ export function rememberDraft(next: AgentChange, old: AgentChange) {
   const versions = [{ content: old.after.content, check: old.check }, ...old.drafts ?? []]
   next.drafts = versions.filter((v, i) => v.content !== next.after.content &&
     versions.findIndex(other => other.content === v.content) === i).slice(0, 3)
-}
-
-export function continuity(novelId: string, config: ContextConfig, chapterId: string, text: string, activeId?: string | null) {
-  if (config.outlineOnly) return
-  const chapters = flattenChapters(novelId, false)
-  const positions = new Map(chapters.map(({ chapter, index }) => [chapter.id, index]))
-  const at = positions.get(chapterId)
-  const visibility = activeId ? positions.get(activeId) : undefined
-  if (!at) return
-  const characters = config.includeCharacters ? listCharacters(novelId).filter(c =>
-    isAiVisibleAtChapter(c, visibility ? Math.min(at, visibility) : null) && text.includes(c.name)) : []
-  const names = new Set(characters.map(c => c.name))
-  const states = characters.filter(c => c.currentState).slice(0, 6).map(c => [c.name, c.currentState.slice(0, 120)])
-  const archives = config.includeArchives && config.archiveDepth > 0 ? listArchives(novelId)
-    .filter(a => a.status === "fresh" && a.chapterId && a.orderIndex < Math.min(at, visibility ?? at))
-    .slice(-Math.min(3, config.archiveDepth)).map(a => ({
-      chapter: a.orderIndex,
-      states: a.characterStates.filter(c => names.has(c.name)).slice(0, 4).map(c => [c.name, c.state.slice(0, 100)]),
-      timeline: a.timeline.slice(-2).map(t => [t.storyTime.slice(0, 40), t.event.slice(0, 100)]),
-    })).filter(a => a.states.length || a.timeline.length) : []
-  const threads = config.includeForeshadows ? listForeshadows(novelId).map(f => ({
-    title: f.title.slice(0, 100), status: f.status,
-    planted: positions.get(f.plantedChapterId ?? ""), payoff: positions.get(f.payoffChapterId ?? ""),
-  })).filter(f => (!f.planted || f.planted <= Math.min(at, visibility ?? at)) && (text.includes(f.title) || f.payoff === at || f.planted === at))
-    .slice(0, 6) : []
-  if (states.length || archives.length || threads.length) return { at, states, archives, threads }
 }

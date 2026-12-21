@@ -20,7 +20,6 @@ import { shiftTime } from "./clock"
 import { toolInfo, clockSchema, quotesSchema, deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
 import { ENTITY_LABEL, isChapterOperation, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
-
 import type { ExecutionPolicy } from "./policy"
 
 const REPLY_LANGUAGE_RULE =
@@ -542,6 +541,7 @@ export async function* runTools(input: {
     for (const call of calls) {
       signal?.throwIfAborted()
       callsMade++
+      if (run.metrics) run.metrics.toolCalls = callsMade
       const info = toolInfo(call.name)
       const step: AgentStep = { id: uid("step"), tool: call.name, label: info?.label ?? call.name, detail: "", status: "running" }
       run.steps.push(step)
@@ -565,7 +565,17 @@ export async function* runTools(input: {
       if (info && info.role !== "write") {
         readBatch.push(JSON.stringify([call.name, call.input, result]))
       }
-      messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content: JSON.stringify(result) })
+      const content = JSON.stringify(result)
+      if (call.name === "read" && step.status === "complete") {
+        // Compare complete receipts, including source version and range. Keep the
+        // newest copy so trimming older exchanges cannot orphan a reference.
+        const earlier = messages.find(message => message.role === "tool" && message.content === content)
+        if (earlier) {
+          if (run.metrics) run.metrics.repeatedReads++
+          if (content.length > 256) earlier.content = JSON.stringify({ repeatedIn: call.id, id: result.id })
+        }
+      }
+      messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content })
     }
     const signature = readBatch.length === calls.length ? JSON.stringify(readBatch) : ""
     repeatedReads = signature && signature === lastReadBatch ? repeatedReads + 1 : 0

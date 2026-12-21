@@ -65,6 +65,10 @@ Writing features:
 
 ## 6. AI assistant
 
+Long conversations prioritize the latest 10 messages and, when space permits, up to six excerpts from earlier author messages. The task mode and context budget set the space available for history. When drafting, the assistant uses fresh archives from before the target chapter within the configured archive depth. Dated character states take priority. Explicit references can reach beyond this range. Archives and cards provide background. Checking a quotation still requires reading the manuscript.
+
+Open **Activity log → Usage for this attempt** to inspect model requests, tool calls, repeated reads, history compression, input size, and elapsed time. After a retry, these figures cover the latest attempt. Message usage shows costs and any cache information the model reports.
+
 The selector above the composer defaults to **Automatic tool selection**. For strict limits, choose a task mode before sending. **Research (read-only)** and **Review (read-only)** allow lookup, reading, and verification only. **Continue or draft a new chapter** allows appending text and creating chapters. **Revise existing prose** allows local edits and rewrites. **Organize story cards** and **Plan outlines and chapters** limit proposals to the corresponding notes. Switch back to automatic mode for chapter operations such as moving or deleting chapters.
 
 Retries use the original task mode. Cross-chapter reviews resume from completed chapters and reread chapters that changed. If prose generation stops after identifying a target, you can retry that item. Retrying failed items checks recorded target versions and retained proposals first. Start a new task if a conflict occurs.
