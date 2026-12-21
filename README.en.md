@@ -12,7 +12,7 @@
 
 Watch DeepSeek Flash look up Chaosheng’s profile, read chapter 8, and check the landing notes before continuing *The Tide Mark* after “I won’t sign.”
 
-<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows the activity log, including two retries.">
+<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log.">
 
 <sub>Recorded with the DeepSeek API · Thinking enabled · About 48 seconds · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
 

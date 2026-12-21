@@ -12,9 +12,9 @@
 
 看 DeepSeek Flash 在《退潮线》里查人物卡、读第八章、核对码头设定，再接着「我只管收，不签字」写下去。
 
-<img src="docs/screenshots/tide-mark.gif" width="960" alt="写作助手在第九章《存根》里展开思考，查阅五份资料，生成待审阅的续文。末尾展示全部 13 步执行记录。">
+<img src="docs/screenshots/tide-mark.gif" width="960" alt="写作助手在第九章《存根》里展开思考，查阅人物卡、码头设定和两章正文，生成待审阅的续文。末尾展示 9 步执行记录。">
 
-<sub>DeepSeek API 实录 · 已开启思考 · 约 71 秒 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
+<sub>DeepSeek API 实录 · 已开启思考 · 约 46 秒 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
 
 </div>
 
