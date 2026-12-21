@@ -19,8 +19,9 @@ import { localizedAgentName } from "@/lib/ai/agent-display";
 import Link from "next/link";
 import { Check, CircleAlert, Cpu, MessagesSquare, Plus, Settings2, X } from "lucide-react";
 import { DiffReview } from "@/components/diff/DiffReview";
-import { modeLabels, taskModes, type TaskMode } from "@/lib/ai/agent/mode"
-import { Button, Select, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
+import { TaskModeMenu } from "./TaskModeMenu"
+import type { TaskMode } from "@/lib/ai/agent/mode"
+import { Button, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { ApiError } from "@/lib/client/api";
@@ -323,7 +324,9 @@ export function AiPanel({
     writeSession(draftsKey, drafts);
   }, [draftsKey, drafts]);
   const [referenceSnapshots,setReferenceSnapshots]=React.useState<Record<string,HandOffDetail["snapshot"]>>({});
-  const [taskMode, setTaskMode] = React.useState<TaskMode>("auto")
+  const [taskModes, setTaskModes] = React.useState<Record<string, TaskMode>>({})
+  const taskMode = taskModes[activeKey] ?? "auto"
+  const setTaskMode = (value: TaskMode) => setTaskModes(prev => ({ ...prev, [activeKey]: value }))
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
   const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;targetChapterId?:string } | null>(null);
@@ -1077,12 +1080,8 @@ export function AiPanel({
       {hasNewProgress?<div className="flex shrink-0 justify-center pb-2" aria-live="polite"><button type="button" className="rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-[11px] text-accent" onClick={followLatest}>{tr("有新进展 · 回到底部 ↓")}</button></div>:null}
       {/* 上下文用量 + 输入区 */}
       <div className="shrink-0">
-        <div className="px-3 pb-1">
-          <Select aria-label={tr("任务模式")} value={taskMode} disabled={chat.streaming}
-            options={taskModes.map(value => ({ value, label: tr(modeLabels[value]) }))}
-            onChange={event => setTaskMode(event.target.value as TaskMode)} />
-        </div>
         <ChatComposer
+          taskMenu={<TaskModeMenu value={taskMode} onChange={setTaskMode} disabled={chat.streaming} />}
           value={draft}
           onChange={setDraft}
           mode={mode}

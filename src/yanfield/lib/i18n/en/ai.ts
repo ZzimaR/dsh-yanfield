@@ -8,6 +8,11 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "智能协作": "Collaborate",
+  "只读分析": "Read only",
+  "高级任务模式": "Advanced modes",
+  "任务模式 · {mode}": "Task mode · {mode}",
+  "限制本次对话可生成的候选类型。随时切回智能协作。": "Limit the kinds of changes the assistant can propose in this chat. Switch back to Collaborate at any time.",
   "本次执行用量": "Usage for this attempt",
   "模型请求次数": "Model requests",
   "工具调用次数": "Tool calls",

@@ -37,6 +37,7 @@ import { MentionPicker } from "./MentionPicker";
 export interface ChatComposerProps {
   value: string;
   onChange: (value: string) => void;
+  taskMenu?: React.ReactNode
   mode: PanelMode;
   onModeChange: (mode: PanelMode) => void;
   mentions: MentionRef[];
@@ -83,6 +84,7 @@ export function ChatComposer({
   value,
   onChange,
   mode,
+  taskMenu,
   onModeChange,
   mentions,
   onMentionsChange,
@@ -392,6 +394,7 @@ export function ChatComposer({
         ) : null}
         <div className="mb-1 flex items-center justify-between gap-2">
           <button type="button" className="flex items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-ink-3 transition-colors hover:text-jade" onClick={()=>handleModeChange(mode==="skill"?"chat":"skill")} aria-expanded={mode==="skill"}><Sparkles className="size-3"/>{tr("技能")}</button>
+          {taskMenu}
           {selectionLength > 0 ? (
             <span className="min-w-0 truncate text-[10.5px] text-jade" title={selectionText}>
               {tr("将引用选中正文 · {count} 字", { count: selectionLength })}
