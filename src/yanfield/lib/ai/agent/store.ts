@@ -177,7 +177,7 @@ export function propose(
   kind: EntityKind,
   targetId: string | null,
   patch: unknown,
-  reason: string,
+  reason: string | undefined,
   title?: string,
   visibility?: { chapterIndex: number | null; explicitlyReferenced: boolean },
   persist = true,
@@ -209,7 +209,7 @@ export function propose(
   // Only actual changed fields are displayed and applied. Empty strings are intentional edits.
   for (const key of Object.keys(merged)) if (before && sameFields(before[key],merged[key])) delete merged[key];
   if (!Object.keys(merged).length) throw new ApiError("内容没有变化",400);
-  const change: AgentChange = existing ?? {id:uid("change"),kind,targetId,title:title || String(after.title||after.name||before?.title||before?.name||""),reason,before,after:{},state:"pending"};
+  const change: AgentChange = existing ?? {id:uid("change"),kind,targetId,title:title || String(after.title||after.name||before?.title||before?.name||""),before,after:{},state:"pending"};
   change.after=merged; change.reason=reason;
   if (!existing) run.changes.push(change);
   if (persist) saveRun(run);
@@ -235,7 +235,6 @@ export function proposeDelete(
   run: AgentRun,
   kind: EntityKind,
   targetId: string,
-  reason: string,
   visibility?: { chapterIndex: number | null; explicitlyReferenced: boolean },
 ): AgentChange {
   if (!isDeletable(kind)) throw new ApiError("只能删除角色、地点、设定或伏笔条目；正文与大纲请用修改",400);
@@ -244,10 +243,10 @@ export function proposeDelete(
   const pendingDeletes = new Set(run.changes.filter(c=>c.op==="delete"&&c.state==="pending"&&c.kind==="world").map(c=>c.targetId!));
   assertDeletable(kind,targetId,run.novelId,pendingDeletes);
   const existing = run.changes.find(c=>c.op==="delete" && c.kind===kind && c.targetId===targetId && c.state==="pending");
-  if (existing) { existing.reason = reason; saveRun(run); return existing; }
+  if (existing) return existing;
   // A deletion supersedes any pending edit of the same card in this run.
   for (const c of run.changes) if (!c.op && c.kind===kind && c.targetId===targetId && c.state==="pending") c.state="rejected";
-  const change: AgentChange = {id:uid("change"),op:"delete",kind,targetId,title:String(before.title||before.name||""),reason,before,after:{},state:"pending"};
+  const change: AgentChange = {id:uid("change"),op:"delete",kind,targetId,title:String(before.title||before.name||""),before,after:{},state:"pending"};
   run.changes.push(change);
   saveRun(run);
   return change;

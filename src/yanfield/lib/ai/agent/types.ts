@@ -73,7 +73,7 @@ export interface AgentChange {
   chapterBatch?: ChapterBatchAction;
   targetId: string | null;
   title: string;
-  reason: string;
+  reason?: string;
   evidence?: {field?:string;sourceId:string;title:string;quote:string;candidate:boolean}[];
   before: Fields | null;
   after: Fields;

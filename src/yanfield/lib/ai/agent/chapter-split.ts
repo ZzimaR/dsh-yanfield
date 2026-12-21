@@ -63,7 +63,7 @@ export function stageChapterSplit(
   if (!existing) assertChapterTitle(run.novelId, source.volumeId, title)
   const change: AgentChange = {
     id: uid("change"), kind: "chapter", targetId: source.id, title: source.title,
-    reason: input.reason, before: { ...source }, after: { content: head }, state: "pending",
+    before: { ...source }, after: { content: head }, state: "pending",
     chapterSplit: { title, content: tail, existing, orderBefore: chapterPositions(run.novelId, volumes) },
   }
   run.changes.push(change)

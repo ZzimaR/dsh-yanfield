@@ -175,7 +175,7 @@ export function stageChapterBatch(
   const chapterBatch = { volumeId, orderBefore, orderAfter, entries, titles }
   const change: AgentChange = existing ?? {
     id: uid("change"), kind: "chapter", targetId: first.id, title: first.title,
-    before: { ...first }, after: {}, reason: input.reason, state: "pending",
+    before: { ...first }, after: {}, state: "pending",
   }
   change.chapterBatch = chapterBatch
   for (const draft of absorbed) draft.state = "rejected"

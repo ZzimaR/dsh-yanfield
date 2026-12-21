@@ -11,7 +11,7 @@ import { visibleEntity } from "./store"
 import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
 import type { ContextConfig, Novel } from "@/lib/types"
 import type { z } from "zod"
-import type { readSchema, searchSchema } from "./tools"
+import { cardKinds, type readSchema, type searchSchema } from "./tools"
 
 export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun) {
   const chapters = flattenChapters(novel.id, false)
@@ -154,8 +154,13 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     }))
   }
 
-  function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
-    if (!kind) {
+  function search(args: z.infer<typeof searchSchema>) {
+    const { kind, query, match, offset, limit } = args
+    if (match === "content" || match === "author-history") {
+      if (match === "content" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
+      return { match, ...searchText(args) }
+    }
+    if (!kind && !query?.trim()) {
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
       const next = current && chapters.find(entry => entry.index === current.index + 1)
       return {
@@ -166,41 +171,45 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         nextChapter: next && chapterPositions.get(next.chapter.id),
       }
     }
-    if (config.outlineOnly) permitted(kind);
+    if (config.outlineOnly && kind) permitted(kind)
     const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
     const term = normalize(query ?? "")
-    const numberQuery = kind === "chapter" && query ? directoryNumberQuery(query) : undefined
-    const rows = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
-    const archives = kind === "chapter" && config.includeArchives && chapterIndex !== null
+    const numberQuery = query && (!kind || kind === "chapter") ? directoryNumberQuery(query) : undefined
+    const kinds = kind ? [kind] : config.outlineOnly ? ["chapter" as const] : ["chapter" as const, ...cardKinds]
+    const rows = kinds.flatMap(kind => {
+      const entries = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
+      return entries.map(row => ({ kind, row }))
+    })
+    const archives = (!kind || kind === "chapter") && config.includeArchives && chapterIndex !== null
       ? new Map(repo.listArchives(novel.id).map(archive => [archive.chapterId, archive.status]))
       : undefined
-    const matches = rows.flatMap(row => {
+    const matches = rows.flatMap(({ kind, row }) => {
       const title = "name" in row ? row.name : row.title
       const aliases = "aliases" in row ? row.aliases : []
       const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
       const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
       const position = chapterPositions.get(row.id)
-      if (numberQuery) {
+      if (kind === "chapter" && numberQuery) {
         if (numberQuery.volume !== undefined && numberQuery.volume !== position?.volumeNumber) return []
         if (numberQuery.chapter !== undefined &&
           !(numberQuery.scope !== "volume" && numberQuery.chapter === position?.chapterNumber) &&
           !(numberQuery.scope !== "book" && numberQuery.chapter === position?.chapterInVolume)) return []
       } else if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
-        id: row.id, title, aliases: aliases.slice(0, 5),
-        ...(term ? { matchedBy: numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
+        kind, id: row.id, title, aliases: aliases.slice(0, 5),
+        ...(term ? { matchedBy: kind === "chapter" && numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
         ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber: position?.chapterNumber,
           volumeNumber: position?.volumeNumber, chapterInVolume: position?.chapterInVolume, words: row.wordCount } : {}),
         ...(!config.outlineOnly && summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })
     const items = matches.slice(offset, offset + limit).map(row => {
-      const chapter = archives && chapters.find(entry => entry.chapter.id === row.id)
-      return chapter && chapterIndex !== null && chapter.index < chapterIndex
+      const chapter = row.kind === "chapter" && archives && chapterPositions.get(row.id)
+      return chapter && chapterIndex !== null && chapter.chapterNumber < chapterIndex
         ? { ...row, archiveStatus: archives?.get(row.id) ?? "missing" }
         : row
     })
-    const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.length > 1
+    const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.filter(row => row.kind === "chapter").length > 1
     return { items, total: matches.length, match,
       ...(kind === "chapter" && !matches.length ? { chapterCount: chapters.length } : {}),
       ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
@@ -285,7 +294,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { pendingProse, searchText, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

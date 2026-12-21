@@ -87,7 +87,7 @@ export function stageChapterPair(run: AgentRun, input: Request, observed: Readon
   }
 
   const change: AgentChange = { id: uid("change"), kind: "chapter", targetId: first.id, title: first.title,
-    reason: input.reason, before: { ...first }, after, state: "pending", chapterPair: pair }
+    before: { ...first }, after, state: "pending", chapterPair: pair }
   run.changes.push(change)
   return change
 }

@@ -181,7 +181,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         previousCandidates: priorRun?.changes.filter(change => change.state === "pending" || (retry && change.supersededBy === retry.id))
           .map(({ id, kind, targetId, title }) => ({ id, kind, targetId, title })),
         customInstruction: config.customInstruction || undefined,
-        current: { request: request.message, reasonExample: request.message.slice(0, 160).trimEnd(), chapterId: run.chapterId, novelId: novel.id, novelTitle: novel.title, selection,
+        current: { request: request.message, chapterId: run.chapterId, novelId: novel.id, novelTitle: novel.title, selection,
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }

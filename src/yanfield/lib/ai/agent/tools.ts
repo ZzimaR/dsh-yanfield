@@ -4,7 +4,6 @@ import { patchSchemas } from "./schema"
 export const cardKinds = ["character", "world", "location", "foreshadow"] as const
 const outlineKinds = ["blueprint", "outline", "volume-outline"] as const
 const id = z.string().min(1)
-const reason = z.string().min(1).describe("Quote the current author request authorizing this change.")
 const evidence = z.array(z.strictObject({
   field: id,
   sourceId: id.describe("Chapter or prose candidate ID from read. For newly staged prose, use its changeId."),
@@ -35,7 +34,7 @@ export const quotesSchema = z.strictObject({
   quotes: z.array(z.string().trim().min(1).max(360)).min(1).max(12),
 })
 export const searchSchema = z.strictObject({
-  kind: z.enum(["chapter", ...cardKinds]).optional().describe("Omit for a brief book and chapter overview."),
+  kind: z.enum(["chapter", ...cardKinds]).optional().describe("Optional directory filter."),
   query: z.string().optional().describe("Literal search term."),
   match: z.enum(["title", "title-or-summary", "content", "author-history"]).default("title").describe("Use content for saved chapter text or author-history for recent author messages in this conversation."),
   offset: z.number().int().min(0).max(100000).default(0),
@@ -48,9 +47,8 @@ export const readSchema = z.strictObject({
   offset: z.number().int().nonnegative().default(0),
   limit: z.number().int().min(1).max(16000).default(12000).describe("Use a small limit for a short quote. Use nextOffset to continue only when more text is needed."),
 })
-export const writeSchema = z.strictObject({ reason, items: z.array(z.unknown()).min(1).max(20) })
+export const writeSchema = z.strictObject({ items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
-  reason,
   instruction: z.string().min(1).describe("What to write or revise. In patch mode, summarize the exact edits."),
   organizeNotes: z.boolean().optional().describe("Only when the author explicitly requests extracting notes from the new prose."),
   reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
@@ -79,7 +77,7 @@ export const proseSchema = z.discriminatedUnion("mode", [
       .describe("Required for new chapters. Use end for the next chapter, before/after with anchorId to insert."),
   }),
 ])
-export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id, reason })
+export const deleteSchema = z.strictObject({ kind: z.enum(cardKinds), id })
 export const splitChapterSchema = z.strictObject({
   id,
   anchor: z.string().trim().min(1).max(300).describe("Verbatim start of the first top-level paragraph or block to move to the next chapter."),
@@ -88,20 +86,18 @@ export const splitChapterSchema = z.strictObject({
     z.strictObject({ kind: z.literal("new"), title: z.string().trim().min(1).max(200) }),
     z.strictObject({ kind: z.literal("existing"), id }),
   ]).describe("Create a chapter or reuse an already saved chapter whose text contains the entire moved tail in order."),
-  reason,
 })
 const chapterTitle = z.string().trim().min(1).max(200)
 export const moveChapterSchema = z.strictObject({
-  id, anchorId: id, placement: z.enum(["before", "after"]), title: chapterTitle.optional(), reason,
+  id, anchorId: id, placement: z.enum(["before", "after"]), title: chapterTitle.optional(),
 })
-export const renameChapterSchema = z.strictObject({ id, title: chapterTitle, reason })
-export const deleteChapterSchema = z.strictObject({ id, reason })
+export const renameChapterSchema = z.strictObject({ id, title: chapterTitle })
+export const deleteChapterSchema = z.strictObject({ id })
 const blockAnchor = z.string().trim().min(1).max(300).describe("Verbatim start of one unique top-level block.")
 export const mergeChaptersSchema = z.strictObject({
   id: id.describe("ID of the earlier chapter, whose identity is kept."),
   secondId: id.describe("ID of the immediately following chapter in the same volume."),
   title: chapterTitle.optional(),
-  reason,
 })
 export const moveChapterBlocksSchema = z.strictObject({
   id: id.describe("Source chapter ID."),
@@ -114,7 +110,6 @@ export const moveChapterBlocksSchema = z.strictObject({
     z.strictObject({ edge: z.enum(["start", "end"]) }),
     z.strictObject({ anchor: blockAnchor, placement: z.enum(["before", "after"]) }),
   ]),
-  reason,
 })
 export const organizeChaptersSchema = z.strictObject({
   changes: z.array(z.strictObject({
@@ -127,11 +122,10 @@ export const organizeChaptersSchema = z.strictObject({
     duplicateTailIn: id.optional().describe("Existing chapter already containing the source's duplicated ending. The server verifies and trims the exact duplicated suffix; no copied prose or anchor needed."),
   })).max(30).default([]),
   moves: z.array(z.strictObject({ id, anchorId: id, placement: z.enum(["before", "after"]) })).max(30).default([]),
-  reason,
 })
 
 const definitions = {
-  search: ["lookup", "查找相关资料", searchSchema, "Find chapters and cards by title, alias or summary. Content hits include at for read.offset. Omit kind and query for a book overview."],
+  search: ["lookup", "查找相关资料", searchSchema, "Find chapters and cards by title, alias or summary. Search all visible categories by default. Content hits include at for read.offset. Empty search returns the book overview."],
   calculate_time: ["helper", "计算时间", clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
   verify_quotes: ["helper", "查证引文", quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
   read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],

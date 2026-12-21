@@ -8,7 +8,7 @@ export async function checkWorkspace({ api, agentRun, tool, reply }) {
     await create("Return", "<p>后来又放下跳板。</p>")
     const context = { novelId: testBook.id, chapterId: early.id, context: { includeArchives: true } }
     const lastTool = messages => JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
-    const search = tool("search", { kind: "chapter", match: "content", query: "放下跳板" })
+    const search = tool("search", { match: "content", query: "放下跳板" })
     const result = await agentRun("只审稿，不改稿。", [
       search, messages => {
         assert.deepEqual(lastTool(messages).hits.map(hit => hit.id), [early.id])
@@ -50,6 +50,29 @@ export async function checkWorkspace({ api, agentRun, tool, reply }) {
       },
     ], { novelId: testBook.id })
     assert.equal(beyondEnd.status, "complete")
+    const port = (await api("POST", "/world", { novelId: testBook.id, category: "rule", title: "Port" })).data
+    const findPort = offset => tool("search", { query: "Port", offset, limit: 1 })
+    const mixed = await agentRun("Find Port", [
+      findPort(0), messages => {
+        const page = lastTool(messages)
+        assert.equal(page.total, 2)
+        assert.equal(page.items[0].kind, "chapter")
+        return findPort(page.nextOffset)
+      }, messages => {
+        const page = lastTool(messages)
+        assert.equal(page.items[0].kind, "world")
+        assert.equal(page.nextOffset, null)
+        return reply
+      },
+    ], { ...context, context: { includeWorld: true } })
+    assert.deepEqual(mixed.steps[1].targets, [{ kind: "world", id: port.id, title: "Port" }])
+    for (const scope of [{ includeWorld: false }, { outlineOnly: true }]) {
+      await agentRun("Find Port", [findPort(0), messages => {
+        assert.equal(lastTool(messages).total, 1)
+        assert.equal(lastTool(messages).items[0].id, early.id)
+        return reply
+      }], { ...context, context: scope })
+    }
     const repeatedText = await create("Landing", "<p>放下跳板，又放下跳板。</p>")
     const more = await agentRun("Find all references", [
       tool("search", { kind: "chapter", match: "content", query: "放下跳板", limit: 2 }), messages => {
