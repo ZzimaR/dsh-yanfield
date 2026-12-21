@@ -19,11 +19,13 @@ export default function Link({
   replace,
   children,
   onClick,
+  onNavigate,
   ...rest
 }: {
   href: Href
   replace?: boolean
   children?: React.ReactNode
+  onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void
   onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void
 } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "onClick">) {
   const url = hrefOf(href)
@@ -35,6 +37,8 @@ export default function Link({
         onClick?.(event)
         if (event.defaultPrevented) return
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+        onNavigate?.(event)
+        if (event.defaultPrevented) return
         event.preventDefault()
         navigate(url, replace ? "replace" : "push")
       }}

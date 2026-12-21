@@ -1,25 +1,12 @@
-# Configuration for the issue template chooser
-# Docs: https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/configuring-issue-templates-for-your-repository
-
-# Disable blank issues: the forms collect environment and reproduction steps.
 blank_issues_enabled: false
 
 contact_links:
-  - name: "❓ Usage and troubleshooting"
-    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/faq.md"
-    about: "Check the FAQ first; most install, interface, data, and writing questions are answered there. Then search existing issues."
-  - name: "🤖 Models / balance / cost"
-    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/ai-and-cost.md"
-    about: "Both model routes (DSH sign-in / official API key), pro models, balance reading, peak pricing, and cost estimates."
-  - name: "🧩 Build or modify the code"
-    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/development.md"
-    about: "Requirements, build pipeline, isolated dev profile (yanfield-dev + dataDir), headless screenshots, release checklist."
-  - name: "🗺 Is this feature planned?"
-    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/features.md"
-    about: "Look at the feature overview before filing, to avoid duplicate discussions."
-  - name: "🔐 Security issue (do not file publicly)"
+  - name: "🔐 私下报告安全问题 / Report a security issue privately"
     url: "https://github.com/ZzimaR/dsh-yanfield/security/advisories/new"
-    about: "Leaked keys, unauthorized access, script injection — report privately, not in a public issue."
-  - name: "中文文档 (Chinese docs)"
-    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/README.md"
-    about: "Chinese README: usage, FAQ, and development docs."
+    about: "请勿公开发布密钥或漏洞细节。 Keep credentials and vulnerability details out of public issues."
+  - name: "📖 常见问题（中文）"
+    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/faq.md"
+    about: "查看安装、模型配置、费用、书稿备份和迁移方法。"
+  - name: "📖 FAQ (English)"
+    url: "https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/faq.md"
+    about: "Get help with installation, model setup, costs, backups, and migration."

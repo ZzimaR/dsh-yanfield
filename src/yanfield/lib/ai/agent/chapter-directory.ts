@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { get } from "@/lib/db"
 import { deleteChapterWithLinks, readChapterDeletionImpact, readDeletedChapterData, restoreDeletedChapterData } from "@/lib/db/chapter-deletion"
 import { hasChapterVersions } from "@/lib/db/chapter-versions"
@@ -9,7 +9,7 @@ import { sameFields } from "./schema"
 import { isChapterOperation } from "./types"
 import type { AgentChange, AgentRun, ChapterDirectoryAction, ChapterPosition, Fields } from "./types"
 
-type DirectoryRequest = { id: string; reason: string } & (
+type DirectoryRequest = { id: string } & (
   | { kind: "move"; anchorId: string; placement: "before" | "after"; title?: string }
   | { kind: "rename"; title: string }
   | { kind: "delete" }
@@ -96,7 +96,7 @@ export function stageChapterDirectoryAction(
   }
 
   const change: AgentChange = {
-    id: uid("change"), kind: "chapter", targetId: source.id, title: source.title, reason: input.reason,
+    id: uid("change"), kind: "chapter", targetId: source.id, title: source.title,
     before: { ...source }, after: title ? { title } : {}, state: "pending", chapterDirectory: action,
     ...(input.kind === "delete" ? { op: "delete" } : {}),
   }

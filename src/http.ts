@@ -6,21 +6,20 @@ interface RouteModule {
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] as const
 
-interface NodeRequest {
+export interface NodeRequest {
   method?: string
   url?: string
   headers: Record<string, string | string[] | undefined>
   [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array>
 }
 
-interface NodeResponse {
+export interface NodeResponse {
   statusCode: number
   setHeader: (name: string, value: string | number | readonly string[]) => void
   getHeader?: (name: string) => unknown
   write: (chunk: Uint8Array) => boolean
   end: (chunk?: Uint8Array | string) => void
   on: (event: string, listener: () => void) => void
-  once?: (event: string, listener: () => void) => void
   off?: (event: string, listener: () => void) => void
   headersSent?: boolean
   destroyed?: boolean
@@ -99,7 +98,7 @@ function json(res: NodeResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
-async function readBody(req: NodeRequest): Promise<Buffer> {
+async function readBody(req: NodeRequest): Promise<Buffer<ArrayBuffer>> {
   if (!req[Symbol.asyncIterator]) return Buffer.alloc(0)
   const chunks: Buffer[] = []
   let size = 0
@@ -139,13 +138,19 @@ async function writeWebResponse(res: NodeResponse, response: Response): Promise<
   }
   if (typeof res.flushHeaders === "function") res.flushHeaders()
   const reader = response.body.getReader()
+  let stopped = false
+  let resume: (() => void) | undefined
   const cancel = () => {
+    stopped = true
+    resume?.()
     reader.cancel().catch(() => undefined)
   }
   res.on("close", cancel)
+  res.on("error", cancel)
   try {
-    for (;;) {
+    while (!stopped) {
       const { done, value } = await reader.read()
+      if (stopped) return
       if (done) {
         if (!res.destroyed) res.end()
         return
@@ -153,14 +158,20 @@ async function writeWebResponse(res: NodeResponse, response: Response): Promise<
       if (res.destroyed) return
       const chunk = Buffer.from(value)
       if (!res.write(chunk)) {
-        await new Promise<void>((resolve) => {
-          if (typeof res.once === "function") res.once("drain", resolve)
-          else res.on("drain", resolve)
-        })
+        if (stopped || res.destroyed) return
+        const drain = Promise.withResolvers<void>()
+        resume = drain.resolve
+        res.on("drain", drain.resolve)
+        await drain.promise
+        res.off?.("drain", drain.resolve)
+        resume = undefined
       }
     }
   } finally {
     res.off?.("close", cancel)
+    res.off?.("error", cancel)
+    if (!stopped) await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
   }
 }
 
@@ -214,7 +225,10 @@ export async function handleHttp(
       signal: controller.signal,
     })
     const response = await handler(request, { params: Promise.resolve(params) })
-    if (res.headersSent || res.destroyed) return
+    if (res.headersSent || res.destroyed) {
+      await response.body?.cancel().catch(() => undefined)
+      return
+    }
     await writeWebResponse(res, response)
   } catch (error) {
     if (res.headersSent || res.destroyed) return

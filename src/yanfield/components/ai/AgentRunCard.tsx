@@ -8,13 +8,13 @@ import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
 import { Button, ConfirmDialog, Markdown, Sheet, useToast } from "@/components/ui/kit";
-import { apiGet, apiPatch, notifyDataChanged, useDataChanged } from "@/lib/client/api";
+import { apiGet } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { countWords, stripHtml } from "@/lib/ui/cn";
 import { diffBlocks, diffInline } from "@/lib/diff/blocks";
 import { chapterReviewSections } from "@/lib/editor/agent-review";
-import { AGENT_COMMIT_CHANGED, AGENT_UPDATED, agentUpdateId, broadcastRun,commitAgent,isAgentCommitting,openAgentReview } from "@/lib/ai/agent/client";
+import { AGENT_COMMIT_CHANGED, AGENT_UPDATED, agentUpdateId, updateCandidate, commitAgent, isAgentCommitting, openAgentReview } from "@/lib/ai/agent/client";
 import { agentReplySources, formatAgentReply } from "@/lib/ai/agent/reply";
 import { agentLinkField, agentLinkKey } from "@/lib/ai/agent/links";
 import { ENTITY_LABEL, FIELD_LABEL, isChapterOperation, type AgentChange, type AgentRun, type AgentReference, type AgentThought } from "@/lib/ai/agent/types";
@@ -78,7 +78,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
   const [error,setError]=React.useState("");
   const [expanded,setExpanded]=React.useState<string|null>(null);
   const [expandedMaterial,setExpandedMaterial]=React.useState<string|null>(null);
-  const [confirmation,setConfirmation]=React.useState<{ op: "delete" | "discard"; changes: AgentChange[] } | null>(null);
+  const [confirmation,setConfirmation]=React.useState<{ op: "delete" | "discard"; changes: AgentChange[]; updatedAt: string } | null>(null);
   const materialDetailsId=React.useId();
   const materialButtons=React.useRef<Record<string,HTMLButtonElement|null>>({});
   const chapterActionButtons=React.useRef<Record<string,HTMLButtonElement|null>>({});
@@ -119,11 +119,10 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
     window.addEventListener(AGENT_COMMIT_CHANGED,listen);
     return()=>window.removeEventListener(AGENT_COMMIT_CHANGED,listen);
   },[runId]);
-  useDataChanged(refresh,["agent"]);
   React.useEffect(()=>{if(run?.status!=="running"||disabled)return;const timer=window.setInterval(refresh,1500);return()=>window.clearInterval(timer);},[run?.status,disabled,refresh]);
   const mutate=async(action:()=>Promise<AgentRun>)=>{
     if(busy)return;setBusy(true);setError("");
-    try{const result=await action();setRun(result);broadcastRun(result);}
+    try{await action();}
     catch(e){const text=e instanceof Error?e.message:tr("操作失败");setError(text);toast({title:tr("改动未应用"),description:text,tone:"error"});}
     finally{setBusy(false);}
   };
@@ -154,7 +153,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
   const selected=pending.filter(isPicked);
   const reviewMaterial=materials.find(c=>c.id===expandedMaterial);
   const applySelection=(changes:AgentChange[])=>{
-    if(changes.some(c=>c.op==="delete" || c.chapterPair?.kind === "merge"))setConfirmation({op:"delete",changes});
+    if(changes.some(c=>c.op==="delete" || c.chapterPair?.kind === "merge"))setConfirmation({op:"delete",changes,updatedAt:run.updatedAt});
     else void apply(changes);
   };
   const navigateTo=(kind:AgentReference["kind"],id:string)=>{
@@ -208,7 +207,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       }</p> : null}
       <div className="my-2 flex items-center justify-between text-[10px] text-ink-4">
         <span>{run.model}</span>
-        <span className="tabular-nums">{beforeWords?tr("{before} → {after} 字",{before:beforeWords,after:afterWords}):tr("{count} 字",{count:afterWords})}{beforeWords?tr("（{delta}）",{delta:`${delta>0?"+":""}${delta}`}):""}</span>
+        <span className="tabular-nums">{beforeWords?tr("{before} → {after} 字",{before:beforeWords,after:afterWords}):tr("字数 {count}",{count:afterWords})}{beforeWords?tr("（{delta}）",{delta:`${delta>0?"+":""}${delta}`}):""}</span>
       </div>
       <p className={`whitespace-pre-wrap font-serif text-[14px] leading-[2] text-ink-2 ${expanded===c.id?"":"line-clamp-5"}`}>{stripHtml(String(c.after.content||""))}</p>
       <button type="button" className="my-2 flex w-full items-center justify-center gap-1 text-[11px] text-ink-3" onClick={()=>setExpanded(expanded===c.id?null:c.id)}><ChevronDown className="size-3"/>{expanded===c.id?tr("收起"):tr("展开全文")}</button>
@@ -305,7 +304,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       {batch && chapterReviewSections(c).length ? <Button size="sm" variant="ghost" className="w-full justify-center" disabled={busy || disabled}
         onClick={() => openAgentReview(run, c.id)}>{pending ? tr("在正文中审阅改动") : tr("查看历史改动")}</Button> : null}
       {pending ? <div className="flex flex-wrap items-center gap-2">
-        <button type="button" ref={element => { chapterActionButtons.current[c.id] = element; }} className="text-ink-3 hover:text-danger" disabled={busy || disabled} onClick={() => setConfirmation({ op: "discard", changes: [c] })}>{tr("丢弃此项")}</button>
+        <button type="button" ref={element => { chapterActionButtons.current[c.id] = element; }} className="text-ink-3 hover:text-danger" disabled={busy || disabled} onClick={() => setConfirmation({ op: "discard", changes: [c], updatedAt: run.updatedAt })}>{tr("丢弃此项")}</button>
         <Button size="sm" variant="primary" className="ml-auto" disabled={busy || disabled || blocked} onClick={() => applySelection([c])}>{split ? tr("应用拆章") : pair?.kind === "merge" ? tr("应用合并") : pair?.kind === "transfer" ? tr("应用段落移动") : tr("应用此项")}</Button>
       </div> : null}
     </div>;
@@ -364,7 +363,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
           </div>}
       {c.evidence?.length?<details className="mt-2 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("原文依据 · {count}",{count:c.evidence.length})}</summary><div className="mt-2 space-y-2">{c.evidence.map((e,i)=><blockquote key={i} className="border-l-2 border-jade/25 pl-2.5 leading-relaxed"><span className="mb-1 block text-[10px] text-jade">{e.field&&FIELD_LABEL[e.field]?`${tr(FIELD_LABEL[e.field])} · `:""}{e.title}{` · ${evidenceLabel(run,e)}`}</span>{e.quote}</blockquote>)}</div></details>:null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {isPending?<button type="button" className="text-[10px] text-ink-4 hover:text-danger" disabled={running||busy||disabled} onClick={()=>setConfirmation({op:"discard",changes:[c]})}>{tr("丢弃此项")}</button>:null}
+        {isPending?<button type="button" className="text-[10px] text-ink-4 hover:text-danger" disabled={running||busy||disabled} onClick={()=>setConfirmation({op:"discard",changes:[c],updatedAt:run.updatedAt})}>{tr("丢弃此项")}</button>:null}
         {targetId&&!deleting?<button type="button" className="inline-flex items-center gap-1 text-[11px] text-accent" onClick={()=>navigateTo(c.kind,targetId)}><FolderOpen className="size-3"/>{isPending?tr("打开原资料"):tr("打开资料")}</button>:null}
         {isPending?<Button className={`ml-auto ${deleting?"text-danger":""}`} size="sm" disabled={running||busy||disabled||(!deleting&&!chosen.length)} onClick={()=>applySelection([c])}>{deleting?tr("确认删除"):tr("应用此项")}</Button>:null}
       </div>
@@ -403,13 +402,11 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         {check?.duplicate && <p>{tr("疑似重复段落「{text}」", { text: check.duplicate })}</p>}
         {check?.forbidden.length ? <p>{tr("新增禁用词「{text}」", { text: check.forbidden.join(tr("、")) })}</p> : null}
         {check?.missing.length ? <p>{tr("未找到要求保留的文字「{text}」", { text: check.missing.join(tr("、")) })}</p> : null}
-        {drafts?.map((draft, index) => <details key={index} className="rounded-md border border-line p-2">
+        {drafts?.map((draft, index) => <details key={run.updatedAt + ":" + index} className="rounded-md border border-line p-2">
           <summary className="cursor-pointer">{tr("对比历史候选 {n}", { n: index + 1 })}</summary>
           <DraftComparison current={String(change.after.content)} previous={draft.content} />
           <Button size="sm" disabled={disabled || busy} onClick={() => void mutate(() =>
-            apiPatch<AgentRun>("/api/ai/agent/" + run.id, {
-              op: "restore-version", novelId, changeId: change.id, index, expectedUpdatedAt: run.updatedAt,
-            }))}>{tr("切换到此候选")}</Button>
+            updateCandidate(run, change.id, { op: "restore-version", index }))}>{tr("切换到此候选")}</Button>
         </details>)}
       </div>
     })}
@@ -540,15 +537,14 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       onClose={()=>setConfirmation(null)}
       onConfirm={()=>{
         setConfirmation(null);
-        if(confirmation.op==="delete")void apply(confirmation.changes);
+        if (confirmation.updatedAt !== run.updatedAt) {
+          toast({ title: tr("候选版本已变化，请刷新后重试"), tone: "error" })
+          return
+        }
+        if (confirmation.op === "delete") void apply(confirmation.changes)
         else {
-          setExpandedMaterial(null);
-          const change = confirmation.changes[0];
-          void mutate(async () => {
-            const result = await apiPatch<AgentRun>(`/api/ai/agent/${run.id}`, { op: "reject", changeId: change.id, novelId: run.novelId });
-            if (change.kind === "blueprint") notifyDataChanged("blueprint-review");
-            return result;
-          });
+          setExpandedMaterial(null)
+          void mutate(() => updateCandidate(run, confirmation.changes[0].id, { op: "reject" }))
         }
       }}/>:null}
   </div>;

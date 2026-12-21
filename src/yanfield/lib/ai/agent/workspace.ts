@@ -1,16 +1,17 @@
 import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
 import { directoryNumberQuery } from "./chapter-insertion"
 import { candidateContext } from "./context"
 import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
+import { indexProse } from "./prose-edit"
 import { patchSchemas } from "./schema"
 import { visibleEntity } from "./store"
 import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
 import type { ContextConfig, Novel } from "@/lib/types"
 import type { z } from "zod"
-import type { readSchema, searchSchema } from "./tools"
+import { cardKinds, type readSchema, type searchSchema } from "./tools"
 
 export function openWorkspace(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun, prior?: AgentRun) {
   const chapters = flattenChapters(novel.id, false)
@@ -48,12 +49,15 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       ?? prior?.changes.find(change => change.id === id && change.kind === kind && (change.state === "pending" ||
         (request.retryRunId && change.supersededBy === request.retryRunId)) && !isChapterOperation(change))
   }
+  function pendingProse(id: string) {
+    return run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
+      change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
+  }
   function chapterDraft(id: string): Fields | undefined {
     const batchEntry = run.changes.find(change => change.state === "pending" &&
       change.chapterBatch?.entries.some(entry => entry.before.id === id))
       ?.chapterBatch?.entries.find(entry => entry.before.id === id)
-    const prose = run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
-      change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
+    const prose = pendingProse(id)
     return batchEntry ? { ...batchEntry.after, pendingBatch: true } : prose ? { ...prose.after, pendingProse: true } : undefined
   }
   function reviewedChapterBody(id: string) {
@@ -98,8 +102,65 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       (!("aiVisible" in row) || isAiVisibleAtChapter(row, chapterIndex, mentioned(kind, row.id))))
   }
 
-  function search({ kind, query, match, offset, limit }: z.infer<typeof searchSchema>) {
-    if (!kind) {
+  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>) {
+    if (config.outlineOnly) throw new Error("仅章纲模式下无法读取或修改此类资料")
+    const term = query?.trim() ?? ""
+    if (!term || term.length > 120) throw new Error("请输入 1 到 120 个字符的检索词")
+    const history = match === "author-history"
+    if (!history && request.selection) throw new Error("请取消选区后再检索正文")
+    function* sources() {
+      if (history) {
+        // Anchor retries to the original reply so later turns cannot influence them.
+        if (!request.sessionId || !run.messageId) return
+        const page = repo.listMessagesPage(request.sessionId, run.messageId, 50)
+        if (!page) throw new Error("会话不存在")
+        const authors = page.items.filter(m => m.role === "user" && m.status === "complete")
+        if (authors.at(-1)?.content === request.message) authors.pop()
+        for (const { id, content } of authors.reverse()) yield { id, content, offsets: undefined }
+        return
+      }
+      // Batch reads while preserving manuscript order across volumes.
+      const end = chapterIndex ?? chapters.length
+      for (let i = 0; i < end; i += 32) {
+        const batch = directory.slice(i, Math.min(end, i + 32))
+        const rows = new Map(repo.getChaptersByIds(batch.map(c => c.id)).map(c => [c.id, c]))
+        for (const { id } of batch) {
+          const row = rows.get(id)
+          if (row?.novelId !== novel.id || !stripHtml(row.content).includes(term)) continue
+          // Only build the HTML offset map for chapters containing the search term.
+          const { text, offsets } = indexProse(row.content)
+          yield { id, content: text, offsets }
+        }
+      }
+    }
+    const hits = []
+    let skipped = 0
+    for (const { id, content, offsets } of sources()) {
+      for (let at = content.indexOf(term); at >= 0; at = content.indexOf(term, at + term.length)) {
+        if (skipped++ < offset) continue
+        if (hits.length >= Math.min(limit, 8)) return { hits, nextOffset: offset + hits.length }
+        hits.push({ id, chapterNumber: chapterPositions.get(id)?.chapterNumber, at: offsets?.[at].from ?? at, snippet: content.slice(Math.max(0, at - 60), at + term.length + 60) })
+      }
+    }
+    return { hits, nextOffset: null }
+  }
+
+  function verifyQuotes(quotes: string[]) {
+    const pages = Array.from(readBodies, ([id, { content, ranges }]) => ({
+      id, excerpts: ranges.map(([from, to]) => stripHtml(content.slice(from, to))),
+    }))
+    return quotes.map((quote, index) => ({
+      index, chapters: pages.filter(page => page.excerpts.some(text => text.includes(quote))).slice(0, 6).map(p => p.id),
+    }))
+  }
+
+  function search(args: z.infer<typeof searchSchema>) {
+    const { kind, query, match, offset, limit } = args
+    if (match === "content" || match === "author-history") {
+      if (match === "content" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
+      return { match, ...searchText(args) }
+    }
+    if (!kind && !query?.trim()) {
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
       const next = current && chapters.find(entry => entry.index === current.index + 1)
       return {
@@ -110,42 +171,48 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         nextChapter: next && chapterPositions.get(next.chapter.id),
       }
     }
-    if (config.outlineOnly) permitted(kind);
+    if (config.outlineOnly && kind) permitted(kind)
     const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
     const term = normalize(query ?? "")
-    const numberQuery = kind === "chapter" && query ? directoryNumberQuery(query) : undefined
-    const rows = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
-    const archives = kind === "chapter" && config.includeArchives && chapterIndex !== null
+    const numberQuery = query && (!kind || kind === "chapter") ? directoryNumberQuery(query) : undefined
+    const kinds = kind ? [kind] : config.outlineOnly ? ["chapter" as const] : ["chapter" as const, ...cardKinds]
+    const rows = kinds.flatMap(kind => {
+      const entries = kind === "chapter" ? chapters.map(({ chapter }) => chapter) : cards(kind)
+      return entries.map(row => ({ kind, row }))
+    })
+    const archives = (!kind || kind === "chapter") && config.includeArchives && chapterIndex !== null
       ? new Map(repo.listArchives(novel.id).map(archive => [archive.chapterId, archive.status]))
       : undefined
-    const matches = rows.flatMap(row => {
+    const matches = rows.flatMap(({ kind, row }) => {
       const title = "name" in row ? row.name : row.title
       const aliases = "aliases" in row ? row.aliases : []
       const summary = "identity" in row ? row.identity : "summary" in row ? row.summary : "description" in row ? row.description : undefined
       const titleMatch = [title, ...aliases].some(value => normalize(value).includes(term))
       const position = chapterPositions.get(row.id)
-      if (numberQuery) {
+      if (kind === "chapter" && numberQuery) {
         if (numberQuery.volume !== undefined && numberQuery.volume !== position?.volumeNumber) return []
         if (numberQuery.chapter !== undefined &&
           !(numberQuery.scope !== "volume" && numberQuery.chapter === position?.chapterNumber) &&
           !(numberQuery.scope !== "book" && numberQuery.chapter === position?.chapterInVolume)) return []
       } else if (term && !titleMatch && !(!config.outlineOnly && match === "title-or-summary" && summary && normalize(summary).includes(term))) return []
       return [{
-        id: row.id, title, aliases: aliases.slice(0, 5),
-        ...(term ? { matchedBy: numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
+        kind, id: row.id, title, aliases: aliases.slice(0, 5),
+        ...(term ? { matchedBy: kind === "chapter" && numberQuery ? "directory-number" : titleMatch ? "title-or-alias" : "summary" } : {}),
         ...("volumeId" in row ? { volumeId: row.volumeId, orderIndex: row.orderIndex, chapterNumber: position?.chapterNumber,
           volumeNumber: position?.volumeNumber, chapterInVolume: position?.chapterInVolume, words: row.wordCount } : {}),
         ...(!config.outlineOnly && summary !== undefined ? { summaryPreview: summary.slice(0, 150) } : {}),
       }]
     })
     const items = matches.slice(offset, offset + limit).map(row => {
-      const chapter = archives && chapters.find(entry => entry.chapter.id === row.id)
-      return chapter && chapterIndex !== null && chapter.index < chapterIndex
+      const chapter = row.kind === "chapter" && archives && chapterPositions.get(row.id)
+      return chapter && chapterIndex !== null && chapter.chapterNumber < chapterIndex
         ? { ...row, archiveStatus: archives?.get(row.id) ?? "missing" }
         : row
     })
-    const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.length > 1
-    return { items, total: matches.length, match, ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
+    const ambiguousNumber = numberQuery?.scope === "either" && numberQuery.chapter !== undefined && matches.filter(row => row.kind === "chapter").length > 1
+    return { items, total: matches.length, match,
+      ...(kind === "chapter" && !matches.length ? { chapterCount: chapters.length } : {}),
+      ...(ambiguousNumber ? { ambiguousNumber: true } : {}),
       nextOffset: offset + limit < matches.length ? offset + limit : null }
   }
 
@@ -227,7 +294,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

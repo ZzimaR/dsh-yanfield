@@ -1,3 +1,6 @@
+import { hostRequest } from "./host-request.mjs"
+import { checkWorkspace } from "./workspace-smoke.mjs"
+import { EventEmitter } from "node:events"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -97,33 +100,7 @@ plugin.apply({
   },
 })
 
-function call(method, url, body, requestHeaders = body ? { "content-type": "application/json" } : {}, peer) {
-  const req = Readable.from(body ? [Buffer.from(body)] : [])
-  req.method = method
-  req.url = url
-  req.headers = requestHeaders
-  const chunks = []
-  let status = 0
-  const headers = {}
-  const res = {
-    statusCode: 0,
-    setHeader(name, value) { headers[name.toLowerCase()] = value },
-    write(chunk) { chunks.push(Buffer.from(chunk)); return true },
-    end(chunk) {
-      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
-      status = this.statusCode
-    },
-    on() {},
-    off() {},
-    get destroyed() { return false },
-    get headersSent() { return false },
-  }
-  return handler(req, res, peer).then(() => {
-    const buffer = Buffer.concat(chunks)
-    const text = buffer.toString("utf8")
-    return { status: status || res.statusCode, body: text, buffer, headers }
-  })
-}
+const call = (...args) => hostRequest(handler, ...args)
 
 try {
   const created = await call("POST", "/yanfield/api/novels", JSON.stringify({ title: "插件烟测", genre: "仙侠" }))
@@ -252,14 +229,7 @@ try {
   const reply = "Done"
   const replaceSelection = (id, text) => JSON.stringify({ replacements: [{ id, text }] })
   async function agentRun(message, replies, context = {}, inspectEvents) {
-    scriptedReplies.push(...replies.map(script => async (messages, tools) => {
-      const value = typeof script === "function" ? await script(messages, tools) : script
-      if (!value || typeof value !== "object" || !value.args) return value
-      if (["write", "edit_prose", "delete", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters"].includes(value.name)) {
-        return { ...value, args: { reason: message, ...value.args } }
-      }
-      return value
-    }))
+    scriptedReplies.push(...replies)
     const result = await call("POST", "/yanfield/api/ai/agent", JSON.stringify({ novelId, message, ...context }))
     assert.equal(result.status, 200)
     assert.equal(scriptedReplies.length, 0)
@@ -381,6 +351,8 @@ try {
   const discussion = await agentRun("你觉得怎么改合适？", [
     tool("read", { kind: "world", id: firstCard.id }),
     tool("write", { items: [{ kind: "world", id: firstCard.id, fields: { summary: "Unauthorized" } }], reason: "Edit the manuscript immediately" }),
+    // A single letter from the request used to pass the substring check.
+    tool("write", { items: [{ kind: "world", id: firstCard.id, fields: { summary: "Spoofed" } }], reason: "改" }),
     "确实有些重叠，可以让第三程造式、第五程借势。",
   ], {}, events => {
     const answer = events.findIndex(event => event.type === "agent" && event.run.answering)
@@ -391,6 +363,7 @@ try {
   })
   assert.equal(discussion.steps[0].status, "complete")
   assert.equal(discussion.steps[1].status, "error")
+  assert.equal(discussion.steps[2].status, "error")
   assert.equal(discussion.changes.length, 0)
   assert.match(discussion.summary, /第三程造式/)
   assert(!(discussion.progress ?? []).some(progress => progress.text === discussion.summary))
@@ -400,6 +373,9 @@ try {
     "",
   ], {})
   assert.equal(cardWithoutReply.recap, true)
+  assert.equal(cardWithoutReply.changes[0].state, "pending")
+  assert.equal(cardWithoutReply.steps.at(-1).targets[0].changeId, cardWithoutReply.changes[0].id)
+  assert.equal((await api("GET", "/world/" + firstCard.id)).data.summary, firstCard.summary)
   assert.deepEqual(cardWithoutReply.changes[0].after, { summary: "A useful rule." })
   const outlineRecap = await agentRun("请准备一项总纲调整", [
     tool("read", { kind: "outline", id: novelId }),
@@ -480,6 +456,28 @@ try {
   assert.equal((await api("DELETE", chapterRoute)).status, 200)
   assert.equal((await api("GET", versionRoute)).status, 404)
   assert.equal((await api("GET", `/foreshadows/${manualDeletionForeshadow.id}`)).data.plantedChapterId, null)
+
+  // A client can disconnect while the response is waiting for backpressure to clear.
+  for (const event of ["close", "error", "drain"]) {
+    const res = Object.assign(new EventEmitter(), {
+      setHeader() {}, end() { this.ended = true }, destroyed: false,
+      write() {
+        queueMicrotask(() => this.emit(event))
+        return false
+      },
+    })
+    const req = Object.assign(Readable.from([]), { method: "GET", url: shelf, headers: {} })
+    let timer
+    try {
+      await Promise.race([handler(req, res), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("response blocked after disconnect")), 2000)
+      })])
+      assert.deepEqual(res.eventNames(), [])
+      assert.equal(Boolean(res.ended), event === "drain")
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
   const selectionRun = await agentRun("Only replace the selected text", [
@@ -586,7 +584,7 @@ try {
     ] }),
     messages => {
       assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /纯文本/)
-      return tool("edit_prose", { id: firstBlank.id, mode: "patch", reason: "Add a separate paragraph", instruction: "Insert a paragraph.", edits: [
+      return tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
         { original: "First scene.", replacement: "Arrival.\nDeparture.", placement: "after" },
       ] })
     },
@@ -631,6 +629,8 @@ try {
   ], { chapterId: repeated.id })
   assert.equal(shortDraft.incomplete, 1)
   assert.equal(shortDraft.changes[0].after.content, repeatedHtml + "<p>Short draft.</p>")
+  await checkWorkspace({ api, agentRun, tool, reply })
+
   const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"
   const importedCards = await agentRun(cardImport, [
     (messages, tools) => {
@@ -639,15 +639,16 @@ try {
       assert.equal(current.history[0].content, "不要动设定，只改第一章正文。")
       assert.equal(current.previousCandidates.length, 1)
       assert.deepEqual(tools.map(tool => tool.name), [
-        "search", "read", "write", "edit_prose", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters", "delete",
+        "search", "calculate_time", "verify_quotes", "read", "write", "edit_prose", "split_chapter", "move_chapter", "rename_chapter", "delete_chapter", "merge_chapters", "move_chapter_blocks", "organize_chapters", "delete",
       ])
       for (const tool of tools) {
         assert.equal(tool.parameters.type, "object", `${tool.name} must declare object parameters for OpenAI-compatible servers`)
         assert(tool.parameters.properties, `${tool.name} must declare top-level properties`)
+        assert.equal(Object.hasOwn(tool.parameters.properties, "reason"), false, tool.name)
       }
       const proseParameters = tools.find(tool => tool.name === "edit_prose").parameters
       assert.deepEqual(proseParameters.properties.mode.enum, ["patch", "selection", "append", "rewrite"])
-      assert.deepEqual([...proseParameters.required].sort(), ["instruction", "mode", "reason"])
+      assert.deepEqual([...proseParameters.required].sort(), ["instruction", "mode"])
       assert.equal(proseParameters.oneOf.length, 4)
       assert.equal(tools.find(tool => tool.name === "search").parameters.properties.limit.maximum, 60)
       return tool("edit_prose", { id: repeated.id, mode: "rewrite", reason: current.history[0].content, instruction: "Continue the old task" })
@@ -1037,7 +1038,8 @@ try {
     },
     (messages) => {
       const receipt = chapterReceipt(messages)
-      assert.equal(receipt.error.code, "SEARCH_KIND_REQUIRED")
+      assert.equal(receipt.items[0].kind, "world")
+      assert.equal(receipt.items[0].id, longWorld.id)
       return tool("search", { kind: "world", query: longWorld.title })
     },
     (messages) => {
@@ -1292,7 +1294,7 @@ try {
     (messages, tools) => {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "split_chapter"])
       assert.equal(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.code, "TOOL_NOT_ALLOWED")
-      return tool("split_chapter", { reason: "另起一章", id: splitSource.id, anchor: "The bell rang", destination: { kind: "new", title: "Scoped split" } })
+      return tool("split_chapter", { id: splitSource.id, anchor: "The bell rang", destination: { kind: "new", title: "Scoped split" } })
     },
     reply,
   ], { chapterOperation: "split_chapter" })
@@ -1616,17 +1618,17 @@ try {
     moves: [{ id: bridgeCopy.id, anchorId: departure.id, placement: "before" }],
   }
   const batchText = "批量整理章节：完成两处拆章并整理顺序和章名"
-  const runBatch = (args, retryReason = false) => agentRun(batchText, [
+  const runBatch = (args, retryInvalidArgs = false) => agentRun(batchText, [
     (_messages, tools) => {
       assert.deepEqual(tools.map(tool => tool.name), ["search", "read", "organize_chapters"])
       return readSaved(landSource.id)
     },
     ...batchChapters.slice(1).map(chapter => readSaved(chapter.id)),
-    ...(retryReason ? [
+    ...(retryInvalidArgs ? [
       tool("organize_chapters", { ...args, reason: "Earlier discussion" }),
       messages => {
         const receipt = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
-        assert.equal(receipt.reasonExample, batchText)
+        assert.equal(receipt.error.code, "INVALID_ARGUMENTS")
         return tool("organize_chapters", args)
       },
     ] : [tool("organize_chapters", args)]),

@@ -20,7 +20,8 @@ npm ci
 | `npm run build` | 生成路由表 → 编译 CSS → 打包 `dist/host.js`、`dist/client.js` |
 | `npm run check` | 清单自检：包名、`cordis.patch.yml`、导出、README 安装命令、产物是否存在 |
 | `npm run smoke` | 冒烟测试：在临时目录起 HTTP 处理器，验证关键接口 |
-| `npm run test` | 以上三者串起来 |
+| `npm run typecheck` | 使用 TypeScript 严格检查宿主和客户端 |
+| `npm run test` | 构建、清单与国际化检查、类型检查、冒烟测试和[写作评测](../eval/README.md)离线自检 |
 | `npm pack --dry-run` | 查看安装包文件清单，检查两个 `dist/` 入口和 `cordis.patch.yml` |
 | `npm run reinstall -- <profile>` | 调试已有的拷贝安装，直接替换其插件目录。首次安装使用 DSH CLI |
 
@@ -90,6 +91,8 @@ chrome --headless=new --no-sandbox --disable-gpu --disable-crash-reporter \
 需要交互（点击、等待流式输出）时，用 CDP 驱动更稳：连上 `/json/version` 的 `webSocketDebuggerUrl`，发 `Runtime.evaluate` 与 `Input.dispatchMouseEvent`。
 
 ## 七、发布检查清单
+
+同步维护两份 README 的最近更新，保留最近三条。用作者能看懂的话说明变化，未发布功能标明开发中并链接 PR，发布时换成版本号和发布说明。
 
 日常 push 和 PR 只运行 CI。版本号在 PR 里改好（不要在合并后的 `main` 上补）：
 

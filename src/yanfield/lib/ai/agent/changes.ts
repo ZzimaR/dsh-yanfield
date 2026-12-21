@@ -15,7 +15,7 @@ import type { Workspace } from "./workspace"
 const normalize = (name: string) => name.normalize("NFKC").trim().toLowerCase()
 const titleOf = (fields: Fields) => String(fields.name ?? fields.title ?? "")
 
-export function stageFields(input: z.infer<typeof itemSchema>, reason: string, run: AgentRun, workspace: Workspace, prior?: AgentRun, retire?: (ids: string[]) => void) {
+export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, workspace: Workspace, prior?: AgentRun, retire?: (ids: string[]) => void) {
   const { kind, id, fields } = input
   const key = `${kind}:${id}`
   workspace.permitted(kind, id)
@@ -61,7 +61,7 @@ export function stageFields(input: z.infer<typeof itemSchema>, reason: string, r
   const inherited = fromPrior && draft ? { ...structuredClone(draft), id: uid("change"), state: "pending" as const, supersededBy: undefined } : undefined
   if (inherited) run.changes.push(inherited)
   try {
-    const change = propose(run, kind, actualId, fields, reason, draft?.title ?? (name || undefined), {
+    const change = propose(run, kind, actualId, fields, undefined, draft?.title ?? (name || undefined), {
       chapterIndex: workspace.chapterIndex, explicitlyReferenced: Boolean(id && workspace.mentioned(kind, id)),
     }, false)
     if (id && !draft) change.before = workspace.observed.get(key) ?? null

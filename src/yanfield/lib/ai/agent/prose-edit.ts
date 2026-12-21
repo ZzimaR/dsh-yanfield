@@ -31,8 +31,8 @@ export function singleChapterText(text: string, title: string, number: number) {
   return lines.join("\n").trim()
 }
 
-/** Resolve a selection against the saved manuscript before asking the model to edit it. */
-export function prepareProseEdit(html: string, original: string, range?: SelectionReference) {
+/** Map rendered text back to the original HTML for both search and editing. */
+export function indexProse(html: string) {
   const offsets: { from: number; to: number }[] = [];
   let text = "";
   let seenBlock = false;
@@ -54,10 +54,28 @@ export function prepareProseEdit(html: string, original: string, range?: Selecti
       else for (let i = 0; i < value.length; i++) add(value[i], from + i, from + i + 1);
     }
   }
+  return { text, offsets }
+}
+
+export class ProseEditError extends Error {
+  constructor(readonly code: "PATCH_NOT_LOCATED" | "PATCH_STRUCTURE") {
+    super(code === "PATCH_NOT_LOCATED"
+      ? "局部修改没有匹配到唯一的原文"
+      : "修订未能保留原来的段落结构，请重试或缩小选区")
+  }
+}
+
+/** Resolve a selection against the saved manuscript before asking the model to edit it. */
+export function prepareProseEdit(html: string, original: string, range?: SelectionReference) {
+  return locateExcerpt(indexProse(html), original, range)
+}
+
+function locateExcerpt({ text, offsets }: ReturnType<typeof indexProse>, original: string, range?: SelectionReference) {
   const start = range?.from ?? text.indexOf(original);
   if (start < 0 || text.slice(start, range?.to ?? start + original.length) !== original ||
       (!range && text.indexOf(original, start + 1) !== -1)) {
-    throw new Error("选区已变化或无法定位，请重新选择正文");
+    if (range) throw new Error("选区已变化或无法定位，请重新选择正文")
+    throw new ProseEditError("PATCH_NOT_LOCATED")
   }
   let position = start;
   const fragments = original.split("\n").flatMap((line, index) => {
@@ -92,15 +110,18 @@ export function prepareProseEdit(html: string, original: string, range?: Selecti
 }
 
 export function applyProsePatches(html: string, patches: { from: number; to: number; value: string }[]): string {
+  // All offsets refer to the same snapshot. Assemble once, even for long passages.
+  const pieces: string[] = []
   let end = html.length + 1;
   for (const patch of patches.sort((a,b) => b.from - a.from)) {
     if (patch.to > end || (patch.from === end && patch.from === patch.to)) {
       throw new Error("局部修改范围重叠，请合并后重试");
     }
-    html = html.slice(0, patch.from) + patch.value + html.slice(patch.to);
+    pieces.push(html.slice(patch.to, end), patch.value)
     end = patch.from;
   }
-  return html;
+  pieces.push(html.slice(0, end))
+  return pieces.reverse().join("")
 }
 
 export interface ProseEdit {
@@ -109,14 +130,29 @@ export interface ProseEdit {
   placement?: "before" | "after";
 }
 
+// A quoted paragraph break can be one newline or a blank line. Keep the
+// original HTML offsets so empty paragraphs and hard breaks survive the edit.
+function normalizeBreaks(text: string) {
+  return text.replace(/[\r\n\u2028\u2029]+/g, "\n")
+}
+
+function patchIndex(html: string) {
+  const { text, offsets } = indexProse(html)
+  const normalized = normalizeBreaks(text)
+  if (normalized.length === text.length) return { text: normalized, offsets }
+  const breaks = /[\r\n\u2028\u2029]/
+  return { text: normalized, offsets: offsets.filter((_, i) => !(breaks.test(text[i]) && breaks.test(text[i - 1]))) }
+}
+
 /** Apply unique excerpts without changing unrelated manuscript markup. */
 export function editProse(html: string, edits: ProseEdit[]): string {
+  let index: ReturnType<typeof indexProse> | undefined
   const patches = edits.flatMap(edit => {
     if (/<\/?[a-z][^>]*>/i.test(edit.replacement)) throw new Error("正文小改只接受纯文本，请用段落插入添加新段");
     if (edit.placement) {
       const blocks = splitBlocks(html);
       const matches = blocks.filter(block => /^<p(?:\s|>)/i.test(block.html) && block.text === edit.original);
-      if (matches.length !== 1) throw new Error("选区已变化或无法定位，请重新选择正文");
+      if (matches.length !== 1) throw new ProseEditError("PATCH_NOT_LOCATED")
       let offset = 0;
       for (const block of blocks) {
         offset = html.indexOf(block.html, offset);
@@ -129,10 +165,13 @@ export function editProse(html: string, edits: ProseEdit[]): string {
       if (!value) throw new Error("内容没有变化");
       return [{ from: at, to: at, value }];
     }
-    if (/[\r\n\u2028\u2029]/.test(edit.original) || /[\r\n\u2028\u2029]/.test(edit.replacement)) {
-      throw new Error("修订未能保留原来的段落结构，请重试或缩小选区");
+    const original = normalizeBreaks(edit.original)
+    const lines = normalizeBreaks(edit.replacement).split("\n")
+    const excerpt = locateExcerpt(index ??= patchIndex(html), original)
+    if (lines.length !== original.split("\n").length || excerpt.fragments.length !== lines.length) {
+      throw new ProseEditError("PATCH_STRUCTURE")
     }
-    return prepareProseEdit(html, edit.original).patches(new Map([[1, edit.replacement]]));
+    return excerpt.patches(new Map(lines.map((line, i) => [i + 1, line])))
   });
   return applyProsePatches(html, patches);
 }

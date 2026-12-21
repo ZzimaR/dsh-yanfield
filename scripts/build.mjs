@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs"
 import { mkdir, readdir, readFile, writeFile, rm } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { spawn } from "node:child_process"
+import { execFileSync } from "node:child_process"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const deskRoot = path.join(root, "src", "yanfield")
@@ -85,17 +85,14 @@ async function generateRoutes() {
   console.log(`[dsh-yanfield] routes ${files.length}`)
 }
 
-function run(command, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: root, stdio: "inherit", shell: process.platform === "win32" })
-    child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`)))
-  })
-}
-
 const buildStamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z")
 
 await generateRoutes()
-await run("npx", ["@tailwindcss/cli", "-i", "client/app.css", "-o", "client/styles.generated.css", "--minify"])
+if (process.argv.includes("--routes-only")) process.exit(0)
+const cli = new URL(import.meta.resolve("@tailwindcss/cli/package.json"))
+const { bin } = JSON.parse(await readFile(cli, "utf8"))
+execFileSync(process.execPath, [fileURLToPath(new URL(bin.tailwindcss, cli)), "-i", "client/app.css",
+  "-o", "client/styles.generated.css", "--minify"], { cwd: root, stdio: "inherit" })
 const statusBarCss = await readFile(path.join(deskRoot, "components", "editor", "EditorStatusBar.module.css"), "utf8")
 await writeFile(path.join(root, "client", "styles.generated.css"), `\n${statusBarCss}`, { flag: "a" })
 

@@ -259,5 +259,56 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   assert.deepEqual(await readArchiveFixture(longArchiveChapter.id), completeArchive)
   assert.equal((await api("PATCH", "/settings", { defaultContext: { contextBudget: 12000 } })).status, 200)
   assert.equal((await api("DELETE", `/novels/${reviewBook}`)).status, 200)
+  {
+    const novelId = (await api("POST", "/novels", { title: "Storage regression" })).data.id
+    const create = async title => (await api("POST", "/chapters", { novelId, title, content: "<p>" + title + "</p>" })).data
+    const first = await create("North")
+    const last = await create("South")
+    const archive = async chapterId => (await api("POST", "/archives", { novelId, chapterId, chapterSummary: "Original", status: "fresh" })).data
+    const getArchive = async id => (await api("GET", "/archives/" + id)).data
+    const firstArchive = await archive(first.id)
+    const lastArchive = await archive(last.id)
+    const applyRun = (run, op) => api("POST", "/ai/agent/" + run.id + "/apply", {
+      novelId, op, selections: run.changes.map(({ id }) => ({ id })),
+    })
+    const edit = await agentRun("Replace South with East.", [
+      tool("read", { kind: "chapter", id: last.id }),
+      tool("edit_prose", { mode: "patch", id: last.id, instruction: "Change direction", edits: [{ original: "South", replacement: "East" }] }), reply,
+    ], { novelId, chapterId: last.id })
+    assert.equal((await applyRun(edit)).status, 200)
+    assert.equal((await getArchive(firstArchive.id)).status, "fresh")
+    const stale = await getArchive(lastArchive.id)
+    assert.equal(stale.status, "stale")
+    assert.notEqual(stale.updatedAt, lastArchive.updatedAt)
+    const patchArchive = expectedUpdatedAt => api("PATCH", "/archives/" + lastArchive.id, {
+      novelId, expectedUpdatedAt, status: "fresh", chapterSummary: "Revised",
+    })
+    assert.equal((await patchArchive(lastArchive.updatedAt)).status, 409)
+    assert.equal((await patchArchive(stale.updatedAt)).data.status, "stale")
+    const inserted = await agentRun("Insert an interlude.", [
+      tool("edit_prose", { mode: "rewrite", title: "Interlude", instruction: "Draft an interlude.",
+        insert: { anchorId: first.id, placement: "after" } }),
+      "A bell rang.", reply,
+    ], { novelId, chapterId: first.id })
+    assert.equal((await applyRun(inserted)).status, 200)
+    await archive(last.id)
+    assert.equal((await getArchive(lastArchive.id)).status, "fresh")
+    assert.equal((await applyRun(inserted, "undo")).status, 200)
+    assert.equal((await getArchive(lastArchive.id)).status, "stale")
+    assert.equal((await getArchive(firstArchive.id)).status, "fresh")
+    const chapter = "/chapters/" + last.id
+    assert.equal((await api("DELETE", chapter, { expectedUpdatedAt: last.updatedAt })).status, 409)
+    const current = (await api("GET", chapter)).data
+    assert.equal((await api("DELETE", chapter, { expectedUpdatedAt: current.updatedAt })).status, 200)
+    const orphan = await getArchive(lastArchive.id)
+    assert.equal(orphan.chapterId, null)
+    const saved = await patchArchive(orphan.updatedAt)
+    assert.equal(saved.data.id, orphan.id)
+    assert.equal(saved.data.generatedBy, "manual")
+    assert.equal((await patchArchive(orphan.updatedAt)).status, 409)
+    assert.equal((await api("GET", "/archives?novelId=" + novelId)).data.items.length, 2)
+    await api("DELETE", "/novels/" + novelId)
+  }
+
   console.log("[dsh-yanfield] review regression smoke ok (directory, archive races and context, full source, insertion undo)")
 }

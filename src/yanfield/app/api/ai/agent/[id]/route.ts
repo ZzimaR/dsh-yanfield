@@ -21,10 +21,13 @@ export const PATCH=handle<{id:string}>(async(request,{params})=>{
   if(body.op!=="reject" && body.op!=="restore-version") throw new ApiError("不支持的操作",400);
   const change=value.changes.find(c=>c.id===body.changeId);
   if(!change||change.state!=="pending") throw new ApiError("待确认改动不存在",409);
+  if ((body.op === "restore-version" || body.expectedUpdatedAt !== undefined) && value.updatedAt !== body.expectedUpdatedAt) {
+    throw new ApiError("候选版本已变化，请刷新后重试", 409)
+  }
   if (body.op === "restore-version") {
     const draft = typeof body.index === "number" && Number.isInteger(body.index) && change.drafts?.[body.index]
     if (!draft || change.op || change.kind !== "chapter" || isChapterOperation(change) ||
-        typeof change.after.content !== "string" || typeof draft.content !== "string" || value.updatedAt !== body.expectedUpdatedAt) {
+        typeof change.after.content !== "string" || typeof draft.content !== "string") {
       throw new ApiError("候选版本已变化，请刷新后重试", 409)
     }
     const old = { ...change }

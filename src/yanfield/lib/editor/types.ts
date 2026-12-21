@@ -60,7 +60,7 @@ export interface TreeActions {
   moveVolume: (volumeId: string, orderIndex: number) => Promise<boolean>;
   createChapter: (input: { volumeId: string | null; title: string }) => Promise<string | null>;
   renameChapter: (chapterId: string, title: string) => Promise<boolean>;
-  deleteChapter: (chapterId: string) => Promise<boolean>;
+  deleteChapter: (chapterId: string, expectedUpdatedAt: string) => Promise<boolean>;
   moveChapter: (chapterId: string, target: MoveTarget) => Promise<boolean>;
   /** 本地乐观更新某个章节（保存成功后同步 tree，避免整树重新拉取） */
   patchChapterLocal: (chapterId: string, patch: Partial<Chapter>) => void;

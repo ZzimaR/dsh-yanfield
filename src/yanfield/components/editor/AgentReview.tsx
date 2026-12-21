@@ -4,17 +4,16 @@ import { ArrowDown, ArrowUp, Check, FilePenLine, LocateFixed, RotateCcw, X } fro
 import { Button } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
-import { chapterReviewSections, reviewUnits, type ReviewTarget } from "@/lib/editor/agent-review";
+import { chapterReviewSections, retainReviewChoices, reviewUnits, type ReviewChoices, type ReviewTarget } from "@/lib/editor/agent-review";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { useEditorBridge } from "@/lib/editor/bridge";
-import { apiPatch, notifyDataChanged } from "@/lib/client/api";
-import { broadcastRun, commitAgent } from "@/lib/ai/agent/client";
+import { commitAgent, updateCandidate } from "@/lib/ai/agent/client";
 import type { AgentRun } from "@/lib/ai/agent/types";
 import { useT } from "@/lib/i18n";
 
 export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;changeId:string;onClose:()=>void;onTarget?:(target: ReviewTarget) => void}) {
   const tr=useT();
-  const [choices,setChoices]=React.useState<Record<string,boolean>>({});
+  const [byScope, setByScope] = React.useState<ReviewChoices>({})
   const [busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
   const [position,setPosition]=React.useState<{ key: string; index: number }>();
   const animateJump = React.useRef(false);
@@ -47,8 +46,11 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const positionNumber = chapterPosition(previewOrder, scopeChapterId ?? scopeChangeId);
   const wholeBatch = Boolean(change?.chapterBatch);
   const scopeKey = scope?.key ?? "";
-  const choiceKey = (id: string) => scopeKey + ":" + id;
-  const reviewed = units.filter(unit => choices[choiceKey(unit.id)] !== undefined).length;
+  React.useLayoutEffect(() => {
+    setByScope(current => retainReviewChoices(current, scopes))
+  }, [scopes])
+  const choices = byScope[scopeKey]?.decisions ?? {}
+  const reviewed = units.filter(unit => choices[unit.id] !== undefined).length
   const total = scopes.reduce((count, section) => count + section.units.length, 0);
   const offset = (scope ? scopes.slice(0, scopes.indexOf(scope)) : []).reduce((count, section) => count + section.units.length, 0);
   const firstUnitId = units[0]?.id;
@@ -88,7 +90,7 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const finish=async(mode:"reviewed"|"all"|"none")=>{
     if(!change||busyRef.current||!pending||run.status==="running")return;
     busyRef.current=true;setBusy(true);setError("");
-    const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[choiceKey(unit.id)]===true)).flatMap(unit=>unit.ids);
+    const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[unit.id]===true)).flatMap(unit=>unit.ids);
     try {
       if (mode !== "none" && (wholeBatch || blocks.length)) {
         const result=await commitAgent(run,{selections:[mode === "all" ? { id: change.id } : {id:change.id,blocks}]},bridge);
@@ -96,19 +98,26 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
         const id=scope?.chapterId || saved?.appliedId || saved?.targetId;
         if(id)window.dispatchEvent(new CustomEvent("yanfield:agent-navigate",{detail:{kind:"chapter",id}}));
       }else{
-        const result=await apiPatch<AgentRun>(`/api/ai/agent/${run.id}`,{op:"reject",changeId:change.id,novelId:run.novelId});
-        broadcastRun(result);notifyDataChanged("agent");
+        await updateCandidate(run, change.id, { op: "reject" })
       }
       onClose();
     }catch(e){setError(e instanceof Error?e.message:tr("应用失败"));}
     finally{busyRef.current=false;setBusy(false);}
   };
   // 只记录选择，不自动提交：作者需要能先把每段都看一遍，再决定提交哪些。
-  const choose=(id:string,keep:boolean)=>setChoices(current=>({...current,[choiceKey(id)]:keep}));
+  const choose = (id: string, keep?: boolean) => {
+    if (!scope) return
+    setByScope(current => {
+      const decisions = { ...current[scopeKey]?.decisions }
+      if (keep === undefined) delete decisions[id]
+      else decisions[id] = keep
+      return { ...current, [scopeKey]: { before, after: scope.after, decisions } }
+    })
+  }
   const renderChange=(item:(typeof units)[number])=>{
-    const index=units.indexOf(item),decision=choices[choiceKey(item.id)];
+    const index=units.indexOf(item),decision=choices[item.id];
     if(pending && decision!==undefined)return <section key={item.id} data-change-index={index} className={cn("my-5 border-l-2 pl-4", decision?"border-jade/50":"border-danger/40")}>
-      <button type="button" disabled={busy} className={cn("mb-1 font-sans text-[10px]", decision?"text-jade":"text-danger/80")} onClick={()=>setChoices(current=>{const next={...current};delete next[choiceKey(item.id)];return next;})}>{decision?tr("已保留 · 重新审阅"):tr("已还原 · 重新审阅")}</button>
+      <button type="button" disabled={busy} className={cn("mb-1 font-sans text-[10px]", decision?"text-jade":"text-danger/80")} onClick={()=>choose(item.id)}>{decision?tr("已保留 · 重新审阅"):tr("已还原 · 重新审阅")}</button>
       <p className={cn("whitespace-pre-wrap", decision?"":"text-ink-3")}>{decision?item.afterText:item.beforeText}</p>
     </section>;
     return <section key={item.id} data-change-index={index} className="my-7 border-t border-line/70 pt-3">
@@ -133,7 +142,7 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const blocks=splitBlocks(before),byId=new Map(units.filter(c=>c.type!=="added").map(c=>[c.id,c]));
   const additions=(anchor:string|null)=>units.filter(c=>c.type==="added"&&c.anchorId===anchor).map(renderChange);
   return <div ref={root} data-testid="agent-inline-review" className="ai-surface pb-8">
-    <div ref={toolbar} className="sticky top-2 z-20 mb-7 overflow-hidden rounded-xl border border-line/80 bg-surface/95 shadow-sm backdrop-blur">
+    <div ref={toolbar} className="sticky top-0 z-20 mb-7 overflow-hidden rounded-b-xl border border-line/80 bg-surface shadow-sm">
       <div className="flex items-start gap-3 px-4 pt-4">
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><FilePenLine className="size-4"/></span>
         <div className="min-w-0 flex-1 font-sans">

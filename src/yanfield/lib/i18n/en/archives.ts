@@ -88,8 +88,8 @@ export const archives: Record<string, TranslateValue> = {
   "手动编辑本章档案": "Edit this chapter's archive",
   "保存档案": "Save archive",
   "没有可编辑的档案。": "There's no archive to edit.",
-  "手动修正只改档案本身，不会改动正文；保存后该章档案不再标记为过期。":
-    "Manual edits change only the archive, never the manuscript. After saving, this chapter's archive is no longer marked as out of date.",
+  "手动修正只更新档案，正文保持不变。已过期的档案需要重新提取。":
+    "Manual edits update the archive only. The manuscript stays unchanged. Extract the archive again if it is out of date.",
   "本章档案（事实摘要）": "Chapter archive (fact summary)",
   "只记录正文里写过的事实，不要补充推断。":
     "Record only facts stated in the manuscript; don't add inferences.",

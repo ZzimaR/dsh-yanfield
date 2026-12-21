@@ -20,7 +20,8 @@ Build dependencies only (esbuild, Tailwind CLI, React types). Published packages
 | `npm run build` | generate routes → compile CSS → bundle `dist/host.js`, `dist/client.js` |
 | `npm run check` | manifest checks: name, `cordis.patch.yml`, exports, README install command, artefacts |
 | `npm run smoke` | smoke test: boots the HTTP handler in a temp dir and exercises key endpoints |
-| `npm run test` | build + check + smoke |
+| `npm run typecheck` | Run strict TypeScript checks on the host and client |
+| `npm run test` | Build, check the manifest, translations and types, run smoke tests and offline [writing evaluation](../../eval/README.en.md) checks |
 | `npm pack --dry-run` | check that the package contains both `dist/` entry points and `cordis.patch.yml` |
 | `npm run reinstall -- <profile>` | replace an existing copied install for debugging. Use the DSH CLI for the first install |
 
@@ -90,6 +91,8 @@ chrome --headless=new --no-sandbox --disable-gpu --disable-crash-reporter \
 For interaction (clicks, waiting on streaming output) drive CDP directly: connect to the `webSocketDebuggerUrl` from `/json/version` and send `Runtime.evaluate` / `Input.dispatchMouseEvent`.
 
 ## 7. Release checklist
+
+Keep the three most recent updates in both READMEs. Describe what changes for writers. Mark unreleased work as in development and link its PR. Replace the PR link with the version and release notes when it ships.
 
 Branch pushes and PRs run CI. Bump the version in the PR itself (never on `main` after the fact):
 

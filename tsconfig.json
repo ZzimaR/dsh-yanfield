@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "target": "ES2024",
+    "module": "ESNext",
+    "lib": [
+      "ES2024",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "strict": true,
+    "noEmit": true,
+    "paths": {
+      "@/*": [
+        "./src/yanfield/*"
+      ],
+      "next/navigation": [
+        "./client/shims/navigation.ts"
+      ],
+      "next/link": [
+        "./client/shims/link.tsx"
+      ],
+      "next/server": [
+        "./src/shims/next-server.ts"
+      ]
+    },
+    "types": [
+      "node",
+      "react",
+      "react-dom"
+    ]
+  },
+  "include": [
+    "client",
+    "src"
+  ]
+}

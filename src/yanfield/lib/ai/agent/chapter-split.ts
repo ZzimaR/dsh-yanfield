@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { splitBlocks } from "@/lib/diff/blocks"
 import * as repo from "@/lib/repo"
 import type { Chapter } from "@/lib/types"
@@ -63,7 +63,7 @@ export function stageChapterSplit(
   if (!existing) assertChapterTitle(run.novelId, source.volumeId, title)
   const change: AgentChange = {
     id: uid("change"), kind: "chapter", targetId: source.id, title: source.title,
-    reason: input.reason, before: { ...source }, after: { content: head }, state: "pending",
+    before: { ...source }, after: { content: head }, state: "pending",
     chapterSplit: { title, content: tail, existing, orderBefore: chapterPositions(run.novelId, volumes) },
   }
   run.changes.push(change)

@@ -1,0 +1,96 @@
+import assert from "node:assert/strict"
+import { build } from "esbuild"
+import { fileURLToPath } from "node:url"
+
+const bundle = await build({
+  stdin: {
+    resolveDir: fileURLToPath(new URL("../src/yanfield/lib/", import.meta.url)),
+    contents: 'export * from "./editor/agent-review"; export * from "./ai/agent/client"; export * from "../app/api/ai/sse"',
+  },
+  bundle: true, platform: "browser", format: "esm", write: false,
+})
+const { reviewUnits, retainReviewChoices, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
+  await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"))
+
+// Two rewrites of the same paragraph (and two new drafts) share the review unit ID.
+for (const before of ["<p>Old</p>", ""]) {
+  const first = { key: "first", before, after: "<p>Draft A</p>" }
+  const other = { ...first, key: "other" }
+  const revised = { ...first, after: "<p>Draft B</p>" }
+  const [{ id }] = reviewUnits(before, first.after)
+  assert.equal(reviewUnits(before, revised.after)[0].id, id)
+  const choices = { first: { ...first, decisions: { [id]: true } }, other: { ...other, decisions: { [id]: false } } }
+  assert.equal(retainReviewChoices(choices, [first, other]), choices)
+  assert.deepEqual(retainReviewChoices(choices, [revised, other]), { other: choices.other })
+}
+
+const originalWindow = globalThis.window
+const originalFetch = globalThis.fetch
+try {
+  const run = { id: "run", novelId: "book", updatedAt: "v1" }
+  const saved = { ...run, updatedAt: "v2", changes: [{ kind: "chapter", state: "applied", appliedId: "current" }] }
+  const updates = []
+  globalThis.window = new EventTarget()
+  window.addEventListener(AGENT_UPDATED, event => updates.push(event.detail.id))
+  const requests = []
+  globalThis.fetch = async (url, options) => {
+    requests.push(JSON.parse(options.body))
+    return Response.json(saved)
+  }
+  await updateCandidate(run, "draft", { op: "restore-version", index: 0 })
+  await updateCandidate(run, "draft", { op: "reject" })
+  assert.deepEqual(requests.map(r => [r.op, r.expectedUpdatedAt]), [["restore-version", "v1"], ["reject", "v1"]])
+  assert.deepEqual(updates, ["run", "run"])
+
+  const steps = []
+  const bridge = {
+    setReadOnly: locked => steps.push(locked ? "lock" : "unlock"),
+    flush: async () => steps.push("flush"),
+    getChapterId: () => "current",
+    syncSaved: () => steps.push("sync"),
+  }
+  globalThis.fetch = async (url, options) => {
+    steps.push(options.method ?? "GET")
+    return Response.json(options.method === "POST" ? saved : { id: "current" })
+  }
+  await commitAgent(run, { selections: [{ id: "draft" }] }, bridge)
+  assert.deepEqual(steps, ["lock", "flush", "POST", "GET", "sync", "unlock"])
+  assert.deepEqual(updates, ["run", "run", "run"])
+  globalThis.fetch = async () => Response.json({ error: "conflict" }, { status: 409 })
+  await assert.rejects(commitAgent(run, { op: "undo" }, bridge), { status: 409 })
+  assert.deepEqual(steps.slice(-3), ["lock", "flush", "unlock"])
+} finally {
+  globalThis.fetch = originalFetch
+  if (originalWindow === undefined) delete globalThis.window
+  else globalThis.window = originalWindow
+}
+{
+  let produced = 0
+  let released = false
+  const stream = sseResponse(async function* (signal) {
+    try {
+      while (produced < 10) yield { type: "delta", text: String(++produced) }
+    } finally {
+      released = signal.aborted
+    }
+  }).body.getReader()
+  await stream.read()
+  await new Promise(resolve => setImmediate(resolve))
+  assert(produced <= 2, "slow clients must not accumulate the full stream")
+  assert(hasActiveAiStreams())
+  await stream.cancel()
+  assert(released && !hasActiveAiStreams())
+
+  const started = Promise.withResolvers()
+  const pending = sseResponse(async function* (signal) {
+    started.resolve()
+    await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }))
+    signal.throwIfAborted()
+  }).body.getReader()
+  const read = pending.read()
+  await started.promise
+  await pending.cancel()
+  assert.equal((await read).done, true)
+  assert(!hasActiveAiStreams())
+}
+console.log("[dsh-yanfield] review, commit and stream cancellation ok")

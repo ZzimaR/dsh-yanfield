@@ -34,6 +34,7 @@ export interface ChapterEditorPosition {
 }
 
 interface EditorCanvasProps {
+  readOnly: boolean;
   chapterId: string | null;
   chapterPositions?: Map<string, ChapterEditorPosition>;
   /** 初始正文 HTML（切章时同步进编辑器） */
@@ -158,6 +159,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     maxContentWidth,
     showStatusBar,
     showInlineHints,
+    readOnly,
     onTitleChange,
     onContentChange,
     onStatusChange,
@@ -428,6 +430,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
               </span>
             )}
             <input
+              readOnly={readOnly}
               value={title}
               onChange={(event) => onTitleChange(event.target.value)}
               placeholder={tr("未命名章节")}
@@ -448,7 +451,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
             </div>
           ) : (
             <div className="mb-7 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line/70 pb-3">
-              <StatusMenu status={status} onChange={onStatusChange} />
+              <StatusMenu status={status} onChange={onStatusChange} disabled={readOnly} />
               <span className="text-[11.5px] tabular-nums text-ink-4">{tr("{words} 字", { words: formatWords(wordCount) })}</span>
               {updatedAt ? (
                 <span className="text-[11.5px] text-ink-4">{tr("更新于 {date}", { date: formatDateTime(updatedAt) })}</span>

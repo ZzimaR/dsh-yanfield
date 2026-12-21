@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-utils"
+import { ApiError } from "@/lib/api-error"
 import { splitBlocks } from "@/lib/diff/blocks"
 import * as repo from "@/lib/repo"
 import { countWords, uid } from "@/lib/ui/cn"
@@ -17,11 +17,15 @@ function findDuplicatedSuffix(content: string, counterpart: string) {
   const source = splitBlocks(content)
   const required = meaningful(source)
   const existing = meaningful(splitBlocks(counterpart))
-  let index = required.length - 1
-  for (let j = existing.length - 1; j >= 0 && index >= 0; j--) {
-    if (existing[j].html.trim() === required[index].html.trim()) index--
+  // Match a contiguous copy anywhere in the destination, not scattered repeated lines.
+  let count = 0
+  for (let end = existing.length - 1; end >= count; end--) {
+    let length = 0
+    while (length <= end && length < required.length &&
+      existing[end - length].html.trim() === required[required.length - 1 - length].html.trim()) length++
+    count = Math.max(count, length)
   }
-  const count = required.length - index - 1
+  const index = required.length - count - 1
   // A single shared line is not enough evidence of a duplicated tail. Keep at least one source block.
   if (count < 2 || index < 0) return null
   const lastKept = required[index]
@@ -171,7 +175,7 @@ export function stageChapterBatch(
   const chapterBatch = { volumeId, orderBefore, orderAfter, entries, titles }
   const change: AgentChange = existing ?? {
     id: uid("change"), kind: "chapter", targetId: first.id, title: first.title,
-    before: { ...first }, after: {}, reason: input.reason, state: "pending",
+    before: { ...first }, after: {}, state: "pending",
   }
   change.chapterBatch = chapterBatch
   for (const draft of absorbed) draft.state = "rejected"

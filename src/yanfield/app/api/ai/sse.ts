@@ -14,33 +14,45 @@ export function sseResponse(run: (signal: AbortSignal) => AsyncGenerator<AiStrea
   const encoder = new TextEncoder();
   const controllerRef = new AbortController();
 
+  const iterator = run(controllerRef.signal)
+  const encode = (event: AiStreamEvent) => encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
+  let finished = false
+  const finish = () => {
+    if (finished) return
+    finished = true
+    activeStreams--
+  }
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      activeStreams++;
-      const send = (event: AiStreamEvent) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-      };
+    start() { activeStreams++ },
+    async pull(controller) {
       try {
-        for await (const event of run(controllerRef.signal)) send(event);
+        const next = await iterator.next()
+        if (controllerRef.signal.aborted) return
+        if (!next.done) {
+          controller.enqueue(encode(next.value))
+          return
+        }
       } catch (error) {
-        send({
+        if (controllerRef.signal.aborted) return
+        controller.enqueue(encode({
           type: "error",
           message: error instanceof Error ? error.message : "生成失败",
           code: "server",
-        });
+        }))
+      }
+      finish()
+      controller.close()
+    },
+    async cancel() {
+      // Abort in-flight model work before waiting for the generator's cleanup.
+      controllerRef.abort()
+      try {
+        await iterator.return(undefined)
       } finally {
-        activeStreams--;
-        try {
-          controller.close();
-        } catch {
-          /* 已关闭 */
-        }
+        finish()
       }
     },
-    cancel() {
-      controllerRef.abort();
-    },
-  });
+  })
 
   return new Response(stream, {
     headers: {
