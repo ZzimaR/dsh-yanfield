@@ -34,6 +34,8 @@ Choose **New book** on the shelf or go to **Settings → Data → Import TXT** t
 
 | Goal | Try this |
 | --- | --- |
+| Look up a passage | Press `Ctrl / ⌘ + Shift + F` to search the book. Select a prose match or a verified assistant quotation to open the source. |
+| Check a long manuscript | Choose **More actions → Consistency check** to review a volume or book in batches and inspect sources. |
 | Check continuity | Enter `/review 1-3 Who has seen the letter? Quote the passages and list the chapter numbers.` Review up to 10 chapters at a time without changing the manuscript. |
 | Revise a passage | Select a paragraph and ask “Show the hesitation through action. Keep the last line.” Choose **Keep** or **Revert** for each edit, then **Confirm review**. |
 | Draft the next chapter | “Start a new chapter called The Visitor. Pick up at the knock on the door. Keep the sender’s identity secret.” Review the proposed chapter before saving it. |

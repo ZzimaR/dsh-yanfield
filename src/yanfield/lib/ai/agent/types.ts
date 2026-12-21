@@ -117,6 +117,9 @@ export interface FailedItem {
   mode?: string
 }
 export interface AgentRun {
+  audit?: import("./audit-types").AuditReport
+  citations?: import("@/lib/editor/passage").Passage[]
+  reading?: { chapterId: string; title: string; complete: boolean; ranges: [number, number][] }[]
   metrics?: {
     requests: number
     peakInput: number
@@ -130,7 +133,7 @@ export interface AgentRun {
   failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
+  requestContext?: Pick<AgentRequest, "audit" | "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
   status: "running" | "ready" | "partial" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -147,7 +150,7 @@ export interface AgentRun {
   review?: {
     from: number
     to: number
-    chapters: { chapterId: string; updatedAt: string; title: string; note?: string }[]
+    chapters: { chapterId: string; updatedAt: string; title: string; note?: string; anchors?: number[] }[]
     finished?: boolean
   }
   ownerPid?: number
@@ -158,6 +161,7 @@ export interface AgentRun {
   preview: string; createdAt: string; updatedAt: string;
 }
 export interface AgentRequest {
+  audit?: import("./audit-types").AuditRequest
   taskMode?: import("./mode").TaskMode
   novelId: string; chapterId?: string | null; message: string;
   sessionId?:string; agentId?:import("@/lib/types").AgentId;

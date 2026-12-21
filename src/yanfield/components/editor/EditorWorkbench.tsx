@@ -31,6 +31,9 @@ import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { applySurfaceDataset, applyTheme, readSurfaceTheme } from "@/lib/ui/theme";
 import type { AppSettings, Chapter } from "@/lib/types";
 import { ChapterHistory } from "./ChapterHistory";
+import { AuditDialog } from "./AuditDialog"
+import { BookSearch } from "./BookSearch"
+import { usePassageNavigation } from "./usePassageNavigation"
 import { CommandPalette } from "./CommandPalette";
 import { stashPendingCodexCard } from "./CodexPanel";
 import {
@@ -126,6 +129,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const { present: rightDrawerPresent, ...rightDrawerMotion } = useOverlayMotion(!isWide && drawerRightOpen, rightDrawerRef);
   const [historyChapterId, setHistoryChapterId] = React.useState<string | null>(null);
   /** ⌘K 命令面板 */
+  const [auditOpen, setAuditOpen] = React.useState(false)
+  const [searchOpen, setSearchOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false);
 
   /* ---------------- 应用设置（字号/行高/自动保存策略） ---------------- */
@@ -443,11 +448,18 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     actions.patchChapterLocal(saved.id, saved);
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
   }, [adoptSaved, actions, editor, hasUnsavedNow]);
+  const passage = usePassageNavigation(editor, chapterId, selectChapter, flush, closeRightDrawer)
+  const openSearch = React.useCallback(async () => {
+    try {
+      await flush()
+      setSearchOpen(true)
+    } catch { toast({ title: tr("保存失败"), tone: "error" }) }
+  }, [flush, tr, toast])
   const bridge = React.useMemo(() => rawBridge ? {
-    ...rawBridge, chapterIds, getChapterId:()=>chapterId, flush,
+    ...rawBridge, openPassage: passage.openPassage, chapterIds, getChapterId:()=>chapterId, flush,
     setReadOnly,
     syncSaved: syncSavedChapter,
-  } : null,[rawBridge,chapterIds,flush,syncSavedChapter,setReadOnly,chapterId]);
+  } : null,[passage.openPassage,rawBridge,chapterIds,flush,syncSavedChapter,setReadOnly,chapterId]);
 
   async function withSavedChapter<T>(id: string, write: (expectedUpdatedAt: string) => Promise<T>): Promise<T> {
     setReadOnly(true)
@@ -748,6 +760,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         openLeftTab("archives");
       },
       // 命令面板
+      "mod+shift+f": event => {
+        event.preventDefault()
+        void openSearch()
+      },
       "mod+k": (event) => {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
@@ -764,7 +780,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         else if (immersive) exitImmersive();
       },
     },
-    [flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, showLeftDrawer, isWide, drawerRightOpen, closeLeftDrawer, closeRightDrawer, openLeftTab],
+    [openSearch, flush, requestAiFocus, toggleLeft, toggleRight, toggleImmersive, immersive, exitImmersive, showLeftDrawer, isWide, drawerRightOpen, closeLeftDrawer, closeRightDrawer, openLeftTab],
   );
 
   /* ---------------- 离开页面提示 ---------------- */
@@ -861,6 +877,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             onOverview={goOverview}
             onSave={saveChapter}
             canSave={Boolean(activeDraft) && !activeRecovery}
+            onAudit={() => setAuditOpen(true)}
+            onBookSearch={openSearch}
             onOpenHistory={chapterId && activeDraft && !activeRecovery && !reviewTarget ? () => setHistoryChapterId(chapterId) : undefined}
             backLabel={back.label}
             onToggleLeft={toggleLeft}
@@ -896,6 +914,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
           {/* 中栏：正文 */}
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {passage.visible && <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2 px-3 py-1">
+              {passage.back && <Button size="sm" variant="ghost" onClick={passage.back}>{tr("返回阅读位置")}</Button>}
+              <Button size="sm" variant="ghost" onClick={openSearch}>{tr("全书搜索")}</Button>
+              <Button size="sm" variant="ghost" onClick={passage.dismiss}>{tr("取消高亮")}</Button>
+            </div>}
             {hasConflict && !activeRecovery ? (
               <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-sm text-ink">
                 <p className="flex-1">{tr("章节已有新修改。请复制需要保留的内容，再打开已保存版本合并。")}</p>
@@ -1046,6 +1069,20 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           leftPanelMount,
         ) : null}
 
+        {auditOpen && <AuditDialog chapters={chapters} volumes={tree?.volumes ?? []} current={chapterId}
+          price={settings?.aiPricing} onClose={() => setAuditOpen(false)} />}
+        <BookSearch open={searchOpen} novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []}
+          onClose={() => setSearchOpen(false)} onOpen={hit => {
+            setSearchOpen(false)
+            if (hit.source) return void passage.openPassage(hit.source)
+            if (hit.kind === "archive" || hit.kind === "outline") {
+              const tab = hit.kind === "archive" ? "archives" : "outline"
+              if (hit.chapterId) void selectChapter(hit.chapterId).then(ok => { if (ok) openLeftTab(tab) })
+              else openLeftTab(tab)
+              return
+            }
+            window.dispatchEvent(new CustomEvent("yanfield:agent-navigate", { detail: { novelId, kind: hit.kind, id: hit.id } }))
+          }} />
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}

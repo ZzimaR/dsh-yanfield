@@ -8,6 +8,7 @@ import * as React from "react";
 
 export interface EditorBridge {
   getHtml(): string;
+  openPassage?(source: import("./passage").Passage): Promise<void>
   chapterIds?: readonly string[];
   getChapterId?(): string | null;
   flush?(): Promise<void>;

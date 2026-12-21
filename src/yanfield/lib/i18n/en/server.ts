@@ -10,6 +10,10 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "检查报告格式无效，请继续审稿以重试当前批次": "Invalid report format. Resume the review to retry this batch.",
+  "章节范围已变化，请重新选择检查范围": "The chapters changed. Select the range again.",
+  "检查项无效": "Invalid review item.",
+  "搜索条件无效": "Invalid search criteria.",
   "资料整理材料超过预算，本轮正文已保留，可引用单章继续整理": "The material exceeds the notes budget. Your prose draft has been kept. Reference one chapter to continue.",
   "资料缺少名称": "The note is missing a name.",
   "同名或别名对应多张卡片，请手动确认": "Several cards match this name or alias. Please check which card to use.",

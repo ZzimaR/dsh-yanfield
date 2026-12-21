@@ -1,4 +1,5 @@
 import { hostRequest } from "./host-request.mjs"
+import { checkManuscript } from "./manuscript-smoke.mjs"
 import { checkWorkspace } from "./workspace-smoke.mjs"
 import { EventEmitter } from "node:events"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
@@ -629,6 +630,7 @@ try {
   ], { chapterId: repeated.id })
   assert.equal(shortDraft.incomplete, 1)
   assert.equal(shortDraft.changes[0].after.content, repeatedHtml + "<p>Short draft.</p>")
+  await checkManuscript({ api, agentRun, tool })
   await checkWorkspace({ api, agentRun, tool, reply })
 
   const cardImport = "【人物】\n周晚：渡口记账人。\n\n【地点】\n江尾渡：退潮时送信。\n\n这些是我整理的设定，按各自的类别帮我新建，不要漏项。"

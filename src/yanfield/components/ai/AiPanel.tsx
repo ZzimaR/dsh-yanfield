@@ -402,7 +402,19 @@ export function AiPanel({
     const apply = () => {
       const detail: HandOffDetail | null = takeHandOff();
       if (!detail) return;
+      if (detail.audit) {
+        if (chatRef.current.streaming || sendingRef.current) {
+          toast({ title: tr("任务仍在运行"), tone: "error" })
+          return
+        }
+        void sendAgentRef.current(detail.prompt, undefined, null, false, detail.audit)
+        return
+      }
       if(detail.referenceOnly) {
+        if (detail.taskId === "audit-fix") setTaskMode("revise")
+        if (detail.prompt) {
+          setDrafts(prev => ({ ...prev, [activeKey]: [prev[activeKey] ?? draft, detail.prompt].filter(Boolean).join("\n") }))
+        }
         setReferenceSnapshots(prev=>({...prev,[activeKey]:detail.snapshot}));
         setMentionMap(prev=>({...prev,[activeKey]:detail.reference?[...(prev[activeKey]??[]).filter(m=>m.type!==detail.reference!.type||m.id!==detail.reference!.id),detail.reference]:prev[activeKey]??[]}));
         setTask(detail.reference?null:{id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot});
@@ -499,7 +511,7 @@ export function AiPanel({
 
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
-  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false) => {
+  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false, audit?: AgentRequest["audit"]) => {
     if (!text.trim() || chat.streaming || sendingRef.current) return;
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
@@ -517,8 +529,13 @@ export function AiPanel({
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
     };
-    const selection=requestContext.selection;
-    const writingPreset = retryMessage ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
+    if (audit) {
+      requestContext.chapterId = audit.lastId
+      requestContext.mentions = []
+      requestContext.selection = undefined
+    }
+    const selection = requestContext.selection
+    const writingPreset = retryMessage || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
     const range = !retryMessage && selection && selection === bridge?.getSelectionText().trim()
       && bridge?.getChapterId?.() === requestContext.chapterId ? bridge.getSelectionRange?.() : undefined;
     const selectionReference = range ? { ...range, chapterTitle: chapterTitle ?? "" } : undefined;
@@ -543,7 +560,7 @@ export function AiPanel({
     const references=requestContext.mentions;
     const attached=referenceSnapshots[originalKey];
     const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
-    requestContext.snapshot=snapshot;
+    requestContext.snapshot=audit ? undefined : snapshot;
     const sessionId=await chat.prepareSession();
     if (runId !== agentRunIdRef.current) return;
     if(activeTabKeyRef.current!==originalKey){sendingRef.current=false;setPreparing(false);return;}
@@ -554,7 +571,7 @@ export function AiPanel({
     const controller=new AbortController();
     editAbortRef.current=controller;
     agentRunTabKeyRef.current=originalKey;
-    if (!retryMessage) {
+    if (!retryMessage && !audit) {
       setTargets(prev => ({ ...prev, [originalKey]: null }));
       setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
     }
@@ -580,7 +597,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
+      await streamAiAgent({audit,taskMode:audit ? "review" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit ? [] : history,previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;

@@ -36,7 +36,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       Boolean(retry.requestContext?.previousRunId && /^(?:请基于这份候选继续修改[：:]|(?:Please )?(?:keep editing|continue (?:editing|revising)) (?:this|the) (?:proposal|draft))/i.test(retry.request));
     const savedOperation = retry.requestContext?.chapterOperation
     const chapterOperation = savedOperation === undefined ? legacyChapterOperation(retry.request) : savedOperation
-    request = {...request, ...retry.requestContext, continuesCandidate, chapterOperation, chapterId:retry.chapterId}
+    request = {...request, ...retry.requestContext, audit: retry.requestContext?.audit, continuesCandidate, chapterOperation, chapterId:retry.chapterId}
   }
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
@@ -65,6 +65,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     run.id = resume.id
     run.messageId = resume.messageId
     run.review = resume.review
+    run.audit = resume.audit
     run.steps = resume.steps
     if (request.retryFailed) {
       validateResume(resume)
@@ -80,7 +81,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const retireIds = new Set<string>()
   const retired: AgentRun[] = []
   let restoredRetry: AgentRun | undefined
-  const previousRunId = config.outlineOnly || /^\/review(?:\s|$)/i.test(request.message) ? undefined
+  const previousRunId = request.audit || config.outlineOnly || /^\/review(?:\s|$)/i.test(request.message) ? undefined
     : resume ? resume.requestContext?.previousRunId : retry ? retry.requestContext?.previousRunId : request.previousRunId
   let priorRun: AgentRun | undefined
   if (previousRunId) {
@@ -111,7 +112,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     run.requirements = [...priorRun.requirements ?? [], priorRun.request.slice(0, 500)].slice(-3)
   }
   run.requestContext = {
-    taskMode: policy.mode, chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
+    audit: request.audit, taskMode: policy.mode, chapterId: run.chapterId, agentId: request.agentId ?? "supervisor", context: config,
     mentions: config.outlineOnly ? [] : request.mentions ?? [], selection, selectionReference: selection ? request.selectionReference : undefined,
     snapshot: config.outlineOnly ? undefined : request.snapshot, previousRunId, continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset, locale: request.locale, chapterOperation: request.chapterOperation ?? null,
   }
@@ -139,7 +140,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     yield {type:"meta",runId:run.id,feature:"custom",provider:target.provider.name,model:target.model}
     yield {type:"action",action}
     yield {type:"agent",run}
-    const review = reviewCommand(request.message)
+    const review = request.audit ? { ...request.audit, focus: request.message } : reviewCommand(request.message)
     if (target.provider.kind === "demo") {
       run.summary = "当前是离线演示模型，无法可靠执行多步任务。请在模型设置中选择实际模型后重试。"
       run.status = "complete"
@@ -226,6 +227,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
         policy })
+      workspace.collectCitations(run.summary)
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"
     }

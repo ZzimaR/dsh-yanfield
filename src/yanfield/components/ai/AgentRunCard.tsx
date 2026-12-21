@@ -4,6 +4,8 @@ import { BookOpen, User, MapPin, MapPinned, Bookmark, FolderOpen, Check, Chevron
 import { copyText } from "@/lib/ui/clipboard";
 import { entityTone } from "@/lib/ui/entity-tone";
 import { AgentProgress } from "./AgentProgress";
+import { AuditReport } from "./AuditReport"
+import { SourceLinks } from "./SourceLinks"
 import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
@@ -446,6 +448,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       </details>
       {settled && !run.review.finished && onResume && <Button size="sm" disabled={disabled} onClick={()=>onResume()}>{tr("继续审稿")}</Button>}
     </div>}
+    {run.audit && <AuditReport run={run} disabled={!!disabled || busy} />}
     <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
     {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
     {reply.trim() && historicalReply ? <details className="px-1 py-1 text-xs text-ink-3">
@@ -453,7 +456,8 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       <AgentReply text={reply} streaming={false} />
     </details> : reply.trim() ? <AgentReply text={reply} streaming={Boolean(streamedText)}/> : null}
     {settled && !live.length && run.changes.some(c => c.state === "reverted") && <p role="status" className="text-xs text-ink-2">{tr("已撤回")}</p>}
-    {settled && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}
+    {settled && <SourceLinks run={run} />}
+    {settled && !run.reading?.length && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}
     {settled && run.steps.some(step => step.usedManuscriptTail) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("续写参考了目标章节的章末。")}</p> : null}
     {settled && (chapters.length > 0 || replySources.length > 0) ? <div className="my-2 flex flex-wrap gap-1.5">
       {chapters.map(change => {

@@ -1,3 +1,4 @@
+import { occurrences, passage, type Passage } from "@/lib/editor/passage"
 import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-error"
@@ -29,7 +30,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
   const chapterPages = new Map<string, number>()
-  const readBodies = new Map<string, { content: string; ranges: [number, number][] }>()
+  const readBodies = new Map<string, { content: string; title: string; updatedAt?: string; ranges: [number, number][] }>()
   const visibleKinds: Partial<Record<EntityKind, boolean>> = {
     character: config.includeCharacters, world: config.includeWorld, location: config.includeWorld,
     foreshadow: config.includeForeshadows, outline: config.includeNovelOutline,
@@ -145,13 +146,44 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return { hits, nextOffset: null }
   }
 
+  // A quote must be wholly inside a page the assistant actually read.
+  // Pending text can inform the assistant, but never links to saved prose.
+  const checked = new Set<string>()
   function verifyQuotes(quotes: string[]) {
-    const pages = Array.from(readBodies, ([id, { content, ranges }]) => ({
-      id, excerpts: ranges.map(([from, to]) => stripHtml(content.slice(from, to))),
-    }))
+    for (const quote of quotes) if (checked.size < 40) checked.add(quote)
     return quotes.map((quote, index) => ({
-      index, chapters: pages.filter(page => page.excerpts.some(text => text.includes(quote))).slice(0, 6).map(p => p.id),
+      index, chapters: [...readBodies].filter(([, page]) =>
+        page.ranges.some(([from, to]) => stripHtml(page.content.slice(from, to)).includes(quote))
+      ).slice(0, 6).map(([id]) => id),
     }))
+  }
+
+  function collectCitations(reply: string) {
+    const quotes = new Set<string>()
+    for (const quote of checked) if (reply.includes(quote)) quotes.add(quote)
+    for (const match of reply.matchAll(/(?:^>\s*([^\n]+)|[“「"]([^”」"\n]{4,360})[”」"])/gm)) {
+      const quote = (match[1] ?? match[2]).trim()
+      if (quote.length <= 360) quotes.add(quote)
+      if (quotes.size >= 40) break
+    }
+    const citations: Passage[] = []
+    run.reading = []
+    for (const [id, page] of readBodies) {
+      if (!page.updatedAt) continue
+      const { content, ranges, title, updatedAt } = page
+      run.reading.push({ chapterId: id, title, ranges, complete: ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === content.length })
+      if (!quotes.size || citations.length >= 24) continue
+      const { text, offsets } = indexProse(content)
+      for (const quote of quotes) {
+        for (const hit of occurrences(text, quote)) {
+          if (!ranges.some(([start, end]) => start <= offsets[hit.at].from && end >= offsets[hit.at + quote.length - 1].to)) continue
+          citations.push(passage({ id, title, updatedAt }, text, quote, hit))
+          break
+        }
+        if (citations.length >= 24) break
+      }
+    }
+    if (citations.length) run.citations = citations
   }
 
   function search(args: z.infer<typeof searchSchema>) {
@@ -273,7 +305,8 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         else joined.push([from, to])
       }
       const readThrough = joined[0]?.[0] === 0 ? joined[0][1] : 0
-      readBodies.set(id, { content, ranges: joined })
+      readBodies.set(id, { content, title: String(row.title ?? ""), ranges: joined,
+        updatedAt: source === "saved" && typeof row.updatedAt === "string" ? row.updatedAt : undefined })
       chapterPages.set(id, readThrough)
       const key = `chapter:${id}`
       if (!candidate("chapter", id)) {
@@ -294,7 +327,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

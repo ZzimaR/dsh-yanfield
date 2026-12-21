@@ -9,6 +9,7 @@ export interface HandOffReference {
 }
 
 export interface HandOffDetail {
+  audit?: import("@/lib/ai/agent/audit-types").AuditRequest
   reference: HandOffReference | null;
   taskId: string;
   taskLabel: string;

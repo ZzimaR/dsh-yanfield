@@ -69,11 +69,19 @@ Long conversations prioritize the latest 10 messages and, when space permits, up
 
 Open **Activity log → Usage for this attempt** to inspect model requests, tool calls, repeated reads, history compression, input size, and elapsed time. After a retry, these figures cover the latest attempt. Message usage shows costs and any cache information the model reports.
 
-The selector above the composer defaults to **Automatic tool selection**. For strict limits, choose a task mode before sending. **Research (read-only)** and **Review (read-only)** allow lookup, reading, and verification only. **Continue or draft a new chapter** allows appending text and creating chapters. **Revise existing prose** allows local edits and rewrites. **Organize story cards** and **Plan outlines and chapters** limit proposals to the corresponding notes. Switch back to automatic mode for chapter operations such as moving or deleting chapters.
+Describe the task in **Collaborate**, the default mode. Choose **Read only** for questions or open **Advanced modes** to limit proposals. **Research (read-only)** and **Review (read-only)** allow lookup, reading, and verification only. **Continue or draft a new chapter** allows appending text and creating chapters. **Revise existing prose** allows local edits and rewrites. **Organize story cards** and **Plan outlines and chapters** limit proposals to the corresponding notes. Switch back to automatic mode for chapter operations such as moving or deleting chapters.
 
 Retries use the original task mode. Cross-chapter reviews resume from completed chapters and reread chapters that changed. If prose generation stops after identifying a target, you can retry that item. Retrying failed items checks recorded target versions and retained proposals first. Start a new task if a conflict occurs.
 
 Try “When does the ferry leave? Quote two earlier passages” or “The bus now leaves half an hour later. Check the timeline.” The assistant can search saved prose through the current chapter (the whole book if no chapter is selected), look up your recent messages in this conversation, check quotes against passages it has read, and shift clock times. It chooses tools as needed. A search snippet covers only part of a chapter. Time calculations alone cannot determine which events should move together. You still review prose changes before saving them.
+
+### Find passages and check continuity
+
+Open **More actions → Search book**. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click a match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
+
+In **More actions → Consistency check**, choose a chapter, volume, range, or the whole book. Select topics and optionally add a specific question. Turn off **Use outlines only** and review the estimated requests and cost before starting. The assistant reads saved prose one chapter at a time, compares up to eight chapters per batch, and carries key facts forward. You can resume interrupted checks. Condensed notes can omit details, so recheck critical scenes in a smaller range.
+
+Expand a finding to inspect its sources and mark it intentional, ignored, or resolved. **Prepare revision request** fills the composer. Check the target chapter before sending and review proposed changes before keeping them.
 
 ### Multi-chapter review
 
@@ -161,6 +169,7 @@ When prose is selected, a revision replaces only the selected text in the curren
 | `Alt + J` | Focus the AI input |
 | `Ctrl / ⌘ + K` | Quick jump (chapters / characters / settings / archives / tabs) |
 | `Ctrl / ⌘ + F` | Find in chapter |
+| `Ctrl / ⌘ + Shift + F` | Search book |
 | `Enter` | Send AI message |
 | `Shift + Enter` | Newline in the AI input |
 | `Esc` | Close overlay / leave immersive mode |
