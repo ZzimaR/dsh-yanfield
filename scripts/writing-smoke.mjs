@@ -100,6 +100,13 @@ export async function checkWriting({ api, dbPath, agentRun, tool, restart }) {
   assert.equal(range.incomplete, 3)
   assert.equal(range.plan[0].expected, 3)
   const append = tool("edit_prose", { id: first.id, mode: "append", instruction: "Continue" })
+  const interrupted = await agentRun("Continue", [read(first), append, { finish: "aborted" }], { ...context, taskMode: "draft" })
+  assert.equal(interrupted.failedItems[0].targetId, first.id)
+  const resumedDraft = await agentRun("Continue", [read(first), append, "A fresh start.", "Ready"],
+    { ...context, retryRunId: interrupted.id, retryFailed: true })
+  assert.equal(resumedDraft.requestContext.taskMode, "draft")
+  assert.equal(resumedDraft.changes.length, 1)
+  assert.equal(resumedDraft.failedItems.length, 0)
   const prompt = 'Continue and keep "water"'
   const draft = await agentRun(prompt, [read(first), append, "The river rose.\nThe river rose.", "Ready"], context)
   assert.equal(draft.changes[0].check.duplicate, "The river rose.")

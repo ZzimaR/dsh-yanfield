@@ -110,6 +110,7 @@ export interface TaskGoal {
   done: number
 }
 export interface FailedItem {
+  updatedAt?: string
   kind: EntityKind
   targetId?: string
   title: string
@@ -120,7 +121,7 @@ export interface AgentRun {
   failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
+  requestContext?: Pick<AgentRequest, "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
   status: "running" | "ready" | "partial" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -148,6 +149,7 @@ export interface AgentRun {
   preview: string; createdAt: string; updatedAt: string;
 }
 export interface AgentRequest {
+  taskMode?: import("./mode").TaskMode
   novelId: string; chapterId?: string | null; message: string;
   sessionId?:string; agentId?:import("@/lib/types").AgentId;
   context?: Partial<ContextConfig>;

@@ -1,0 +1,68 @@
+import { z } from "zod"
+import { agentTools, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, toolInfo, writeSchema } from "./tools"
+import type { AgentRequest, EntityKind } from "./types"
+import type { TaskMode } from "./mode"
+
+// Use the same schemas for advertising and dispatch. Explicit modes grant only
+// their own mutation, even when a provider emits a call outside the catalog.
+function notes(kinds: readonly string[]) {
+  const item = z.union(itemSchema.options.filter(option => kinds.includes(option.shape.kind.value)))
+  return { kinds, schemas: { write: writeSchema.extend({ items: z.array(item).min(1).max(20) }) } }
+}
+
+function prose(existing: boolean) {
+  const [patch, selection, append, rewrite] = proseSchema.options
+  const extra = { organizeNotes: true, reviseDependentNotes: true } as const
+  const variants = existing
+    ? [patch.omit(extra), selection.omit(extra), rewrite.omit(extra).required({ id: true })] as const
+    : [append.omit(extra), rewrite.omit({ ...extra, id: true })] as const
+  return { kinds: ["chapter"], schemas: { edit_prose: z.discriminatedUnion("mode", variants) } }
+}
+
+interface Grant {
+  kinds: readonly string[]
+  schemas: Record<string, z.ZodType>
+}
+
+const readOnly = { kinds: [], schemas: {} }
+const grants: Record<Exclude<TaskMode, "auto">, Grant> = {
+  research: readOnly, review: readOnly, draft: prose(false), revise: prose(true),
+  materials: notes(cardKinds), plan: notes(outlineKinds),
+}
+
+const standard = { rounds: 24, calls: 60, requests: 48 }
+const limits = {
+  auto: standard, draft: standard, revise: standard, review: standard,
+  research: { rounds: 16, calls: 40, requests: 16 },
+  materials: { rounds: 20, calls: 50, requests: 20 },
+  plan: { rounds: 20, calls: 50, requests: 20 },
+}
+
+export function executionPolicy(request: AgentRequest) {
+  const mode = request.taskMode ?? "auto"
+  const grant = mode === "auto" ? undefined : grants[mode]
+  const restricted = request.retryFailed || request.context?.outlineOnly
+  const tools = agentTools.flatMap(tool => {
+    const { name } = tool
+    const role = toolInfo(name)?.role
+    if (role === "lookup") return [tool]
+    if (restricted && name !== "write" && name !== "edit_prose") return []
+    if (!restricted && request.chapterOperation && name !== request.chapterOperation) return []
+    if (!grant || role === "helper") return [tool]
+    const schema = grant.schemas[name]
+    return schema ? [describeTool(name, schema)] : []
+  })
+  const names = new Set<string>(tools.map(tool => tool.name))
+  return {
+    mode, tools, limits: limits[mode],
+    acceptsGoal(kind: EntityKind) {
+      return !grant || grant.kinds.includes(kind)
+    },
+    allows(name: string, input: unknown) {
+      const schema = grant?.schemas[name]
+      return names.has(name) && (!schema || schema.safeParse(input).success)
+    },
+  }
+}
+
+export type ExecutionPolicy = ReturnType<typeof executionPolicy>

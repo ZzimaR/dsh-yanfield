@@ -314,7 +314,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     workspace.chapterPages.delete(change.id)
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
-    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content), generatedWords: generated, checks: change.check,
+    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
+      netWordChange: countWords(content) - countWords(String(change.before?.content ?? "")), generatedWords: generated, checks: change.check,
       ...(mode === "append" && !config.outlineOnly && stripHtml(appendBase) ? { usedManuscriptTail: true } : {}),
       ...(minimumWords ? { minimumWords, targetWords, mode } : {}) }
   }

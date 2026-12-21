@@ -2,7 +2,7 @@ import { z } from "zod"
 import { patchSchemas } from "./schema"
 
 export const cardKinds = ["character", "world", "location", "foreshadow"] as const
-const outlineKinds = ["blueprint", "outline", "volume-outline"] as const
+export const outlineKinds = ["blueprint", "outline", "volume-outline"] as const
 const id = z.string().min(1)
 const evidence = z.array(z.strictObject({
   field: id,
@@ -148,8 +148,8 @@ export function toolInfo(name: string) {
   return { role, label }
 }
 
-export const agentTools = (Object.keys(definitions) as ToolName[]).map(name => {
-  const [, , schema, description] = definitions[name]
+export function describeTool(name: ToolName, schema: z.ZodType = definitions[name][2]) {
+  const [, , , description] = definitions[name]
   const { $schema, ...parameters } = z.toJSONSchema(schema, { target: "draft-7", io: "input" })
   if (name !== "edit_prose") return { name, description, parameters }
 
@@ -164,9 +164,14 @@ export const agentTools = (Object.keys(definitions) as ToolName[]).map(name => {
       type: "object",
       properties: {
         ...Object.assign({}, ...modes.map(mode => mode.properties)),
-        mode: { type: "string", enum: proseSchema.options.map(option => option.shape.mode.value) },
+        mode: { type: "string", enum: modes.flatMap(mode => {
+          const field = mode.properties?.mode
+          return typeof field === "object" ? [field.const] : []
+        }) },
       },
       required,
     },
   }
-})
+}
+
+export const agentTools = (Object.keys(definitions) as ToolName[]).map(name => describeTool(name))

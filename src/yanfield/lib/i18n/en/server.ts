@@ -66,6 +66,7 @@ export const server: Record<string, TranslateValue> = {
   "请选择两个不同的章节": "Choose two different chapters.",
   "只能合并同一卷中按顺序相邻的两章": "Choose two consecutive chapters in the same volume, in order.",
   "后章仍有关联资料或会话，请先处理关联后再合并": "Resolve the materials or conversations linked to the second chapter before merging.",
+  "任务所用的正文或资料已变化，请重新发起任务": "The source text or notes changed. Start a new task.",
   "本轮只能使用所选章节操作": "Only the selected chapter operation can be used for this request.",
   "这些章节已有待审改动，请先处理后再继续": "These chapters already have pending changes. Review them before continuing.",
   "请先读取最新保存的章节": "Read the latest saved version of the chapter first.",

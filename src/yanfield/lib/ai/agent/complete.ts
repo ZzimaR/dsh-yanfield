@@ -13,7 +13,7 @@ export function messageTokens(message: AiMessage): number {
     (message.toolCalls?.reduce((total, call) => total + estimateTokens(call.name + call.input) + 8, 0) ?? 0)
 }
 export function createCompletion(target: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
-  run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal) {
+  run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal, maxRequests = Infinity) {
   const settings = getSettings()
   const price = getEffectiveAiPricing(settings)
   const spent = run.spending ??= { tokens: 0, cny: 0, calls: 0 }
@@ -25,6 +25,7 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
   return async function* complete(messages: AiMessage[], options: {
     tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
   } = {}): AsyncGenerator<ProviderChunk> {
+    if (calls >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
     const input = messages.map(message => message.role === "system" ? {
       ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
     } : message)
