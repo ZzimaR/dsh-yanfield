@@ -9,8 +9,9 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/ui/cn";
-import { yanfieldPanelBounds, yanfieldPortal } from "@/lib/ui/portal";
-import { useOnClickOutside, useYanfieldPanelBounds } from "@/lib/ui/hooks";
+import { yanfieldPortal } from "@/lib/ui/portal";
+import { useYanfieldPanelBounds } from "@/lib/ui/hooks";
+import { followMenu } from "@/lib/ui/anchor-position";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
 import { isInsideComposedPath } from "@/lib/ui/composed";
 import { useT } from "@/lib/i18n";
@@ -246,22 +247,18 @@ export function Select({
     if (!open) return;
     const selected = options.findIndex((opt) => opt.value === String(value ?? ""));
     setActive(selected >= 0 ? selected : 0);
-    place();
-    const frame = window.requestAnimationFrame(place);
+    if (!anchorRef.current || !menuRef.current) return;
+    const stopFollowing = followMenu(anchorRef.current, menuRef.current, place, () => setOpen(false));
     const onPointerDown = (event: PointerEvent) => {
       // shadow DOM 下 event.target 会被重定向到 host，必须用 composedPath 判断
       if (isInsideComposedPath(event, [menuRef.current, anchorRef.current])) return;
       setOpen(false);
     };
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
     document.addEventListener("pointerdown", onPointerDown);
-    const timer = window.setTimeout(() => menuRef.current?.focus(), 0);
+    const timer = window.setTimeout(() => menuRef.current?.focus({ preventScroll: true }), 0);
     return () => {
-      window.cancelAnimationFrame(frame);
+      stopFollowing();
       window.clearTimeout(timer);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
       document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [open, options, place, value]);
@@ -765,6 +762,7 @@ function Overlay({ open, children, onClose, align = "center", layer = "modal" }:
 }
 
 export interface DialogProps {
+  bodyRef?: React.Ref<HTMLDivElement>;
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
@@ -774,7 +772,7 @@ export interface DialogProps {
   children: React.ReactNode;
 }
 
-export function Dialog({ open, onClose, title, description, footer, width = 560, children }: DialogProps) {
+export function Dialog({ open, onClose, title, description, footer, width = 560, bodyRef, children }: DialogProps) {
   const tr = useT();
   const mounted = useMounted();
   const titleId = React.useId();
@@ -797,7 +795,7 @@ export function Dialog({ open, onClose, title, description, footer, width = 560,
             <X className="size-4" />
           </IconButton>
         </div>
-        <div className="scroll-thin max-h-[65vh] overflow-y-auto px-5 py-4">{children}</div>
+        <div ref={bodyRef} className="scroll-thin max-h-[65vh] overflow-y-auto px-5 py-4">{children}</div>
         {footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
       </div>
     </Overlay>
@@ -930,15 +928,13 @@ export function Dropdown({
       }
       setPos({ top, left, openUp });
     };
-    place();
-    const frame = window.requestAnimationFrame(place);
+    if (!anchorRef.current || !menuRef.current) return;
+    const stopFollowing = followMenu(anchorRef.current, menuRef.current, place, () => setOpen(false));
     const onPointerDown = (event: PointerEvent) => {
       // shadow DOM 下 event.target 会被重定向到 host，必须用 composedPath 判断
       if (isInsideComposedPath(event, [menuRef.current, anchorRef.current])) return;
       setOpen(false);
     };
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
@@ -948,9 +944,7 @@ export function Dropdown({
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      stopFollowing();
       document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [open, align, width]);

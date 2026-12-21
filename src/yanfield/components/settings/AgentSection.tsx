@@ -7,9 +7,8 @@
  * 留空表示沿用内置默认；每次改动提交完整的覆盖表，交给 PATCH /api/settings 合并与持久化。
  */
 
-import * as React from "react";
 import { RotateCcw } from "lucide-react";
-import { Badge, Button, Card, IconButton, Input, Textarea, useToast } from "@/components/ui/kit";
+import { Badge, Button, Card, Input, Textarea, useToast } from "@/components/ui/kit";
 import {
   AGENTS,
   CUSTOM_AGENT,

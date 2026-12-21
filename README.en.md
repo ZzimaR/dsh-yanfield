@@ -1,18 +1,14 @@
 <div align="center">
 
-<img src="icon.svg" alt="Yanfield" width="72">
+<img src="icon.svg" alt="Yanfield" width="64">
 
 # Yanfield 砚田
 
-**Write long fiction in DeepSeek Harness. Let the assistant check earlier chapters and suggest edits. You decide what stays.**
+**Write long fiction in DeepSeek Harness. Keep your notes on the left, your manuscript in the middle, and your writing assistant on the right.**
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-**Huang won’t sign. How can Chaosheng get proof?**
-
-Watch DeepSeek Flash look up Chaosheng’s profile, read chapter 8, and check the landing notes before continuing *The Tide Mark* after “I won’t sign.”
-
-<img src="docs/screenshots/en-tide-mark.gif" width="960" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log.">
+<a href="docs/screenshots/en-tide-mark.gif"><img src="docs/screenshots/en-tide-mark.gif" width="780" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log."></a>
 
 <sub>Recorded with the DeepSeek API · Thinking enabled · About 48 seconds · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
 
@@ -20,33 +16,67 @@ Watch DeepSeek Flash look up Chaosheng’s profile, read chapter 8, and check th
 
 ## Recent updates
 
-- **[In development · #28](https://github.com/ZzimaR/dsh-yanfield/pull/28)** The assistant can search your manuscript and check quotes. Edits to the same chapter in one task build on the latest draft.
-- **[0.2.8](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.8) · Dec 20** Fixed an authentication issue that kept some DSH 0.3 users from opening their shelves.
-- **[0.2.7](https://github.com/ZzimaR/dsh-yanfield/releases/tag/v0.2.7) · Dec 17** Improved multi-chapter writing and review. Switch between generated drafts to revisit an earlier version.
+### v0.3.0
+
+- **Consistency checks** compare chapters for conflicts in the timeline, what characters know, and where objects end up. Each finding includes a suggested revision and links to the manuscript.
+- **Book search** covers prose, outlines, and notes. Filter by material type, volume, or chapter range. Return from a passage with your filters, selection, and scroll position intact.
+- **Source verification** lets the assistant list matches by chapter and cite passages. Click a quotation to read the surrounding text.
+- **Task permissions and recovery** let you switch between **Collaborate** and **Read only**. Edits to selected text stay within the selection. Resume an interrupted consistency check in the original chat.
+- **Context optimization** helps reduce token use by organizing writing memory by chapter, condensing older messages, and reusing repeated results for long passages. View usage for each task.
+
+#### Check consistency across chapters
+
+Open **More actions → Consistency check**. Choose the chapters and checks, review the estimated cost, then select **Start check**. Open **View report** and expand **Source** to compare the passages. The check leaves your manuscript unchanged.
+
+<p align="center">
+  <a href="docs/screenshots/en-consistency-report.png"><img src="docs/screenshots/en-consistency-report.png" width="680" alt="Consistency report with source passages"></a>
+</p>
+
+Click a quotation to jump to the highlighted passage. Choose **Back to report** to return to the same finding. Mark a deliberate discrepancy **Intentional**, or choose **Prepare revision request** to edit the instructions before sending. Reopen a closed report under **Consistency check → Recent reports**.
+
+<p align="center">
+  <a href="docs/screenshots/en-report-source.png"><img src="docs/screenshots/en-report-source.png" width="720" alt="Highlighted passage and Back to report"></a>
+</p>
+
+#### Search the book and return to a match
+
+Press `Ctrl / ⌘ + Shift + F` and enter a name or phrase. Open a match to read it in context. Click the search term and result number above the manuscript to return to the list. Choose **Ask AI** beside a match to include it in a question.
+
+<details>
+<summary>Show book search and passage navigation</summary>
+
+<p align="center">
+  <a href="docs/screenshots/en-book-search.png"><img src="docs/screenshots/en-book-search.png" width="660" alt="Book search results"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/en-search-position.png"><img src="docs/screenshots/en-search-position.png" width="660" alt="Return to the selected match"></a>
+</p>
+
+</details>
 
 ## Install
 
-Requires DeepSeek Harness `>=0.2.1-rc.5`. Open **Plugins → Add plugin**, enter `dsh-yanfield` in **Package name or address**, then install and enable it. Restart if prompted and open **Yanfield** in the sidebar. [Watch the installation in Chinese](docs/screenshots/install-in-dsh.gif)
+Requires DeepSeek Harness `>=0.2.1-rc.5`.
 
-Choose **New book** on the shelf or go to **Settings → Data → Import TXT** to preview volume and chapter breaks. Open a book and select **Write**. Browse chapters and notes on the left, write in the middle, and ask the assistant for help on the right.
+1. In DSH, open **Plugins → Add plugin**. Enter `dsh-yanfield` in **Package name or address**, then install and enable it.
+2. Restart if prompted. Open **Yanfield** in the sidebar and choose **New book** on the shelf.
+3. Already have a manuscript? Go to **Settings → Data → Import TXT**. Preview chapter breaks before importing. Put each heading on its own line, for example, “Chapter 1: The Last Ferry” or “第一章 最后一班船”.
 
-## Try it with your manuscript
+[Installation video in Chinese](docs/screenshots/install-in-dsh.gif) · [Models and cost](docs/en/ai-and-cost.md)
 
-| Goal | Try this |
-| --- | --- |
-| Check continuity | Enter `/review 1-3 Who has seen the letter? Quote the passages and list the chapter numbers.` Review up to 10 chapters at a time without changing the manuscript. |
-| Revise a passage | Select a paragraph and ask “Show the hesitation through action. Keep the last line.” Choose **Keep** or **Revert** for each edit, then **Confirm review**. |
-| Draft the next chapter | “Start a new chapter called The Visitor. Pick up at the knock on the door. Keep the sender’s identity secret.” Review the proposed chapter before saving it. |
-| Track characters and clues | “Create a character card for the postman and track the red shoelace as foreshadowing.” Review each note change on the task card. |
-| Revisit an earlier draft | The editor saves automatically. Before a major rewrite, go to **More actions → Chapter version history** to take a snapshot you can preview or restore. |
+## Writing and revision
 
-Turn off **Use outlines only** for multi-chapter review. Open **Chapter notes** to check the evidence. If interrupted, choose **Resume review** in the same conversation.
+- **Draft a chapter.** Give the assistant the chapter outline and select the notes it should use.
+- **Revise a passage.** Select text and describe the change. Choose **Keep** or **Revert** for each edit, then **Confirm review**.
+- **Update notes.** Review proposed changes to character profiles, locations, and foreshadowing before applying them.
+- **Save a version.** Prose saves automatically. Save a snapshot under **More actions → Chapter version history** before a major rewrite.
 
 ## Manuscripts, models, and backups
 
 Yanfield stores books and notes locally by default. Go to **Settings → Data → Export backup** to save a `.yanfield` file. [Backup and migration](docs/en/faq.md#data)
 
-The assistant uses models configured in DSH. AI requests send relevant prose and notes to the selected model service and may incur charges. Check important plot details against the manuscript. [Models and cost](docs/en/ai-and-cost.md)
+The assistant uses models configured in DSH. AI requests send relevant prose and notes to the selected model service and may incur charges.
 
 [Website](https://yanfield.com/) · [Releases](https://github.com/ZzimaR/dsh-yanfield/releases) · [Development](docs/en/development.md) · [Writing evaluations](eval/README.en.md)
 

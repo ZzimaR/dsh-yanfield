@@ -8,12 +8,12 @@ export function remapId(value: string, ids: IdMap): string {
 }
 
 const referenceFields = new Set([
-  "id", "novelId", "volumeId", "chapterId", "parentId", "targetId", "plantedChapterId", "payoffChapterId",
+  "id", "novelId", "volumeId", "chapterId", "firstId", "lastId", "parentId", "targetId", "plantedChapterId", "payoffChapterId",
   "sessionId", "messageId", "runId", "previousRunId", "retryRunId", "sourceId", "appliedId", "changeId", "anchorId", "supersededBy",
 ])
 const referenceObjects = new Set([
   "requestContext", "snapshot", "fields", "mentions", "before", "after", "saved", "relations", "changes",
-  "evidence", "references", "replySources", "steps", "targets", "payload", "archive",
+  "audit", "findings", "citations", "reading", "evidence", "references", "replySources", "steps", "targets", "payload", "archive",
   "plan", "failedItems", "review", "chapters", "chapterInsertion", "chapterSplit", "chapterDirectory", "chapterPair", "chapterBatch", "entries", "duplicateIn", "second", "existing", "orderBefore", "orderAfter",
 ])
 

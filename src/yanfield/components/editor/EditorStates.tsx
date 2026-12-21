@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, Feather, Undo2 } from "lucide-react";
 import { Button, EmptyState, Skeleton } from "@/components/ui/kit";

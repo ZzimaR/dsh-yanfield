@@ -25,7 +25,7 @@ import { openSettingsDialog } from "@/components/settings/open";
 import { cn, formatRelativeTime } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import type { UIMessage } from "./types";
-import { ACTION_LABEL, AGENT_TINT_CLASS, agentInitial, isBodyAction } from "./utils";
+import { ACTION_LABEL, agentInitial, isBodyAction } from "./utils";
 import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { AgentRunCard } from "./AgentRunCard";
 import { ThinkingPreview } from "./ThinkingPreview";
@@ -66,7 +66,6 @@ export const ChatMessageView = React.memo(function ChatMessageView({
   className,
 }: ChatMessageViewProps) {
   const tr = useT();
-  const tint = AGENT_TINT_CLASS[agent.tint] ?? AGENT_TINT_CLASS.accent;
 
   /* ---------------- 用户消息 ---------------- */
   if (message.role === "user") {

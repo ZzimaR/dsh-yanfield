@@ -86,8 +86,21 @@ export function isOutputLimitError(error: unknown): boolean {
   return error instanceof ProviderError && error.message === OUTPUT_LIMIT_MESSAGE;
 }
 
+class InvalidToolInputError extends ProviderError {
+  constructor() {
+    super("模型返回的工具参数格式有误，请重试或拆分请求。")
+  }
+}
+
+// Harness may reject a tool call before handing it to the agent. Never propagate
+// the attached arguments (potentially a full manuscript) into logs or chat.
+function harnessFailure(message: string) {
+  if (/tool input is invalid JSON|^Received arguments:/im.test(message)) return new InvalidToolInputError()
+  return new ProviderError(message)
+}
+
 export function isInvalidToolInputError(error: unknown): boolean {
-  return error instanceof ProviderError && /tool input is invalid JSON/i.test(error.message);
+  return error instanceof InvalidToolInputError
 }
 
 const DEFAULT_BASE: Record<ProviderConfig["kind"], string> = {
@@ -591,7 +604,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
           const failure = reason.failure && typeof reason.failure === "object" ? reason.failure as Record<string, unknown> : null;
           const message = typeof failure?.message === "string" ? failure.message : "模型调用失败";
           if (reason.kind === "aborted") throw new DOMException("已停止", "AbortError");
-          throw new ProviderError(message);
+          throw harnessFailure(message)
         }
       }
     }
@@ -602,7 +615,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
       yield* streamHarness({ ...request, thinkingLevel: "default" });
       return;
     }
-    throw new ProviderError(message);
+    throw harnessFailure(message)
   }
   if (outputLimited && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
   if (functionCalls.size) yield { type: "tool-calls", calls: completeToolCalls(functionCalls) };

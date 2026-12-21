@@ -10,7 +10,6 @@ import {
   Button,
   Card,
   ConfirmDialog,
-  EmptyState,
   Input,
   Select,
   Skeleton,
@@ -31,6 +30,7 @@ interface ImportTxtResponse {
 }
 
 interface ImportApplyResponse {
+  novelId: string
   volume: { id: string; title: string };
   chapters: { id: string; title: string }[];
 }
@@ -39,7 +39,7 @@ type TargetMode = "existing" | "new";
 
 const IMPORT_PREVIEW_LIMIT = 8;
 
-export function DataSection({ saveSettings }: { saveSettings: () => Promise<void> }) {
+export function DataSection({ saveSettings, onImported }: { saveSettings: () => Promise<void>; onImported?: () => void }) {
   const tr = useT();
   const router = useRouter();
   const { toast } = useToast();
@@ -55,7 +55,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
   const [importing, setImporting] = React.useState(false);
   const [importError, setImportError] = React.useState<string | null>(null);
 
-  const [targetMode, setTargetMode] = React.useState<TargetMode>("existing");
+  const [targetMode, setTargetMode] = React.useState<TargetMode>("new");
   const [targetNovelId, setTargetNovelId] = React.useState("");
   const [newTitle, setNewTitle] = React.useState("");
   const [volumeTitle, setVolumeTitle] = React.useState("");
@@ -92,6 +92,8 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
       if (!data.chapters || data.chapters.length === 0) throw new Error(tr("没有解析出章节，检查一下文件内容或章节标题格式。"));
       setChapters(data.chapters);
       setFileName(file.name);
+      setTargetMode("new")
+      setNewTitle(file.name.replace(/\.(txt|md)$/i, "").trim().slice(0, 80))
       toast({ title: tr("解析完成"), description: tr("识别到 {count} 章", { count: data.chapters.length }), tone: "success" });
     } catch (cause) {
       setChapters([]);
@@ -108,14 +110,10 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
     setImportError(null);
     try {
       await saveGuard.flush();
-      let novelId = targetNovelId;
-      if (targetMode === "new") {
-        const title = newTitle.trim();
-        const novel = await apiPost<Novel>("/api/novels", { title, genre: "玄幻", synopsis: tr("由《{name}》导入", { name: fileName ?? "TXT" }) });
-        novelId = novel.id;
-      }
-      await apiPost<ImportApplyResponse>("/api/import/apply", {
-        novelId,
+      const { novelId } = await apiPost<ImportApplyResponse>("/api/import/apply", {
+        ...(targetMode === "new"
+          ? { newBook: { title: newTitle.trim(), synopsis: tr("由《{name}》导入", { name: fileName ?? "TXT" }) } }
+          : { novelId: targetNovelId }),
         chapters: chapters.map((chapter) => ({ title: chapter.title, content: chapter.content })),
         locale: getYanfieldLocale(),
         volumeTitle: volumeTitle.trim() || undefined,
@@ -131,6 +129,7 @@ export function DataSection({ saveSettings }: { saveSettings: () => Promise<void
         tone: "success",
       });
       resetImport();
+      onImported?.()
       router.push(`/novel/${novelId}`);
     } catch (cause) {
       setImportError(cause instanceof Error ? cause.message : tr("导入失败，请稍后再试。"));

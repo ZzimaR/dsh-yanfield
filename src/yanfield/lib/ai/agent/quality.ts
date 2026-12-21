@@ -2,6 +2,28 @@ import { stripHtml } from "@/lib/ui/cn"
 import { isChapterOperation, type AgentChange, type DraftCheck } from "./types"
 import { sameFields } from "./schema"
 
+// Approximate targets and hard floors are different contracts. An explicit
+// minimum takes precedence over the tolerance on an approximate target.
+export function lengthGoal(target?: number, floor?: number) {
+  const minimum = floor ?? (target ? Math.ceil(target * 0.85) : undefined)
+  const aim = target ? Math.max(target, floor ?? 0) : undefined
+  const maximum = aim ? Math.floor(aim * 1.15) : undefined
+  function distance(n: number) {
+    if (minimum && n < minimum) return minimum - n
+    if (maximum && n > maximum) return n - maximum
+    return 0
+  }
+  return {
+    minimum, maximum, aim,
+    accepts: (n: number) => distance(n) === 0,
+    prefer(n: number, current: number) {
+      if (!n || !current) return n > current
+      if (floor && (n < floor) !== (current < floor)) return n >= floor
+      return distance(n) < distance(current)
+    },
+  }
+}
+
 // Ignore punctuation and paragraph breaks when comparing adjacent chapter boundaries.
 export function repeatedOpening(previous: string, current: string) {
   const normalize = (text: string) => stripHtml(text).replace(/[\p{P}\s]/gu, "").toLowerCase()

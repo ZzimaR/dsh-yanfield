@@ -5,12 +5,22 @@ import { fileURLToPath } from "node:url"
 const bundle = await build({
   stdin: {
     resolveDir: fileURLToPath(new URL("../src/yanfield/lib/", import.meta.url)),
-    contents: 'export * from "./editor/agent-review"; export * from "./ai/agent/client"; export * from "../app/api/ai/sse"',
+    contents: 'export * from "./archive-coverage"; export * from "./editor/agent-review"; export * from "./ai/agent/client"; export * from "../app/api/ai/sse"',
   },
   bundle: true, platform: "browser", format: "esm", write: false,
 })
-const { reviewUnits, retainReviewChoices, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
+const { archiveCoverage, reviewUnits, retainReviewChoices, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
   await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"))
+
+const coverage = archiveCoverage([{ id: "a" }, { id: "b" }], [
+  { chapterId: null, status: "fresh", conflicts: [] },
+  { chapterId: "removed", status: "stale", conflicts: [] },
+  { chapterId: "a", status: "pending", conflicts: [] },
+])
+assert.equal(coverage.archivedCount, 1)
+assert.equal(coverage.pendingCount, 1)
+assert.deepEqual(coverage.missingChapters, [{ id: "b" }])
+assert.equal(coverage.freshCount + coverage.staleCount, 0)
 
 // Two rewrites of the same paragraph (and two new drafts) share the review unit ID.
 for (const before of ["<p>Old</p>", ""]) {

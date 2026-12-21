@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { ExternalLink, Info, ShieldCheck, Sparkles } from "lucide-react";
 import { PluginUpdateStatus } from "./PluginUpdates";
 import { InkstoneMark } from "@/components/brand/InkstoneMark";

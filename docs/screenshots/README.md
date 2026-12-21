@@ -4,6 +4,10 @@ Screenshots in this directory are used by the READMEs and docs. The `en-*` files
 
 | File | Content |
 | --- | --- |
+| `consistency-report.png` / `en-consistency-report.png` | Expanded source passages and a suggested revision in a three-chapter consistency report |
+| `report-source.png` / `en-report-source.png` | The quoted passage in the writing desk with a shortcut back to the report |
+| `book-search.png` / `en-book-search.png` | Book search reopened at the selected match |
+| `search-position.png` / `en-search-position.png` | The current match and result number above the manuscript |
 | `archive-window.png` | Story archive floating window in the Chinese dark theme |
 | `en-chapter-outline.png` | Chapter outline coverage and pacing indicators in the English light theme |
 | `en-library.png` | Bookshelf in English: book cards, covers, genres, word counts |
@@ -25,6 +29,9 @@ Screenshots in this directory are used by the READMEs and docs. The `en-*` files
 | `task-card.png` | AI task card with candidate prose and field-by-field note changes |
 
 Notes:
+
+- 新版 README 的八张图使用浅色主题，在独立书库中以《雾港来信》和 *The Swallow Key* 实测。两份报告由 DeepSeek Flash 分别生成。图片保留完整的 1440×900 窗口，仅在 README 中限制显示宽度。
+- The eight new README images show the rice-paper theme in an isolated library. DeepSeek Flash reviewed two original examples in separate runs. The full 1440×900 windows are scaled only in the READMEs.
 
 - 官网画廊的六张截图（`workspace.png`、`workspace-dark.png`、`library.png`、`en-editor.png`、`en-editor-dark.png`、`en-library.png`）于 2026-11-17 使用源码构建，在隔离的 DSH 0.2.2-rc.3 示例环境中截取。AI 面板显示离线演示模式。
 - The six writing workspace and shelf screenshots used in the website gallery were recaptured on November 17, 2026 from the source build in an isolated DSH 0.2.2-rc.3 sample environment. The AI panel shows offline demo mode, not a live model response.

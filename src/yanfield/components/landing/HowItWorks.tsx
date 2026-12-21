@@ -1,4 +1,3 @@
-import * as React from "react";
 import { VERSION } from "./constants";
 import { CodeBlock } from "./CodeBlock";
 import { SectionHeading } from "./SectionHeading";

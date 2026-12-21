@@ -8,7 +8,6 @@ import { canonicalPricingModel, currentPricePeriod, pricePeriodLabel } from "@/l
 import { apiGet, useApi } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
 import { DEFAULT_CONTEXT_CONFIG, MAX_CONTEXT_BUDGET, MAX_OUTPUT_TOKENS, type AppSettings, type ContextConfig, type DashboardStats } from "@/lib/types";
-import { cn } from "@/lib/ui/cn";
 import { AiSpendLine } from "@/components/ai/AiSpendLine";
 import { BUDGET_OPTIONS } from "@/components/ai/model-info";
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Bold, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
 import type { Editor } from "@tiptap/react";
+import { onAnchorScroll } from "@/lib/ui/anchor-position";
 import { cn } from "@/lib/ui/cn";
 import type { SelectionInfo } from "@/lib/editor/types";
 import { useT } from "@/lib/i18n";
@@ -32,11 +33,14 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
   const [position, setPosition] = React.useState<ToolbarPosition | null>(null);
 
   React.useEffect(() => {
-    if (!editor || selection.empty) {
+    if (!editor || editor.isDestroyed || selection.empty) {
       setPosition(null);
       return;
     }
-    const domSelection = window.getSelection();
+    // The document can expose a collapsed range at the shadow host.
+    const root = editor.view.root;
+    const domSelection = "getSelection" in root && typeof root.getSelection === "function"
+      ? root.getSelection() : editor.view.dom.ownerDocument.getSelection();
     if (!domSelection || domSelection.rangeCount === 0) {
       setPosition(null);
       return;
@@ -54,15 +58,15 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
 
   // 滚动/窗口变化时隐藏，避免工具条脱离选区
   React.useEffect(() => {
-    if (!position) return;
+    if (!position || !editor || editor.isDestroyed) return;
     const hide = (): void => setPosition(null);
-    window.addEventListener("scroll", hide, true);
+    const stop = onAnchorScroll(editor.view.dom, hide);
     window.addEventListener("resize", hide);
     return () => {
-      window.removeEventListener("scroll", hide, true);
+      stop();
       window.removeEventListener("resize", hide);
     };
-  }, [position]);
+  }, [editor, position]);
 
   if (!position || !editor) return null;
 

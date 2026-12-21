@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { agentTools, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, toolInfo, writeSchema } from "./tools"
+import { agentTools, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
 import type { AgentRequest, EntityKind } from "./types"
 import type { TaskMode } from "./mode"
 
@@ -38,9 +38,25 @@ const limits = {
   plan: { rounds: 20, calls: 50, requests: 20 },
 }
 
+function taskGrant(request: AgentRequest, mode: TaskMode): Grant | undefined {
+  const base = mode === "auto" ? undefined : grants[mode]
+  // Explicit operations have their own target. Free-form revisions must stay
+  // inside the selection even if the model switches tools after a failed edit.
+  if (!request.selection?.trim() || !request.context?.includeSelection || request.context.outlineOnly || request.chapterOperation ||
+      request.writingPreset === "continue" || request.continuesCandidate || (mode !== "auto" && mode !== "revise")) return base
+  const materials = mode === "auto" ? notes([...cardKinds, ...outlineKinds]) : undefined
+  return {
+    kinds: ["chapter", ...(materials?.kinds ?? [])],
+    schemas: {
+      ...materials?.schemas,
+      edit_prose: mode === "auto" ? selectionSchema : selectionSchema.omit({ organizeNotes: true, reviseDependentNotes: true }),
+    },
+  }
+}
+
 export function executionPolicy(request: AgentRequest) {
   const mode = request.taskMode ?? "auto"
-  const grant = mode === "auto" ? undefined : grants[mode]
+  const grant = taskGrant(request, mode)
   const restricted = request.retryFailed || request.context?.outlineOnly
   const tools = agentTools.flatMap(tool => {
     const { name } = tool

@@ -21,7 +21,7 @@ import {
 import { Badge, Button, Card, ConfirmDialog, Sheet, useToast } from "@/components/ui/kit";
 import { apiDelete, notifyDataChanged } from "@/lib/client/api";
 import { useT } from "@/lib/i18n";
-import { ARCHIVE_STATUS_LABEL, type Chapter, type StoryArchive } from "@/lib/types";
+import { ARCHIVE_STATUS_LABEL, FORESHADOW_STATUS_LABEL, type ForeshadowStatus, type Chapter, type StoryArchive } from "@/lib/types";
 import { cn, formatRelativeTime, formatWords } from "@/lib/ui/cn";
 import { PanelCard, stripChapterNumber } from "@/components/outline/form-kit";
 import { extractChapterArchive } from "./extract";
@@ -228,8 +228,8 @@ export function ArchiveDetail({
             {archive.conflicts.map((conflict, index) => (
               <div key={index} className="px-3.5 py-2.5">
                 <div className="flex items-start gap-2">
-                  <Badge tone="danger">{tr("待确认")}</Badge>
-                  <div className="min-w-0">
+                  <Badge tone="danger" className="shrink-0 whitespace-nowrap">{tr("待确认")}</Badge>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="text-[12.5px] font-medium text-ink">{conflict.topic || tr("未命名冲突")}</p>
                     <p className="mt-0.5 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-2">{conflict.detail}</p>
                   </div>
@@ -337,7 +337,9 @@ export function ArchiveDetail({
                 className="inline-flex items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 py-1 text-[11.5px] text-ink-2"
               >
                 {item.title}
-                {item.status ? <span className="text-ink-3">· {item.status}</span> : null}
+                {item.status ? <span className="text-ink-3">· {Object.hasOwn(FORESHADOW_STATUS_LABEL, item.status)
+                  ? tr(FORESHADOW_STATUS_LABEL[item.status as ForeshadowStatus])
+                  : item.status}</span> : null}
               </span>
             ))}
           </div>

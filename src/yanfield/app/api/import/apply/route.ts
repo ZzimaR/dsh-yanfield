@@ -30,8 +30,10 @@ function normalizeDrafts(value: unknown): ImportChapterDraft[] | string {
 
 export const POST = handle(async (request) => {
   const body = await readBody(request);
-  const novelId = requireString(body, "novelId", "novelId");
-  if (!repo.getNovel(novelId)) return notFound("作品不存在");
+  const target = isObject(body.newBook)
+    ? { title: requireString(body.newBook, "title", "作品标题"), synopsis: optionalString(body.newBook, "synopsis") }
+    : requireString(body, "novelId", "novelId")
+  if (typeof target === "string" && !repo.getNovel(target)) return notFound("作品不存在")
 
   const drafts = normalizeDrafts(body.chapters);
   if (typeof drafts === "string") return bad(drafts);
@@ -40,6 +42,7 @@ export const POST = handle(async (request) => {
   const volumeTitle = optionalString(body, "volumeTitle")?.trim() || (body.locale === "en" ? "Imported chapters" : "导入章节")
   try {
     return tx(() => {
+      const novelId = typeof target === "string" ? target : repo.createNovel(target).id
       const volume = repo.createVolume(novelId, { title: volumeTitle });
 
       const chapters = drafts.map((draft) => {
@@ -48,7 +51,7 @@ export const POST = handle(async (request) => {
         return repo.updateChapter(chapter.id, { wordCount: countWords(content) });
       });
 
-      return ok({ volume, chapters }, { status: 201 });
+      return ok({ novelId, volume, chapters }, { status: 201 });
     })
   } catch (error) {
     if (error instanceof ApiError) throw error

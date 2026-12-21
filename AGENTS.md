@@ -73,6 +73,12 @@ npm test           # build + check + smoke (use this before handing work back)
 - When patching files with Python, always write `newline="\n"`. Python text mode otherwise flips files to CRLF and creates huge diffs.
 - Keep pure helpers free of `node:sqlite`/server imports, or the browser bundle fails with `Could not resolve "node:sqlite"`.
 
+### 4.1 Real-host acceptance
+
+Run the [browser and writing workflow checklist](docs/en/acceptance.md) before handing off product changes. After building, run `python scripts/dsh-browser.py` against an installed DSH web profile. Verify the sidebar, successful shelf request, page content, editing and persistence. Repeat on each supported host version being evaluated, especially after a DSH upgrade. Report the exact versions tested.
+
+Exercise a real short story and a coherent long manuscript of tens of thousands of words through the browser and actual model. Populate and update all material types, then continue, revise, review, save and reopen the work. Verify persisted values and unchanged content outside the requested scope. Use isolated copies of authorized manuscripts. Keep manuscripts, credentials, screenshots and run logs local. Report omissions and failures separately from passing checks. Preserve deterministic regression tests for each defect without encoding story details into production logic.
+
 ## 5. Engineering rules
 
 ### 5.1 TypeScript and React

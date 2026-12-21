@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { volumeName } from "@/lib/editor/volume-label"
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -8,7 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
-  History,
+  History, Search, ListChecks,
   Maximize2,
   Minimize2,
   Moon,
@@ -48,6 +48,8 @@ interface EditorHeaderProps {
   onOverview: () => void;
   onSave: () => void;
   canSave: boolean;
+  onAudit: () => void
+  onBookSearch: () => void
   onOpenHistory?: () => void;
   /** 返回按钮的去向，例如「返回概览」 */
   backLabel?: string;
@@ -85,6 +87,8 @@ export function EditorHeader({
   onOverview,
   onSave,
   canSave,
+  onAudit,
+  onBookSearch,
   onOpenHistory,
   backLabel,
   onToggleLeft,
@@ -101,6 +105,8 @@ export function EditorHeader({
   const tr = useT();
   const backText = tr(backLabel ?? "返回概览");
   const moreItems: DropdownItem[] = [
+    { label: tr("全书搜索"), hint: "Ctrl ⇧ F", icon: <Search className="size-3.5" />, onSelect: onBookSearch },
+    { label: tr("一致性检查"), icon: <ListChecks className="size-3.5" />, onSelect: onAudit },
     ...(onOpenHistory ? [{ label: tr("章节版本历史"), icon: <History className="size-3.5" />, onSelect: onOpenHistory }] : []),
     { label: tr("作品概览"), icon: <BookOpen className="size-3.5" />, onSelect: onOverview },
     { separator: true },
@@ -144,7 +150,7 @@ export function EditorHeader({
               </span>
             )}
             <span className="hidden max-w-[110px] truncate text-ink-3 @min-[880px]/editor-header:block" title={volumeTitle}>
-              {volumeTitle}
+              {volumePosition === undefined ? volumeTitle : volumeName(volumeTitle)}
             </span>
           </>
         ) : null}
@@ -197,6 +203,11 @@ export function EditorHeader({
           <SaveButton onSave={onSave} saving={saveState === "saving"} disabled={!canSave} />
         </>}
 
+        <Tooltip label={tr("全书搜索")}>
+          <IconButton label={tr("全书搜索")} onClick={onBookSearch} className="hidden @min-[540px]/editor-header:inline-flex">
+            <Search className="size-4" />
+          </IconButton>
+        </Tooltip>
         <Tooltip label={tr("更多")}>
             <Dropdown
               align="end"

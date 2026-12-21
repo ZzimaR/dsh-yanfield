@@ -190,7 +190,7 @@ export function seedDemo(): Novel {
     return volume;
   });
 
-  const chapters = DEMO_CHAPTERS.map((ch, i) => {
+  const chapters = DEMO_CHAPTERS.map((ch) => {
     const volume = volumes[ch.volumeIndex] ?? volumes[0];
     const chapter = repo.createChapter(novel.id, {
       title: ch.title,

@@ -15,16 +15,14 @@ import {
   Check,
   ChevronDown,
   Gauge,
-  MessageCircle,
   Palette,
-  PenLine,
   Send,
   Sparkles,
   Square,
   UserCog,
   X,
 } from "lucide-react";
-import { Button, Dropdown, IconButton, Kbd, Segmented, type DropdownItem } from "@/components/ui/kit";
+import { Button, Dropdown, IconButton, type DropdownItem } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import type { ChapterOperation } from "@/lib/ai/agent/chapter-tool";
@@ -37,6 +35,7 @@ import { MentionPicker } from "./MentionPicker";
 export interface ChatComposerProps {
   value: string;
   onChange: (value: string) => void;
+  taskMenu?: React.ReactNode
   mode: PanelMode;
   onModeChange: (mode: PanelMode) => void;
   mentions: MentionRef[];
@@ -73,16 +72,11 @@ export interface ChatComposerProps {
   className?: string;
 }
 
-const MODE_OPTIONS = [
-  { value: "chat", label: "对话", icon: <MessageCircle className="size-3" /> },
-  { value: "draft", label: "起草", icon: <PenLine className="size-3" /> },
-  { value: "skill", label: "技能", icon: <Sparkles className="size-3" /> },
-];
-
 export function ChatComposer({
   value,
   onChange,
   mode,
+  taskMenu,
   onModeChange,
   mentions,
   onMentionsChange,
@@ -392,6 +386,7 @@ export function ChatComposer({
         ) : null}
         <div className="mb-1 flex items-center justify-between gap-2">
           <button type="button" className="flex items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-ink-3 transition-colors hover:text-jade" onClick={()=>handleModeChange(mode==="skill"?"chat":"skill")} aria-expanded={mode==="skill"}><Sparkles className="size-3"/>{tr("技能")}</button>
+          {taskMenu}
           {selectionLength > 0 ? (
             <span className="min-w-0 truncate text-[10.5px] text-jade" title={selectionText}>
               {tr("将引用选中正文 · {count} 字", { count: selectionLength })}

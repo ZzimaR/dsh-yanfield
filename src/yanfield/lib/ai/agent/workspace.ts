@@ -1,3 +1,5 @@
+import { reviewChapterOrder } from "@/lib/editor/chapter-label"
+import { occurrences, passage, type Passage } from "@/lib/editor/passage"
 import * as repo from "@/lib/repo"
 import { stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-error"
@@ -8,7 +10,7 @@ import { chapterReadPage, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { indexProse } from "./prose-edit"
 import { patchSchemas } from "./schema"
 import { visibleEntity } from "./store"
-import { ENTITY_LABEL, isChapterOperation, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
+import { ENTITY_LABEL, isChapterOperation, type ChapterInsertion, type AgentRequest, type AgentRun, type EntityKind, type Fields } from "./types"
 import type { ContextConfig, Novel } from "@/lib/types"
 import type { z } from "zod"
 import { cardKinds, type readSchema, type searchSchema } from "./tools"
@@ -29,7 +31,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   const observed = new Map<string, Fields | null>()
   const materials = new Map<string, unknown>()
   const chapterPages = new Map<string, number>()
-  const readBodies = new Map<string, { content: string; ranges: [number, number][] }>()
+  const readBodies = new Map<string, { content: string; title: string; updatedAt?: string; ranges: [number, number][] }>()
   const visibleKinds: Partial<Record<EntityKind, boolean>> = {
     character: config.includeCharacters, world: config.includeWorld, location: config.includeWorld,
     foreshadow: config.includeForeshadows, outline: config.includeNovelOutline,
@@ -53,6 +55,30 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return run.changes.find(change => change.kind === "chapter" && change.targetId === id &&
       change.state === "pending" && !isChapterOperation(change) && !change.op && typeof change.after.content === "string")
   }
+  // Project the same reading order the author will see after accepting the
+  // drafts. A new chapter has no database ID until then.
+  function writingPosition(id: string | null, volumeId: string | null, insertion?: ChapterInsertion) {
+    const drafts = run.changes.filter(c => c.kind === "chapter" && !c.targetId && c.state === "pending"
+      && !isChapterOperation(c) && typeof c.after.content === "string")
+    if (!id) {
+      drafts.push({
+        id: "", kind: "chapter", targetId: null, title: "", state: "pending",
+        before: null, after: { volumeId }, chapterInsertion: insertion,
+      })
+    }
+    const groups = new Map<string | null, string[]>(volumes.map(v => [v.id, []]))
+    groups.set(null, [])
+    for (const { chapter } of chapters) groups.get(chapter.volumeId)?.push(chapter.id)
+    for (const draft of drafts) {
+      if (!draft.chapterInsertion) groups.get(typeof draft.after.volumeId === "string" ? draft.after.volumeId : null)?.push(draft.id)
+    }
+    const order = reviewChapterOrder([...groups.values()].flat(), drafts)
+    const index = order.indexOf(id ?? "")
+    const preceding = order[index - 1]
+    const previous = preceding ? pendingProse(preceding) ?? drafts.find(c => c.id === preceding) : undefined
+    return { index, previous, later: index < 0 ? [] : order.slice(index + 1) }
+  }
+
   function chapterDraft(id: string): Fields | undefined {
     const batchEntry = run.changes.find(change => change.state === "pending" &&
       change.chapterBatch?.entries.some(entry => entry.before.id === id))
@@ -102,7 +128,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       (!("aiVisible" in row) || isAiVisibleAtChapter(row, chapterIndex, mentioned(kind, row.id))))
   }
 
-  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>) {
+  function searchText({ match, query, offset, limit }: z.infer<typeof searchSchema>, throughChapter: number) {
     if (config.outlineOnly) throw new Error("仅章纲模式下无法读取或修改此类资料")
     const term = query?.trim() ?? ""
     if (!term || term.length > 120) throw new Error("请输入 1 到 120 个字符的检索词")
@@ -120,7 +146,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         return
       }
       // Batch reads while preserving manuscript order across volumes.
-      const end = chapterIndex ?? chapters.length
+      const end = throughChapter
       for (let i = 0; i < end; i += 32) {
         const batch = directory.slice(i, Math.min(end, i + 32))
         const rows = new Map(repo.getChaptersByIds(batch.map(c => c.id)).map(c => [c.id, c]))
@@ -132,6 +158,34 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
           yield { id, content: text, offsets }
         }
       }
+    }
+    if (match === "chapters") {
+      const hits = []
+      const pageSize = Math.min(limit, 20)
+      let total = 0
+      let occurrencesFound = 0
+      for (const { id, content, offsets } of sources()) {
+        let count = 0
+        for (const _ of occurrences(content, term)) count++
+        if (!count) continue
+        occurrencesFound += count
+        if (total++ < offset || hits.length >= pageSize) continue
+        const at = content.indexOf(term)
+        const chapter = chapterPositions.get(id)!
+        hits.push({ id, chapterNumber: chapter.chapterNumber, title: chapter.title.slice(0, 48),
+          count, at: offsets?.[at].from ?? at, snippet: content.slice(Math.max(0, at - 32), at + term.length + 32) })
+      }
+      // Keep counts literal. Shared aliases can refer to unrelated people.
+      const otherNames = new Set<string>()
+      for (const card of cards("character")) {
+        if (!("aliases" in card) || !("name" in card)) continue
+        const names = [card.name, ...card.aliases]
+        if (names.includes(term)) for (const name of names) {
+          if (name !== term && name.length <= 120) otherNames.add(name)
+        }
+      }
+      return { hits, total, occurrencesFound, literal: term, relatedNames: [...otherNames].slice(0, 10),
+        nextOffset: offset + hits.length < total ? offset + hits.length : null }
     }
     const hits = []
     let skipped = 0
@@ -145,20 +199,57 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return { hits, nextOffset: null }
   }
 
+  // A quote must be wholly inside a page the assistant actually read.
+  // Pending text can inform the assistant, but never links to saved prose.
+  const checked = new Set<string>()
   function verifyQuotes(quotes: string[]) {
-    const pages = Array.from(readBodies, ([id, { content, ranges }]) => ({
-      id, excerpts: ranges.map(([from, to]) => stripHtml(content.slice(from, to))),
-    }))
+    for (const quote of quotes) if (checked.size < 40) checked.add(quote)
     return quotes.map((quote, index) => ({
-      index, chapters: pages.filter(page => page.excerpts.some(text => text.includes(quote))).slice(0, 6).map(p => p.id),
+      index, chapters: [...readBodies].filter(([, page]) =>
+        page.ranges.some(([from, to]) => stripHtml(page.content.slice(from, to)).includes(quote))
+      ).slice(0, 6).map(([id]) => id),
     }))
+  }
+
+  function collectCitations(reply: string) {
+    const quotes = new Set<string>()
+    for (const quote of checked) if (reply.includes(quote)) quotes.add(quote)
+    for (const match of reply.matchAll(/(?:^>\s*([^\n]+)|[“「"]([^”」"\n]{4,360})[”」"])/gm)) {
+      const quote = (match[1] ?? match[2]).trim()
+      if (quote.length <= 360) quotes.add(quote)
+      if (quotes.size >= 40) break
+    }
+    const citations: Passage[] = []
+    run.reading = []
+    for (const [id, page] of readBodies) {
+      if (!page.updatedAt) continue
+      const { content, ranges, title, updatedAt } = page
+      if (!ranges.some(([from, to]) => to > from)) continue
+      run.reading.push({ chapterId: id, title, ranges, complete: ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === content.length })
+      if (!quotes.size || citations.length >= 24) continue
+      const { text, offsets } = indexProse(content)
+      for (const quote of quotes) {
+        for (const hit of occurrences(text, quote)) {
+          if (!ranges.some(([start, end]) => start <= offsets[hit.at].from && end >= offsets[hit.at + quote.length - 1].to)) continue
+          citations.push(passage({ id, title, updatedAt }, text, quote, hit))
+          break
+        }
+        if (citations.length >= 24) break
+      }
+    }
+    if (citations.length) run.citations = citations
   }
 
   function search(args: z.infer<typeof searchSchema>) {
     const { kind, query, match, offset, limit } = args
-    if (match === "content" || match === "author-history") {
-      if (match === "content" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
-      return { match, ...searchText(args) }
+    if (match === "chapters" || match === "content" || match === "author-history") {
+      if (match !== "author-history" && kind && kind !== "chapter") throw new Error("正文检索请选择章节")
+      const throughChapter = args.scope === "book" ? chapters.length : chapterIndex ?? chapters.length
+      const result = searchText(args, throughChapter)
+      if (match === "author-history") return { match, ...result }
+      const scope = { throughChapter, totalChapters: chapters.length }
+      if (!run.searchScope || throughChapter > run.searchScope.throughChapter) run.searchScope = scope
+      return { match, ...scope, ...(throughChapter < chapters.length && { unsearchedFromChapter: throughChapter + 1 }), ...result }
     }
     if (!kind && !query?.trim()) {
       const current = chapters.find(entry => entry.chapter.id === run.chapterId)
@@ -268,12 +359,14 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
       const ordered = [...ranges, [start, start + String(page.content).length] as [number, number]].sort((a, b) => a[0] - b[0])
       const joined: [number, number][] = []
       for (const [from, to] of ordered) {
+        if (from === to) continue
         const last = joined.at(-1)
         if (last && from <= last[1]) last[1] = Math.max(last[1], to)
         else joined.push([from, to])
       }
       const readThrough = joined[0]?.[0] === 0 ? joined[0][1] : 0
-      readBodies.set(id, { content, ranges: joined })
+      readBodies.set(id, { content, title: String(row.title ?? ""), ranges: joined,
+        updatedAt: source === "saved" && typeof row.updatedAt === "string" ? row.updatedAt : undefined })
       chapterPages.set(id, readThrough)
       const key = `chapter:${id}`
       if (!candidate("chapter", id)) {
@@ -294,7 +387,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

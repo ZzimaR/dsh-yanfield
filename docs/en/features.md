@@ -54,7 +54,7 @@ Writing features:
 
 ## 5. Import and export
 
-- **Import TXT**: detects headings such as "Chapter 12", "Chapter Twelve", "Chapter IV", "Volume Two: The Sea", "Prologue" and "Epilogue" (Chinese 第X章 / 卷 and `1、` numbering also work), previews the chapters, then writes them; about 2000 chapters per import.
+- **Import TXT** defaults to a new book named after the file. You can also append to an existing book. It detects headings such as "Chapter 12", "Chapter Twelve", "Chapter IV", "Volume Two: The Sea", "Prologue" and "Epilogue" (Chinese 第X章 / 卷 and `1、` numbering also work), previews the chapters, then writes them; about 2000 chapters per import.
 - **Export**: whole novel or a single chapter as Markdown / TXT.
 - **Export backup**: in Settings → Data, export one, several, or all books. Book backups include outlines, story notes and their order, archives, conversations, and pending changes. A full backup also includes global settings, presets, model service configuration, and writing statistics. Set a password to transfer API keys stored in Yanfield.
 - **Import backup**: preview the file and select books to import as copies. A full backup can also replace your current library and settings. Yanfield saves a database snapshot in the data folder before replacing them.
@@ -69,11 +69,25 @@ Long conversations prioritize the latest 10 messages and, when space permits, up
 
 Open **Activity log → Usage for this attempt** to inspect model requests, tool calls, repeated reads, history compression, input size, and elapsed time. After a retry, these figures cover the latest attempt. Message usage shows costs and any cache information the model reports.
 
-The selector above the composer defaults to **Automatic tool selection**. For strict limits, choose a task mode before sending. **Research (read-only)** and **Review (read-only)** allow lookup, reading, and verification only. **Continue or draft a new chapter** allows appending text and creating chapters. **Revise existing prose** allows local edits and rewrites. **Organize story cards** and **Plan outlines and chapters** limit proposals to the corresponding notes. Switch back to automatic mode for chapter operations such as moving or deleting chapters.
+Describe the task in **Collaborate**, the default mode. Choose **Read only** for questions or open **Advanced modes** to limit proposals. **Research (read-only)** and **Review (read-only)** allow lookup, reading, and verification only. **Continue or draft a new chapter** allows appending text and creating chapters. **Revise existing prose** allows local edits and rewrites. **Organize story cards** and **Plan outlines and chapters** limit proposals to the corresponding notes. Switch back to automatic mode for chapter operations such as moving or deleting chapters.
 
 Retries use the original task mode. Cross-chapter reviews resume from completed chapters and reread chapters that changed. If prose generation stops after identifying a target, you can retry that item. Retrying failed items checks recorded target versions and retained proposals first. Start a new task if a conflict occurs.
 
 Try “When does the ferry leave? Quote two earlier passages” or “The bus now leaves half an hour later. Check the timeline.” The assistant can search saved prose through the current chapter (the whole book if no chapter is selected), look up your recent messages in this conversation, check quotes against passages it has read, and shift clock times. It chooses tools as needed. A search snippet covers only part of a chapter. Time calculations alone cannot determine which events should move together. You still review prose changes before saving them.
+
+### Find passages and check continuity
+
+Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
+
+Click the search term and result number above the prose to return to the selected match with the same filters and scroll position. Click **Refresh** after editing the manuscript.
+
+The assistant can group text matches and snippets by chapter. Prose searches cover chapters through the current one. You can also ask the assistant to search the entire book. Chat shows progress as a consistency check reads, compares, and verifies passages. Choose **View report** to read the findings and suggested revisions. Expand **Source** and select a quotation to open the passage. Select **Back to report** above the prose to return to the finding with the last quotation highlighted. **Back to reading** takes you to your previous position in the manuscript. Reopen the report from the same message to return to your place. After reopening the editor, go to **More actions → Consistency check → Recent reports** to see up to 10 completed reports from saved chats for this book without running the model again. Find older reports in **Chat History**.
+
+In **More actions → Consistency check**, choose a chapter, volume, range, or the whole book. Select topics and optionally add a specific question. Turn off **Use outlines only** and review the estimated requests and cost before starting. The assistant reads saved prose one chapter at a time, compares up to eight chapters per batch, and carries key facts forward. When a batch yields potential issues, an additional pass checks excerpts from the manuscript to discard or downgrade unsupported findings. You can resume interrupted checks. Condensed notes can omit details, so recheck critical scenes in a smaller range.
+
+Expand a finding to inspect its sources and mark it intentional, ignored, or resolved. **Prepare revision request** shows the target chapter in the composer and ignores unrelated editor selections. If you have unsent text, you can confirm or cancel replacing it. Only the indicated chapter can receive revision proposals. Run the check again if the source changes. Review proposed changes before keeping them.
+
+An invalid review response can trigger one automatic retry within your budget, which may increase costs. Each batch verifies up to eight findings. The report shows how many additional findings were left unverified.
 
 ### Multi-chapter review
 
@@ -85,7 +99,9 @@ The assistant uses one model call per nonempty saved chapter and one final call 
 
 - Name the deliverables and counts, for example “Create two characters and update the story outline.” The checklist counts recognized types and quantities. Review the proposals yourself for intent and writing quality.
 - **Retry failed items** keeps existing proposals and the task budget. It is available for failed material or prose operations with identifiable targets. Handle unattempted work, deletions, chapter organization, and unidentified failures separately.
-- Drafts show the generated word count. Checks flag shortfalls against a minimum, new repeated paragraphs, added forbidden terms, and missing text from explicit instructions such as ‘keep "the old harbor"’. Writing and multi-chapter review can use relevant character states, timelines, and foreshadowing within context settings and budget. Verify any conflicts the model flags.
+- With enough context, the assistant can read longer chapters in one pass. Smaller budgets use shorter pages.
+- When drafting several new chapters in one task, the assistant uses volume and insertion order to pass the preceding draft’s ending to the next chapter. This handoff excludes prose when **Use outlines only** is on.
+- Continuations and full rewrites distinguish approximate targets from explicit minimums. When the context budget permits, the writer can adjust the draft once based on its measured length. If a response exceeds the chapter limit, generation stops without staging the partial text. Completed drafts remain available for review. Drafts show the generated word count. Checks flag length deviations, new repeated paragraphs, added forbidden terms, and missing text from explicit instructions such as ‘keep "the old harbor"’. Writing and multi-chapter review can use relevant character states, timelines, and foreshadowing within context settings and budget. Verify any conflicts the model flags.
 - When drafting consecutive empty chapters, the assistant checks the opening against the preceding draft for repeated text. If it detects headings from other chapters, it retries once and withholds a draft that still mixes chapters.
 - **Keep editing** carries forward brief instructions from up to three earlier turns and pending proposal details. The latest request takes priority. Up to three earlier prose drafts are available for the same base text. Expand **Compare earlier draft** and select **Switch to this draft**. The manuscript stays unchanged until you apply the proposal.
 - Under **Settings → AI & context**, set **Tokens per task** and **Estimated cost per task**. Both default to 0 for unlimited use. The assistant checks before each call. A cost limit blocks calls when pricing is unavailable. Resuming a review or retrying failed items counts toward the same budget. Regenerating starts a new budget. The actual bill can differ from estimates.
@@ -161,6 +177,7 @@ When prose is selected, a revision replaces only the selected text in the curren
 | `Alt + J` | Focus the AI input |
 | `Ctrl / ⌘ + K` | Quick jump (chapters / characters / settings / archives / tabs) |
 | `Ctrl / ⌘ + F` | Find in chapter |
+| `Ctrl / ⌘ + Shift + F` | Search book |
 | `Enter` | Send AI message |
 | `Shift + Enter` | Newline in the AI input |
 | `Esc` | Close overlay / leave immersive mode |

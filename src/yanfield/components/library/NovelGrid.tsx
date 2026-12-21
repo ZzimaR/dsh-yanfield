@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { Skeleton } from "@/components/ui/kit";
 import { NovelCard } from "./NovelCard";
 import type { NovelListItem } from "./types";

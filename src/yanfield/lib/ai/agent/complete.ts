@@ -50,9 +50,11 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
     const requested = config.maxTokens || undefined
     const modelLimit = target.provider.models.find(item => item.id === target.model)?.maxOutputTokens
     const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested
+    const call = new AbortController()
+    const callSignal = signal ? AbortSignal.any([signal, call.signal]) : call.signal
     try {
       for await (const chunk of streamCompletion({
-        provider: target.provider, model: target.model, messages: input, maxTokens, signal, tools,
+        provider: target.provider, model: target.model, messages: input, maxTokens, signal: callSignal, tools,
         temperature: options.temperature ?? 0.4, thinkingLevel, disableThinking: !deepThinking,
         outputFormat: options.structured && target.provider.kind === "deepseek" ? "json" : undefined,
       })) {
@@ -67,6 +69,7 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
       if (isOutputLimitError(error) && maxTokens) outputTokens = maxTokens
       throw error
     } finally {
+      call.abort()
       const inputUsed = usage?.promptTokens ?? prompt
       const outputUsed = usage?.completionTokens ?? outputTokens
       spent.calls++

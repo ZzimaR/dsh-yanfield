@@ -123,6 +123,20 @@ export function retireCandidates(runId: string, previous: AgentRun, retiredIds: 
   saveRun(current);
   return current;
 }
+// Keep archived reports discoverable without loading unrelated chats or manuscripts.
+export function recentAudits(novelId: string) {
+  return all<{ id: string; createdAt: string; request: string; count: number }>(`
+    SELECT r.id, r.created_at AS createdAt, json_extract(r.data, '$.request') AS request,
+           json_array_length(r.data, '$.audit.findings') AS count
+    FROM agent_runs r
+    JOIN chat_messages m ON m.id = json_extract(r.data, '$.messageId')
+    JOIN chat_sessions s ON s.id = m.session_id AND s.novel_id = r.novel_id
+    WHERE r.novel_id = ? AND json_extract(r.data, '$.review.finished') = 1
+      AND json_type(r.data, '$.audit.findings') = 'array'
+    ORDER BY r.created_at DESC LIMIT 10
+  `, [novelId])
+}
+
 export function listRuns(novelId: string): AgentRun[] {
   return all<{data:string}>("SELECT data FROM agent_runs WHERE novel_id=? ORDER BY created_at DESC LIMIT 30",[novelId]).map(r=>JSON.parse(r.data));
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { Focus, Type } from "lucide-react";
 import { IconButton, Kbd, Tooltip } from "@/components/ui/kit";
 import { cn, formatWords } from "@/lib/ui/cn";

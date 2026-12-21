@@ -1,3 +1,4 @@
+import { decisions } from "@/lib/ai/agent/audit-types"
 import { rememberDraft } from "@/lib/ai/agent/quality"
 import { isChapterOperation } from "@/lib/ai/agent/types"
 import { validatePatch } from "@/lib/ai/agent/schema"
@@ -18,6 +19,15 @@ export const PATCH=handle<{id:string}>(async(request,{params})=>{
   const body=await readBody(request),value=getRun(params.id);
   if(typeof body.novelId!=="string"||value.novelId!==body.novelId)throw new ApiError("任务不属于该作品",404);
   if(value.status==="running") throw new ApiError("任务仍在运行",409);
+  if (body.op === "finding") {
+    const issue = value.audit?.findings.find(item => item.id === body.findingId)
+    const decision = decisions.find(item => item === body.decision)
+    if (!issue || !decision || !value.review?.finished) throw new ApiError("检查项无效", 400)
+    if (value.updatedAt !== body.expectedUpdatedAt) throw new ApiError("候选版本已变化，请刷新后重试", 409)
+    issue.decision = decision
+    saveRun(value)
+    return ok(value)
+  }
   if(body.op!=="reject" && body.op!=="restore-version") throw new ApiError("不支持的操作",400);
   const change=value.changes.find(c=>c.id===body.changeId);
   if(!change||change.state!=="pending") throw new ApiError("待确认改动不存在",409);

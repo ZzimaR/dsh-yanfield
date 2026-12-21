@@ -51,6 +51,7 @@ export interface ChapterInsertion {
 export interface DraftCheck {
   generated: number
   minimum?: number
+  maximum?: number
   duplicate?: string
   repeatedOpening?: string
   forbidden: string[]
@@ -100,6 +101,7 @@ export interface AgentDiagnostic {
   issues:{path:string;code:string;message:string}[];
   responsePreview:string;responseTail?:string;createdAt:string;
 }
+export const MAX_CHAPTER_WORDS = 8000
 export const MAX_TASK_CHAPTERS = 10
 
 export interface TaskGoal {
@@ -117,6 +119,10 @@ export interface FailedItem {
   mode?: string
 }
 export interface AgentRun {
+  audit?: import("./audit-types").AuditReport
+  citations?: import("@/lib/editor/passage").Passage[]
+  searchScope?: { throughChapter: number; totalChapters: number }
+  reading?: { chapterId: string; title: string; complete: boolean; ranges: [number, number][] }[]
   metrics?: {
     requests: number
     peakInput: number
@@ -130,7 +136,7 @@ export interface AgentRun {
   failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
+  requestContext?: Pick<AgentRequest, "revision" | "audit" | "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
   status: "running" | "ready" | "partial" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -145,9 +151,10 @@ export interface AgentRun {
   requirements?: string[]
   spending?: { tokens: number; cny: number; calls: number }
   review?: {
+    phase?: "reading" | "comparing" | "verifying"
     from: number
     to: number
-    chapters: { chapterId: string; updatedAt: string; title: string; note?: string }[]
+    chapters: { chapterId: string; updatedAt: string; title: string; note?: string; anchors?: number[] }[]
     finished?: boolean
   }
   ownerPid?: number
@@ -158,6 +165,8 @@ export interface AgentRun {
   preview: string; createdAt: string; updatedAt: string;
 }
 export interface AgentRequest {
+  revision?: Pick<import("@/lib/editor/passage").Passage, "chapterId" | "updatedAt">
+  audit?: import("./audit-types").AuditRequest
   taskMode?: import("./mode").TaskMode
   novelId: string; chapterId?: string | null; message: string;
   sessionId?:string; agentId?:import("@/lib/types").AgentId;

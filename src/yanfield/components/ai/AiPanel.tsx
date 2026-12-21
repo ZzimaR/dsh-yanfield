@@ -19,19 +19,19 @@ import { localizedAgentName } from "@/lib/ai/agent-display";
 import Link from "next/link";
 import { Check, CircleAlert, Cpu, MessagesSquare, Plus, Settings2, X } from "lucide-react";
 import { DiffReview } from "@/components/diff/DiffReview";
-import { modeLabels, taskModes, type TaskMode } from "@/lib/ai/agent/mode"
-import { Button, Select, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
+import { TaskModeMenu } from "./TaskModeMenu"
+import type { TaskMode } from "@/lib/ai/agent/mode"
+import { Button, ConfirmDialog, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
 import { ApiError } from "@/lib/client/api";
-import { textToInsertHtml, useEditorBridge, type EditorBridge } from "@/lib/editor/bridge";
+import { textToInsertHtml, useEditorBridge } from "@/lib/editor/bridge";
 import { chapterPosition } from "@/lib/editor/chapter-label";
 import { HAND_OFF_EVENT, takeHandOff, type HandOffDetail } from "@/lib/editor/hand-off";
 import type {
   AgentId,
   AiAction,
   AppSettings,
-  Chapter,
   ChatSession,
   ContextConfig,
   DashboardStats,
@@ -39,7 +39,7 @@ import type {
 } from "@/lib/types";
 import { useMediaQuery } from "@/lib/ui/hooks";
 import { readSession, writeSession } from "@/lib/ui/session-cache";
-import { cn, stripHtml, truncate } from "@/lib/ui/cn";
+import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { ActionReview } from "./ActionReview";
 import { AgentPicker } from "./AgentPicker";
@@ -57,7 +57,7 @@ import { broadcastRun, requestAutoReview } from "@/lib/ai/agent/client";
 import { ModelPicker } from "./ModelPicker";
 import { WelcomePanel } from "./WelcomePanel";
 import { MAX_SESSION_TABS, useAiChat } from "./use-ai-chat";
-import type { AgentRequestContext, ChatExtras, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
+import type { AgentRequestContext, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
 import {
   ACTION_LABEL,
   AGENT_TINT_CLASS,
@@ -154,6 +154,7 @@ export interface AiPanelProps {
 }
 
 type ComposerTarget =
+  | { kind: "revision"; chapterId: string; updatedAt: string; title: string }
   | { kind: "candidate"; runId: string }
   | { kind: "operation"; operation: NonNullable<AgentRequest["chapterOperation"]> };
 
@@ -323,7 +324,9 @@ export function AiPanel({
     writeSession(draftsKey, drafts);
   }, [draftsKey, drafts]);
   const [referenceSnapshots,setReferenceSnapshots]=React.useState<Record<string,HandOffDetail["snapshot"]>>({});
-  const [taskMode, setTaskMode] = React.useState<TaskMode>("auto")
+  const [taskModes, setTaskModes] = React.useState<Record<string, TaskMode>>({})
+  const taskMode = taskModes[activeKey] ?? "auto"
+  const setTaskMode = (value: TaskMode) => setTaskModes(prev => ({ ...prev, [activeKey]: value }))
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
   const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;targetChapterId?:string } | null>(null);
@@ -395,11 +398,43 @@ export function AiPanel({
     openSettingsDialog("agents");
   }, []);
 
+  const [pendingRevision, setPendingRevision] = React.useState<HandOffDetail>()
+  const prepareRevision = React.useCallback((detail: HandOffDetail) => {
+    if (!detail.revision) return
+    const { chapterId, updatedAt, title } = detail.revision
+    setTargets(prev => ({ ...prev, [activeKey]: { kind: "revision", chapterId, updatedAt, title } }))
+    setDraft(detail.prompt)
+    setMentions(detail.reference ? [detail.reference] : [])
+    setReferenceSnapshots(prev => ({ ...prev, [activeKey]: undefined }))
+    setTask(null)
+    setPendingRevision(undefined)
+    setMode("chat")
+    setFocusSignal(value => value + 1)
+  }, [activeKey, setDraft, setMentions])
+
+  React.useEffect(() => setPendingRevision(undefined), [activeKey])
+
   React.useEffect(() => {
     const apply = () => {
       const detail: HandOffDetail | null = takeHandOff();
       if (!detail) return;
+      if (detail.audit) {
+        if (chatRef.current.streaming || sendingRef.current) {
+          toast({ title: tr("任务仍在运行"), tone: "error" })
+          return
+        }
+        void sendAgentRef.current(detail.prompt, undefined, null, false, detail.audit)
+        return
+      }
+      if (detail.revision) {
+        if (draft.trim()) setPendingRevision(detail)
+        else prepareRevision(detail)
+        return
+      }
       if(detail.referenceOnly) {
+        if (detail.prompt) {
+          setDrafts(prev => ({ ...prev, [activeKey]: [prev[activeKey] ?? draft, detail.prompt].filter(Boolean).join("\n") }))
+        }
         setReferenceSnapshots(prev=>({...prev,[activeKey]:detail.snapshot}));
         setMentionMap(prev=>({...prev,[activeKey]:detail.reference?[...(prev[activeKey]??[]).filter(m=>m.type!==detail.reference!.type||m.id!==detail.reference!.id),detail.reference]:prev[activeKey]??[]}));
         setTask(detail.reference?null:{id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot});
@@ -415,7 +450,7 @@ export function AiPanel({
     apply();
     window.addEventListener(HAND_OFF_EVENT, apply);
     return () => window.removeEventListener(HAND_OFF_EVENT, apply);
-  }, [activeKey]);
+  }, [activeKey, draft, prepareRevision]);
   React.useEffect(() => {
     const focusComposer = () => setFocusSignal((value) => value + 1);
     window.addEventListener("yanfield:editor-focus-ai", focusComposer);
@@ -437,7 +472,7 @@ export function AiPanel({
     setHasNewProgress(false);
     scrollToLatest();
   }, [scrollToLatest]);
-  React.useEffect(()=>{
+  React.useLayoutEffect(()=>{
     // 空对话（欢迎态）不该自动滚到底：内容比可视区高一点时会把主编卡和开场白切掉。
     const element=scrollRef.current;
     if(chat.activeTab.messages.length===0){
@@ -448,26 +483,26 @@ export function AiPanel({
     }
     followLatest();
   },[activeKey,followLatest]);
-  React.useEffect(()=>{
+  React.useLayoutEffect(()=>{
     if(chat.activeTab.messages.length===0){
       followingRef.current=true;setHasNewProgress(false);
       const element=scrollRef.current;if(element)element.scrollTop=0;
       lastScrollTop.current = 0;
       return;
     }
-    const frame=requestAnimationFrame(()=>{
-      if(followingRef.current)scrollToLatest();
-      else setHasNewProgress(true);
-    });
-    return()=>cancelAnimationFrame(frame);
+    if (followingRef.current) scrollToLatest()
+    else setHasNewProgress(true)
   },[chat.activeTab.messages,scrollToLatest]);
   React.useEffect(()=>{
-    const content=scrollRef.current?.firstElementChild;
-    if(!content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
+    const viewport = scrollRef.current
+    const content = viewport?.firstElementChild
+    if(!viewport || !content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(()=>{
       if(followingRef.current)scrollToLatest();
     });
-    observer.observe(content);return()=>observer.disconnect();
+    observer.observe(viewport)
+    observer.observe(content)
+    return () => observer.disconnect()
   },[activeKey,chat.activeTab.messages.length,scrollToLatest]);
 
   /** 当前实际会用的 Provider / 模型（后端 resolveTarget 规则推导，用于顶栏展示与无模型引导） */
@@ -482,26 +517,15 @@ export function AiPanel({
     [providers, target],
   );
 
-  const buildExtras = React.useCallback((): ChatExtras => {
-    const selection = bridge?.getSelectionText().trim();
-    return {
-      mentions,
-      // 「技能」现在只是输入框里的技能选择器：发送时按普通对话处理
-      mode: mode === "skill" ? "chat" : mode,
-      context: contextConfig,
-      selection: selection || undefined,
-      presetId: null,
-    };
-  }, [bridge, contextConfig, mentions, mode]);
-
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
-  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false) => {
+  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false, audit?: AgentRequest["audit"]) => {
     if (!text.trim() || chat.streaming || sendingRef.current) return;
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
     const originalKey=chat.activeKey;
     const savedRequest = retryMessage ? readAgentRequestContext(retryMessage) : undefined;
+    const revision = target?.kind === "revision" ? { chapterId: target.chapterId, updatedAt: target.updatedAt } : undefined
     const requestContext: AgentRequestContext = {
       agentId: savedRequest?.agentId ?? chat.activeTab.agentId,
       chapterId: retryMessage ? (savedRequest ? savedRequest.chapterId : chapterId ?? null) : (task?.targetChapterId || chapterId || null),
@@ -514,8 +538,13 @@ export function AiPanel({
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
     };
-    const selection=requestContext.selection;
-    const writingPreset = retryMessage ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
+    if (revision || audit) {
+      requestContext.chapterId = revision?.chapterId ?? audit!.lastId
+      if (audit) requestContext.mentions = []
+      requestContext.selection = undefined
+    }
+    const selection = requestContext.selection
+    const writingPreset = retryMessage || revision || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
     const range = !retryMessage && selection && selection === bridge?.getSelectionText().trim()
       && bridge?.getChapterId?.() === requestContext.chapterId ? bridge.getSelectionRange?.() : undefined;
     const selectionReference = range ? { ...range, chapterTitle: chapterTitle ?? "" } : undefined;
@@ -540,7 +569,7 @@ export function AiPanel({
     const references=requestContext.mentions;
     const attached=referenceSnapshots[originalKey];
     const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
-    requestContext.snapshot=snapshot;
+    requestContext.snapshot=revision || audit ? undefined : snapshot;
     const sessionId=await chat.prepareSession();
     if (runId !== agentRunIdRef.current) return;
     if(activeTabKeyRef.current!==originalKey){sendingRef.current=false;setPreparing(false);return;}
@@ -551,7 +580,7 @@ export function AiPanel({
     const controller=new AbortController();
     editAbortRef.current=controller;
     agentRunTabKeyRef.current=originalKey;
-    if (!retryMessage) {
+    if (!retryMessage && !audit) {
       setTargets(prev => ({ ...prev, [originalKey]: null }));
       setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
     }
@@ -577,7 +606,7 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot,history,previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
+      await streamAiAgent({revision,audit,taskMode:audit ? "review" : revision ? "revise" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit || revision ? [] : history,previousRunId:revision ? undefined : previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -972,7 +1001,8 @@ export function AiPanel({
         </div>
       ) : null}
 
-      {/* 对话区 */}
+      {/* Keep the jump control out of the scroll viewport’s layout. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
         tabIndex={0}
@@ -998,13 +1028,13 @@ export function AiPanel({
           const previous = Math.min(bottom, lastScrollTop.current);
           lastScrollTop.current = top;
           // Compare with the latest valid position so collapsing a block does not look like scrolling up.
-          if (top < previous) followingRef.current = false;
+          if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
           else if (top > previous && bottom - top <= 2) {
             followingRef.current = true;
             setHasNewProgress(false);
           }
         }}
-        className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:outline-accent"
+        className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] px-5 py-5 focus-visible:outline-accent"
       >
         {chat.activeTab.messages.length === 0 ? (
           <WelcomePanel
@@ -1074,15 +1104,19 @@ export function AiPanel({
         )}
       </div>
 
-      {hasNewProgress?<div className="flex shrink-0 justify-center pb-2" aria-live="polite"><button type="button" className="rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-[11px] text-accent" onClick={followLatest}>{tr("有新进展 · 回到底部 ↓")}</button></div>:null}
+      {hasNewProgress && <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center" aria-live="polite">
+        <button type="button" className="pointer-events-auto rounded-full border border-accent/20 bg-surface px-3 py-1 text-[11px] text-accent shadow-sm" onClick={followLatest}>
+          {tr("有新进展 · 回到底部 ↓")}
+        </button>
+      </div>}
+      </div>
       {/* 上下文用量 + 输入区 */}
       <div className="shrink-0">
-        <div className="px-3 pb-1">
-          <Select aria-label={tr("任务模式")} value={taskMode} disabled={chat.streaming}
-            options={taskModes.map(value => ({ value, label: tr(modeLabels[value]) }))}
-            onChange={event => setTaskMode(event.target.value as TaskMode)} />
-        </div>
+        {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}
+          description={tr("当前输入和引用将替换为审稿修订请求。")}
+          onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}
         <ChatComposer
+          taskMenu={<TaskModeMenu value={composerTarget?.kind === "revision" ? "revise" : taskMode} onChange={setTaskMode} disabled={chat.streaming || composerTarget?.kind === "revision"} />}
           value={draft}
           onChange={setDraft}
           mode={mode}
@@ -1105,13 +1139,13 @@ export function AiPanel({
               : tr("输入要求，/ 选技能，@ 引用资料…")
           }
           onOpenContext={openContextPreview}
-          includeSelection={contextConfig.includeSelection}
+          includeSelection={contextConfig.includeSelection && composerTarget?.kind !== "revision"}
           agentName={localizedAgentName(activeAgent)}
           onOpenAgent={hasAgentChoice ? () => setAgentSheetOpen(true) : undefined}
           style={style}
           onStyleChange={handleStyleChange}
           skillOptions={SKILL_OPTIONS}
-          target={composerTarget ? { label: composerTarget.kind === "candidate" ? "继续修改候选"
+          target={composerTarget ? { label: composerTarget.kind === "revision" ? tr("仅修订《{title}》", { title: composerTarget.title }) : composerTarget.kind === "candidate" ? "继续修改候选"
             : SKILL_OPTIONS.find(option => option.chapterOperation === composerTarget.operation)?.label ?? "技能" } : undefined}
           onClearTarget={() => setTargets(prev => ({ ...prev, [activeKey]: null }))}
           onChapterOperation={operation => setTargets(prev => ({ ...prev, [activeKey]: { kind: "operation", operation } }))}

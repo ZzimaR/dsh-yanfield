@@ -9,7 +9,7 @@ import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
 import { ProseEditError } from "./prose-edit"
 import { proposalReceipt } from "./receipt"
-import { TOOL_RECEIPT_LIMIT } from "./read-page"
+import { CHAPTER_RECEIPT_LIMIT, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
 import { stageChapterDirectoryAction } from "./chapter-directory"
@@ -96,6 +96,19 @@ export async function* runTools(input: {
   let outputRetry = false
   let redundantRounds = 0
   let lastReadBatch = ""
+  // Keep the oldest visible receipt intact so the next request can reuse its
+  // prefix. If trimming removes it, expand the first remaining copy again.
+  const receipts = new WeakMap<AiMessage, string>()
+  function compactReceipts() {
+    const seen = new Map<string, string>()
+    for (const message of messages) {
+      const original = receipts.get(message)
+      if (!original || !message.toolCallId) continue
+      const first = seen.get(original)
+      if (!first) seen.set(original, message.toolCallId)
+      message.content = first ? JSON.stringify({ sameResultAs: first }) : original
+    }
+  }
   let repeatedReads = 0
   const failedLookups = new Set<string>()
   // Only enforce unambiguous requests for full chapters starting at the beginning.
@@ -116,9 +129,9 @@ export async function* runTools(input: {
   }
   const titleOf = (item: unknown) => {
     if (!item || typeof item !== "object") return ""
-    const { fields, id } = item as Fields
+    const { fields } = item as Fields
     const value = fields && typeof fields === "object" ? fields as Fields : {}
-    return String(value.name ?? value.title ?? id ?? "")
+    return String(value.name ?? value.title ?? "")
   }
 
   async function* execute(call: NativeToolCall, step: AgentStep): AsyncGenerator<AiStreamEvent, Fields> {
@@ -147,7 +160,7 @@ export async function* runTools(input: {
         const args = searchSchema.parse(raw)
         const result = workspace.search(args)
         if ("hits" in result && result.hits) {
-          if (result.match === "content") {
+          if (result.match === "content" || result.match === "chapters") {
             const ids = new Set(result.hits.map(hit => hit.id))
             step.targets = workspace.chapters.filter(({ chapter }) => ids.has(chapter.id)).slice(0, 6)
               .map(({ chapter }) => ({ kind: "chapter", id: chapter.id, title: chapter.title }))
@@ -415,12 +428,14 @@ export async function* runTools(input: {
         recovered(`edit_prose:${change.id}`)
         if (change.targetId) recovered(`edit_prose:${change.targetId}`)
         recovered(`edit_prose:${change.title}`)
-        if (typeof result.minimumWords === "number" && Number(result.generatedWords) < result.minimumWords) {
+        // Only an explicit floor is a failed task. The writer already made
+        // its bounded adjustment for an approximate target.
+        if ((args.mode === "append" || args.mode === "rewrite") && args.minimumWords && Number(result.generatedWords) < args.minimumWords) {
           const message = "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。"
           failures.set(`edit_prose:${change.id}`, { tool: call.name, title: change.title, error: { code: "BELOW_TARGET", message } })
           result.notice = message
           result.retry = { mode: args.mode, id: change.id, words: result.targetWords, minimumWords: result.minimumWords }
-        } else if ((args.mode === "append" || args.mode === "rewrite") && !stripHtml(String(change.before?.content ?? ""))) {
+        } else if ((args.mode === "append" || args.mode === "rewrite") && (args.words || !stripHtml(String(change.before?.content ?? "")))) {
           completedDrafts.set(change.id, result)
         }
         if (!args.organizeNotes) return { ok: true, ...result }
@@ -467,6 +482,11 @@ export async function* runTools(input: {
     const reminder: AiMessage = {
       role: "user",
       content: JSON.stringify({
+        taskBudget: {
+          roundsLeft: policy.limits.rounds - round, callsLeft: policy.limits.calls - callsMade,
+          readInFull: [...finishedReads].slice(-10),
+          guidance: "围绕交付目标分配步数。只查影响下一步决定的缺失事实，优先复用已读原文。材料足够即执行，为每项操作和最终答复留出轮次。",
+        },
         pendingGoals: run.plan?.filter(goal => goal.done < goal.expected),
         retryOnly: retryOnly ? run.failedItems : undefined,
         memory: run.shortenedContext && run.changes.length ? taskMemory(run).proposals : undefined,
@@ -476,6 +496,7 @@ export async function* runTools(input: {
         replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
       }),
     }
+    compactReceipts()
     if (budget > 0) {
       const overhead = toolTokens + messageTokens(reminder)
       while (messages.reduce((sum, message) => sum + messageTokens(message), overhead) > budget) {
@@ -484,6 +505,7 @@ export async function* runTools(input: {
         if (next < 0) throw new Error("任务材料超过上下文预算，请提高预算或缩小任务范围")
         run.shortenedContext = true
         messages.splice(initial, next - initial)
+        compactReceipts()
       }
     }
     let text = ""
@@ -550,7 +572,8 @@ export async function* runTools(input: {
       let result = yield* execute(call, step)
       if (result.alreadyPrepared || result.repeatedDraftRead) redundantCalls++
       if (step.status === "running") step.status = "complete"
-      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > TOOL_RECEIPT_LIMIT + 3000) {
+      const receiptLimit = call.name === "read" ? CHAPTER_RECEIPT_LIMIT : TOOL_RECEIPT_LIMIT + 3000
+      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > receiptLimit) {
         result = { ok: false, error: { code: "RESULT_TOO_LARGE", message: "目录结果过长，请减少 limit 或缩小检索范围。" } }
         step.status = "error"
         step.detail = "目录结果过长，请减少 limit 或缩小检索范围。"
@@ -566,16 +589,12 @@ export async function* runTools(input: {
         readBatch.push(JSON.stringify([call.name, call.input, result]))
       }
       const content = JSON.stringify(result)
-      if (call.name === "read" && step.status === "complete") {
-        // Compare complete receipts, including source version and range. Keep the
-        // newest copy so trimming older exchanges cannot orphan a reference.
-        const earlier = messages.find(message => message.role === "tool" && message.content === content)
-        if (earlier) {
-          if (run.metrics) run.metrics.repeatedReads++
-          if (content.length > 256) earlier.content = JSON.stringify({ repeatedIn: call.id, id: result.id })
-        }
+      const receipt: AiMessage = { role: "tool", toolCallId: call.id, toolError: step.status === "error", content }
+      if ((call.name === "read" || call.name === "search") && step.status === "complete") {
+        if (run.metrics && messages.some(m => m.role === "tool" && m.content === content)) run.metrics.repeatedReads++
+        if (content.length > 1024) receipts.set(receipt, content)
       }
-      messages.push({ role: "tool", toolCallId: call.id, toolError: step.status === "error", content })
+      messages.push(receipt)
     }
     const signature = readBatch.length === calls.length ? JSON.stringify(readBatch) : ""
     repeatedReads = signature && signature === lastReadBatch ? repeatedReads + 1 : 0

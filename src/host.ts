@@ -383,17 +383,6 @@ function routeDisplayName(id: string, fallback: string | undefined): string {
   return fallback && fallback.trim() ? fallback.trim() : id
 }
 
-/** 路由不可用时给用户能看懂的一句话，而不是把宿主原始报错抛到界面上。 */
-function routeUnavailableReason(error: unknown): string {
-  const record = asRecord(error)
-  const code = typeof record?.code === "string" ? record.code : ""
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : ""
-  if (code === "ACCOUNT_SIGN_IN_REQUIRED" || /sign in to deepseek/i.test(message)) return "还没有登录 DeepSeek 账号"
-  if (code === "MISSING_CREDENTIAL" || /no API key/i.test(message)) return "还没有保存 DeepSeek API Key"
-  if (/fetch|network|ENOTFOUND|ETIMEDOUT/i.test(message)) return "网络请求失败"
-  return message.trim() || "这条路由暂时不可用"
-}
-
 /** 路由缺少凭据（例如没配 DEEPSEEK_API_KEY）时 DSH 抛的是 MISSING_CREDENTIAL。 */
 function isMissingCredential(error: unknown): boolean {
   const record = asRecord(error)

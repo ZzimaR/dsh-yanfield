@@ -2,7 +2,7 @@
  * 内置提示词预设 + 首次启动的示例作品数据
  * 说明：预设模板中的 {{...}} 占位符由服务端上下文装配器替换。
  */
-import type { AiFeature, Character, Chapter, ChapterBlueprint, Foreshadow, Location, ModelOption, Novel, NovelOutline, PromptPreset, ProviderKind, StoryArchive, Volume, VolumeOutline, WorldSetting } from "./types";
+import type { AiFeature, Character, ChapterBlueprint, Foreshadow, Location, ModelOption, Novel, NovelOutline, PromptPreset, ProviderKind, StoryArchive, VolumeOutline, WorldSetting } from "./types";
 
 export type BuiltinPresetDef = Omit<PromptPreset, "id" | "updatedAt" | "novelId">;
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { ToastProvider } from "@/components/ui/kit"
 import { PluginUpdatesProvider, type PluginUpdateHost } from "@/components/settings/PluginUpdates"
 import SettingsDialogHost from "@/components/settings/SettingsDialogHost"
