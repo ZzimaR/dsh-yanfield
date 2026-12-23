@@ -914,12 +914,11 @@ export function AiPanel({
           </div>
         </div>
 
-        {/* 会话 Tab 条 */}
         {noProvider ? (
-          <div className="flex items-start gap-1.5 border-t border-gold/20 bg-gold-soft/60 px-3 py-1.5 text-[11px] leading-relaxed text-gold dark:bg-gold-soft/40">
-            <CircleAlert className="mt-0.5 size-3 shrink-0" />
-            <span className="min-w-0 flex-1">
-              {tr("还没有可用的 AI 模型，发送会失败；请到设置添加 Provider，或启用离线演示模式。")}
+          <div data-yf-model-notice className="mx-3 mb-2 flex items-start gap-2 rounded-md border border-gold/20 bg-gold-soft/60 px-2.5 py-2 text-[11px] leading-relaxed text-gold dark:bg-gold-soft/40">
+            <CircleAlert aria-hidden className="mt-0.5 size-3 shrink-0" />
+            <span className="min-w-0 flex-1 break-words">
+              {tr("请在设置中添加模型，或启用离线演示模式。")}
             </span>
             <Link
               href="/settings"
@@ -927,14 +926,14 @@ export function AiPanel({
                 event.preventDefault();
                 openSettingsDialog("providers");
               }}
-              className="shrink-0 underline underline-offset-2 transition-opacity duration-150 hover:opacity-80"
+              className="shrink-0 whitespace-nowrap rounded-sm underline underline-offset-2 transition-opacity duration-150 hover:opacity-80 focus-visible:outline-accent"
             >
               {tr("去设置")}
             </Link>
           </div>
         ) : null}
-        <div className="flex items-center gap-1 px-2 pb-1.5">
-          <div className="scroll-hide flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div data-yf-session-row className="flex min-w-0 items-center gap-1 px-3 pb-2">
+          <div className="scroll-hide flex min-w-0 items-center gap-1 overflow-x-auto py-0.5">
             {chat.tabs.map((tab) => {
               const active = tab.key === chat.activeKey;
               const tabAgent = resolveAgent(tab.agentId, settings);
@@ -946,9 +945,10 @@ export function AiPanel({
                   role="button"
                   tabIndex={0}
                   aria-pressed={active}
+                  title={label}
                   onClick={() => chat.selectTab(tab.key)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
                       chat.selectTab(tab.key);
                     }
@@ -977,17 +977,18 @@ export function AiPanel({
                 </div>
               );
             })}
-            <Tooltip label={chat.tabs.length >= MAX_SESSION_TABS ? tr("最多同时打开 3 个会话") : tr("新建会话")}>
-              <IconButton
-                label={tr("新建会话")}
-                size="sm"
-                onClick={handleNewTab}
-                disabled={chat.tabs.length >= MAX_SESSION_TABS}
-              >
-                <Plus className="size-3.5" />
-              </IconButton>
-            </Tooltip>
           </div>
+          <Tooltip label={chat.tabs.length >= MAX_SESSION_TABS ? tr("最多同时打开 3 个会话") : tr("新建会话")}>
+            <IconButton
+              label={tr("新建会话")}
+              size="sm"
+              onClick={handleNewTab}
+              disabled={chat.tabs.length >= MAX_SESSION_TABS}
+              className="shrink-0"
+            >
+              <Plus className="size-3.5" />
+            </IconButton>
+          </Tooltip>
         </div>
       </header>
 
@@ -1115,7 +1116,7 @@ export function AiPanel({
       </div>}
       </div>
       {/* 上下文用量 + 输入区 */}
-      <div className="shrink-0">
+      <div data-yf-assistant-input className="shrink-0">
         {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}
           description={tr("当前输入和引用将替换为审稿修订请求。")}
           onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}

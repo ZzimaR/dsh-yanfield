@@ -8,6 +8,8 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "请在设置中添加模型，或启用离线演示模式。": "Add a model or enable offline demo mode in Settings.",
+
   "公示价 {cost}": "Published rates {cost}",
 
   "按 DeepSeek 公示价计算": "At DeepSeek published rates",

@@ -477,6 +477,17 @@ def check(browser, url, locale, width):
         page.get_by_text(sentence, exact=True).first.wait_for()
         print("chapter move, create and delete OK", flush=True)
     print(locale, width, "settings, create, edit, save and reopen OK")
+    # A toast must leave the assistant input and footer clickable.
+    click("更多操作", "More actions")
+    role("menuitem", "恢复默认面板布局", "Reset panel layout").click()
+    if not preferences.is_visible():
+        page.keyboard.press("Alt+j")
+    preferences.wait_for()
+    toast = page.locator(".yf-toast-stack")
+    expect(toast).to_contain_text("已恢复默认面板布局" if zh else "Panel layout reset")
+    input_area = page.locator(".ai-surface [data-yf-assistant-input]").first
+    assert toast.bounding_box()["y"] + toast.bounding_box()["height"] <= input_area.bounding_box()["y"] - 7
+    capture("assistant-notice")
     # Replay the running state without a provider, network cost or timing races.
     if not preferences.is_visible():
         page.keyboard.press("Alt+j")
@@ -539,6 +550,24 @@ def check(browser, url, locale, width):
     show = role("button", "查看执行详情", "Show task details")
     expect(show).to_have_attribute("aria-expanded", "false")
     expect(show).to_contain_text("已生成" if zh else "generated")
+    ai = page.locator(".ai-surface").first
+    notice = ai.locator("[data-yf-model-notice]")
+    row = ai.locator("[data-yf-session-row]")
+    session = row.get_by_role("button", name="接着写。" if zh else "Continue writing.", exact=True)
+    session.wait_for()
+    settings_link = notice.get_by_role("link")
+    settings_link.wait_for()
+    new_session = row.get_by_role("button", name="新建会话" if zh else "New Session", exact=True)
+    new_session.wait_for()
+    notice_rect = notice.bounding_box()
+    row_rect = row.bounding_box()
+    assert row_rect["y"] - (notice_rect["y"] + notice_rect["height"]) >= 7
+    message_rect = notice.locator("span").bounding_box()
+    link_rect = settings_link.bounding_box()
+    assert link_rect["x"] - (message_rect["x"] + message_rect["width"]) >= 7
+    assert session.bounding_box()["y"] >= row_rect["y"]
+    assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
+    capture("assistant-spacing")
     expect(page.get_by_text(preview, exact=True)).to_have_count(0)
     capture("progress")
     show.click()
