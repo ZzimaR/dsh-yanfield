@@ -760,6 +760,23 @@ try {
     ], { chapterId: source.id })
     assert.equal(cited.summary, "> " + exact)
     assert.equal(cited.citations?.[0].chapterId, source.id)
+    const changedPunctuation = "I saw “north” on the sign."
+    const verified = await agentRun("Verify quotations", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: [exact, changedPunctuation] }),
+      messages => {
+        const receipt = messages.findLast(message => message.source.kind === "tool")
+        assert.deepEqual(JSON.parse(receipt.content[0].text), {
+          ok: true,
+          matches: [{ quote: exact, chapters: [source.id] }, { quote: changedPunctuation, chapters: [] }],
+        })
+        return "> " + changedPunctuation
+      },
+    ], { chapterId: source.id })
+    assert.equal(verified.steps.find(step => step.tool === "verify_quotes").status, "partial")
+    assert.equal(verified.status, "complete", verified.error || verified.summary)
+    assert.equal(verified.summary, "> " + changedPunctuation)
+    assert.deepEqual(verified.citations.map(item => [item.chapterId, item.quote]), [[source.id, exact]])
     await api("DELETE", "/chapters/" + source.id)
     const common = title => tool("write", { items: [{ kind: "foreshadow",
       fields: { title, plantedChapterId: chapter.id, description: "Unsupported guess" },

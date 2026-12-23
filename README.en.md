@@ -18,9 +18,10 @@
 
 ### v0.3.1
 
-- Open **Writing preferences** in the assistant to save global and book memory or analyze the rhythm of your writing locally. The default model and manual review workflow stay the same.
-- Choose a separate **Writing model** in **Model services**. Optional automatic organization proposes notes and chapter plan updates, then extracts archives after you apply prose. Extra model calls incur charges.
-- Link clues to setup and payoff chapters. Review drafts against the requested length range and the book’s configured list of excluded words.
+- **Writing desk** remembers panel layouts. Look up selected prose in the codex or find a codex entry in the manuscript. Collapse advanced settings to a summary.
+- **Writing assistant** shows compact progress and can attach the current chapter when you choose **Continue writing**. Save global and book preferences, analyze a writing sample's rhythm locally, and choose a separate writing model.
+- **Draft review** checks word count ranges and lets you verify quotations attached to notes. Clues can link to their setup and payoff chapters. Optional automatic organization is off by default.
+- **Usage details** show tokens and cache counts per turn. For official DeepSeek routes, Yanfield calculates costs at published rates when the required usage data is available.
 
 ### v0.3.0
 

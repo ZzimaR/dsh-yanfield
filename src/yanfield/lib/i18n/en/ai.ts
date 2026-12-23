@@ -606,6 +606,7 @@ export const ai: Record<string, TranslateValue> = {
   "查看作品进度": "Review book progress",
   "计算时间": "Calculate times",
   "查证引文": "Verify quotes",
+  "有引文未在已读正文中精确匹配": "Some quotations did not exactly match the text read",
   "查找相关资料": "Find related material",
   "读取材料": "Read material",
   "准备资料改动": "Prepare note changes",

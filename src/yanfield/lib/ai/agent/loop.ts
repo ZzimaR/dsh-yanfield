@@ -158,7 +158,13 @@ export async function* runTools(input: {
         return { ok: true, times: times.map(t => shiftTime(t, minutes)) }
       }
       if (call.name === "verify_quotes") {
-        return { ok: true, matches: workspace.verifyQuotes(quotesSchema.parse(raw).quotes) }
+        const matches = workspace.verifyQuotes(quotesSchema.parse(raw).quotes)
+        const verified = matches.filter(match => match.chapters.length).length
+        if (verified < matches.length) {
+          step.status = verified ? "partial" : "error"
+          step.detail = "有引文未在已读正文中精确匹配"
+        }
+        return { ok: verified > 0, matches }
       }
       if (call.name === "search") {
         const args = searchSchema.parse(raw)

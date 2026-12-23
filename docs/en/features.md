@@ -103,7 +103,7 @@ Try “When does the ferry leave? Quote two earlier passages” or “The bus no
 
 ### Find passages and check continuity
 
-Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
+Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. The **Verify quotes** step flags excerpts that do not exactly match the text read and links to the exact passages it finds. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
 
 Click the search term and result number above the prose to return to the selected match with the same filters and scroll position. Click **Refresh** after editing the manuscript.
 
