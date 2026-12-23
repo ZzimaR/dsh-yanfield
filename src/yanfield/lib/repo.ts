@@ -115,6 +115,7 @@ const NOVEL_COLS: Record<string, string> = {
   wordGoal: "word_goal",
   targetChapters: "target_chapters",
   styleGuide: "style_guide",
+  bookMemory: "book_memory",
   pov: "pov",
   forbiddenWords: "forbidden_words",
 };
@@ -133,6 +134,7 @@ function novelFromRow(r: Row): Novel {
     wordGoal: n(r.word_goal, 1000000),
     targetChapters: n(r.target_chapters, 300),
     styleGuide: s(r.style_guide),
+    bookMemory: s(r.book_memory),
     pov: s(r.pov),
     forbiddenWords: parseJson<string[]>(r.forbidden_words, []),
     createdAt: s(r.created_at),

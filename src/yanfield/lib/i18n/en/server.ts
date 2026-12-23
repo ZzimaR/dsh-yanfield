@@ -10,6 +10,21 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "续写未达到指定字数范围，已保留候选供审阅。": "The continuation is outside the requested length range. The draft is available for review.",
+  "续写未达到指定字数范围，请使用同一候选 ID 调整新增部分。": "The continuation is outside the requested range. Adjust the added text using the same draft ID.",
+
+  "请先读取正文，为共同特征逐项提供原文依据": "Read the prose first and cite a passage for each shared trait.",
+
+  "作品已更新，请重新打开写作偏好": "The book changed. Reopen writing preferences.",
+
+  "记忆最多 3000 个字符": "Memory is limited to 3,000 characters.",
+  "请选择有效的写手模型": "Choose a valid writing model.",
+  "写手模型不可用，请在模型服务中重新选择或跟随默认模型": "Writing model unavailable. Select another model or follow the default in model settings.",
+  "写手模型上下文不足，请减少引用或更换模型": "The writing model has insufficient context. Reduce references or switch models.",
+
+  "伏笔只能关联本书中已保存的章节": "Link clues only to saved chapters in this book.",
+  "回收章节不能早于埋设章节": "The payoff cannot precede the setup.",
+
   "模型返回的工具参数格式有误，请重试或拆分请求。": "The model returned invalid tool arguments. Retry or split the request.",
   "只能修订指定的章节": "Only the specified chapter can be revised.",
   "检查报告格式无效，请继续审稿以重试当前批次": "Invalid report format. Resume the review to retry this batch.",

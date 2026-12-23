@@ -9,6 +9,12 @@ export const AGENT_UPDATED="yanfield:agent-updated";
 export const AGENT_REVIEW_READY = "yanfield:agent-review-ready";
 export const AGENT_COMMIT_CHANGED="yanfield:agent-commit-changed";
 const committing = new Set<string>();
+type ProseListener = (run: AgentRun, ids: Set<string>) => void
+const listeners = new Set<ProseListener>()
+export function onCommittedProse(listener: ProseListener) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
 export function isAgentCommitting(id: string): boolean { return committing.has(id); }
 export function broadcastRun(run: AgentRun): void {
   window.dispatchEvent(new CustomEvent(AGENT_UPDATED, { detail: run }));
@@ -64,6 +70,10 @@ export async function commitAgent(run:Pick<AgentRun,"id"|"novelId"> & { updatedA
       const {apiGet}=await import("@/lib/client/api");
       const chapter=await apiGet<Chapter>(`/api/chapters/${current}`).catch(()=>undefined);
       if(chapter) bridge?.syncSaved?.(chapter);
+    }
+    if (Array.isArray(body.selections)) {
+      const ids = new Set<string>(body.selections.map(item => item.id))
+      for (const listener of listeners) listener(saved, ids)
     }
     return saved;
   } finally {

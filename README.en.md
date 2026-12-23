@@ -16,6 +16,12 @@
 
 ## Recent updates
 
+### v0.4.0
+
+- Open **Writing preferences** in the assistant to save global and book memory or analyze the rhythm of your writing locally. The default model and manual review workflow stay the same.
+- Choose a separate **Writing model** in **Model services**. Optional automatic organization proposes notes and chapter plan updates, then extracts archives after you apply prose. Extra model calls incur charges.
+- Link clues to setup and payoff chapters. Review continuations against explicit length ranges, required endings, and excluded words.
+
 ### v0.3.0
 
 - **Consistency checks** compare chapters for conflicts in the timeline, what characters know, and where objects end up. Each finding includes a suggested revision and links to the manuscript.

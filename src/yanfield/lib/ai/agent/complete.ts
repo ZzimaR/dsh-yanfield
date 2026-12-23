@@ -12,23 +12,31 @@ export function messageTokens(message: AiMessage): number {
   return estimateTokens(message.content + (message.reasoning_content ?? "")) + 4 +
     (message.toolCalls?.reduce((total, call) => total + estimateTokens(call.name + call.input) + 8, 0) ?? 0)
 }
-export function createCompletion(target: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
+export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
   run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal, maxRequests = Infinity) {
   const settings = getSettings()
-  const price = getEffectiveAiPricing(settings)
+  let writer: ReturnType<typeof resolveTarget> | undefined
+  const defaultPrice = getEffectiveAiPricing(settings)
   const metrics = run.metrics = {
     requests: 0, peakInput: 0, toolCalls: 0, repeatedReads: 0,
     historyTokens: 0, compactedMessages: 0, toolSchemaTokens: toolTokens,
   }
   const spent = run.spending ??= { tokens: 0, cny: 0, calls: 0 }
   let pricedCalls = 0
-  const thinking = thinkingProfile(target.provider, target.model)
-  const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
   const locale = request.locale ?? "zh"
   return async function* complete(messages: AiMessage[], options: {
-    tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
+    prose?: boolean; tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
   } = {}): AsyncGenerator<ProviderChunk> {
     if (metrics.requests >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
+    const target = options.prose && settings.writerModel ? (writer ??= resolveTarget("prose")) : defaultTarget
+    if (options.prose) run.writerModel = target.model
+    const sameModel = target.model === defaultTarget.model && target.provider.id === defaultTarget.provider.id
+    const price = sameModel ? defaultPrice : getEffectiveAiPricing({
+      ...settings, models: { ...settings.models, chat: { providerId: target.provider.id, model: target.model } },
+      aiPricing: { inputPerMillion: 0, outputPerMillion: 0, cachedInputPerMillion: 0 },
+    })
+    const thinking = thinkingProfile(target.provider, target.model)
+    const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
     const input = messages.map(message => message.role === "system" ? {
       ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
     } : message)
@@ -48,7 +56,13 @@ export function createCompletion(target: ReturnType<typeof resolveTarget>, confi
     }
     if (remaining < 1) throw new TaskBudgetError("预算不足以继续调用模型，已保留本轮成果。")
     const requested = config.maxTokens || undefined
-    const modelLimit = target.provider.models.find(item => item.id === target.model)?.maxOutputTokens
+    const modelInfo = target.provider.models.find(item => item.id === target.model)
+    if (target !== defaultTarget && modelInfo?.contextWindow) {
+      remaining = Math.min(remaining, modelInfo.contextWindow - prompt)
+      if (remaining < 1) throw new TaskBudgetError("写手模型上下文不足，请减少引用或更换模型")
+    }
+    const modelLimit = modelInfo?.maxOutputTokens
+    if (target !== defaultTarget && modelLimit) remaining = Math.min(remaining, modelLimit)
     const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested
     const call = new AbortController()
     const callSignal = signal ? AbortSignal.any([signal, call.signal]) : call.signal

@@ -65,6 +65,16 @@ Writing features:
 
 ## 6. AI assistant
 
+### Writing preferences and automatic organization
+
+Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts fill the composer for you to review before sending.
+
+- **Global memory** and **Book memory** each hold up to 3,000 characters. Ordinary assistant chats and prose generation send these preferences to the model. The current request takes priority, followed by the book and then global preferences. Clear and save to stop including them. Outline-only mode omits both. Book backups include book memory. Full backups also include global memory.
+- **Learn rhythm from a sample** measures sentence and paragraph length, short sentences (up to eight words or Chinese characters), quoted text, and questions locally. Select **Append to style guide**, edit the result, and save. The guide follows the book’s context settings. The sample itself is discarded. The measurements do not capture character voices or themes.
+- Automatic organization is off by default and applies across books. In **Collaborate** mode, continuing or drafting a blank chapter can suggest source-backed notes and plot points. It fills gaps in notes and proposes additions to the chapter plan. Applying prose leaves unselected notes pending. If still enabled, archive extraction runs separately after you apply prose. Select **Stop updating** to cancel. An archive failure leaves saved prose intact. Archive calls incur separate charges outside the assistant task budget. Read-only, outline-only, and selection tasks skip this automatic workflow.
+- Under **Settings → Model services**, **Writing model** follows the default model unless you select another. The writing model drafts prose. The default model handles research, planning, and exact replacements. If the writing model becomes unavailable, select another or follow the default. Single-model cost estimates can be inaccurate for mixed runs.
+- Clues can link to saved chapters in the same book. For a new clue explicitly comparing shared traits, the description uses quotations from passages the assistant read. Check whether the evidence covers every subject. Explicit length ranges, quoted endings, and excluded words help with review. Check continuity yourself.
+
 Long conversations prioritize the latest 10 messages and, when space permits, up to six excerpts from earlier author messages. The task mode and context budget set the space available for history. When drafting, the assistant uses fresh archives from before the target chapter within the configured archive depth. Dated character states take priority. Explicit references can reach beyond this range. Archives and cards provide background. Checking a quotation still requires reading the manuscript.
 
 Open **Activity log → Usage for this attempt** to inspect model requests, tool calls, repeated reads, history compression, input size, and elapsed time. After a retry, these figures cover the latest attempt. Message usage shows costs and any cache information the model reports.

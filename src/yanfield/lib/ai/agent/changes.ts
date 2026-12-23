@@ -40,13 +40,27 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
   validateLinks(kind, fields, run.novelId, actualId)
   const cited = "evidence" in input ? input.evidence?.map(citation => {
     const source = workspace.observed.get(`chapter:${citation.sourceId}`)
-    if (!source || !Object.hasOwn(fields, citation.field) || !stripHtml(String(source.content ?? "")).includes(citation.quote)) {
+    if (!source || !workspace.readContains(citation.sourceId, citation.quote) || !Object.hasOwn(fields, citation.field) || !stripHtml(String(source.content ?? "")).includes(citation.quote)) {
       throw new Error("引用必须来自已读取正文，并支持本次更新的字段")
     }
     const candidate = workspace.candidate("chapter", citation.sourceId)
     if (candidate && !run.changes.includes(candidate)) throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
     return { ...citation, title: String(source.title ?? ""), candidate: Boolean(candidate) }
   }) : undefined
+  const comparative = /共同点|共性|共同特征|in common|shared traits?/i.test(run.request)
+  if (isCard && comparative) {
+    // Comparative claims need a source for each factual field, even on direct writes.
+    for (const [field, value] of Object.entries(fields)) {
+      if (["name", "title", "status", "plantedChapterId", "payoffChapterId", "notes"].includes(field) || !value) continue
+      if (!cited?.some(item => item.field === field)) throw new Error("请先读取正文，为共同特征逐项提供原文依据")
+    }
+  }
+  // For an explicitly comparative new clue, the durable description contains
+  // only verified passages. Interpretations belong in the review conversation.
+  if (kind === "foreshadow" && !actualId && comparative && fields.description) {
+    const passages = cited?.filter(item => item.field === "description").map(item => item.quote)
+    if (passages?.length) fields.description = [...new Set(passages)].join("\n")
+  }
   const name = titleOf(fields)
   if (isCard && name && (workspace.cards(kind).some(row => row.id !== actualId && normalize("name" in row ? row.name : row.title) === normalize(name)) ||
       run.changes.some(change => change !== draft && change.state === "pending" && change.kind === kind && change.targetId !== actualId && normalize(change.title) === normalize(name)))) {
@@ -97,9 +111,17 @@ export async function organizeNotes(run: AgentRun, workspace: Workspace, request
     if (row) row.fields = { ...row.fields, ...change.after }
     else existing.push({ kind, id: null, fields: { ...change.before, ...change.after } })
   }
+  const chapter = run.changes.find(change => changeIds.has(change.id) && change.syncOnApply)
+  let chapterId = chapter?.targetId ?? chapter?.id
+  if (chapterId) {
+    try { workspace.permitted("blueprint", chapterId) } catch { chapterId = undefined }
+  }
+  const plan = chapterId && chapter?.targetId ? readEntity("blueprint", chapterId, run.novelId) : null
+  const syncPlan = chapterId && !run.changes.some(item => item.kind === "blueprint" && item.targetId === chapterId)
   const input: AiMessage[] = [
-    { role: "system", content: MATERIAL_PROMPT },
-    { role: "user", content: JSON.stringify({ authorRequest: request.message, sources, existing, allowedKinds }) },
+    { role: "system", content: MATERIAL_PROMPT + (syncPlan
+      ? '\n另在顶层给出 plotPoints:[{"text":"本章新增情节点","quote":"该情节点的逐字引文"}]，只列现有章纲未包含的内容，最多 8 项。' : "") },
+    { role: "user", content: JSON.stringify({ authorRequest: request.message, sources, existing, allowedKinds, existingPlotPoints: syncPlan ? plan?.plotPoints : undefined }) },
   ]
   const parsed = await structured(materialResultSchema, async feedback => {
     signal?.throwIfAborted()
@@ -119,6 +141,9 @@ export async function organizeNotes(run: AgentRun, workspace: Workspace, request
       workspace.permitted(item.kind)
       const prepared = prepareMaterial(item, sources, existing)
       if (!Object.keys(prepared.fields).length) continue
+      if (prepared.kind === "foreshadow" && !prepared.targetId && chapter?.targetId) {
+        prepared.fields.plantedChapterId = chapter.targetId
+      }
       if (run.changes.some(change => change.kind === prepared.kind && change.state === "pending" &&
         (prepared.targetId ? change.targetId === prepared.targetId : change.title === prepared.title) && !changes.includes(change))) continue
       validateLinks(prepared.kind, prepared.fields, run.novelId, prepared.targetId)
@@ -130,6 +155,21 @@ export async function organizeNotes(run: AgentRun, workspace: Workspace, request
       else existing.push({ kind: prepared.kind, id: null, fields: prepared.fields })
       if (!changes.includes(change)) changes.push(change)
     } catch { skipped++ }
+  }
+  if (chapter && chapterId && syncPlan && parsed.plotPoints?.length) {
+    const points = Array.isArray(plan?.plotPoints) ? plan.plotPoints : []
+    const additions = parsed.plotPoints.filter(item => !points.includes(item.text) && sources[0].text.includes(item.quote))
+    if (additions.length && points.length + additions.length <= 100) {
+      // Retain the source snapshot if the author edited the outline during extraction.
+      const next = propose(run, "blueprint", chapterId, {
+        plotPoints: [...new Set([...points, ...additions.map(item => item.text)])],
+      }, undefined, chapter.title, undefined, false)
+      next.before = plan
+      next.evidence = additions.map(({ quote }) => ({
+        sourceId: chapter.id, title: chapter.title, candidate: true, field: "plotPoints", quote,
+      }))
+      changes.push(next)
+    } else if (!additions.length && parsed.plotPoints.some(item => !points.includes(item.text))) skipped++
   }
   return { changes, skipped }
 }

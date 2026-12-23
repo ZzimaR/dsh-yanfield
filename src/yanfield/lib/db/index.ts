@@ -420,6 +420,12 @@ const MIGRATIONS: ((db: DB) => void)[] = [
   (db) => {
     db.exec(CHAPTER_VERSION_SCHEMA);
   },
+  // v8: user-authored context travels with the book, including backup copies.
+  (db) => {
+    if (!columnsOf(db, "novels").has("book_memory")) {
+      db.exec("ALTER TABLE novels ADD COLUMN book_memory TEXT NOT NULL DEFAULT ''")
+    }
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

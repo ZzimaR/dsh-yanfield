@@ -67,7 +67,7 @@ const inlineEdits = z.array(z.strictObject({
 export const selectionSchema = z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage })
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
-    ...proseTarget, mode: z.literal("patch"), id,
+    ...proseTarget, mode: z.literal("patch"), id, outputLanguage,
     edits: inlineEdits,
   }),
   selectionSchema,
@@ -133,8 +133,8 @@ const definitions = {
   calculate_time: ["helper", "计算时间", clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
   verify_quotes: ["helper", "查证引文", quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
   read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
-  write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
-  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch replaces a unique excerpt, preserving paragraph boundaries. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
+  write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. For foreshadowing use plantedChapterId and payoffChapterId for chapter links, not notes. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
+  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch replaces a unique excerpt, preserving paragraph boundaries. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter, e.g. {\"mode\":\"append\",\"id\":\"<read chapter ID>\",\"instruction\":\"Continue the encounter\"}. Only patch accepts edits. For a new or next chapter use rewrite with title and insert, without id."],
   split_chapter: ["write", "准备拆章", splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
   move_chapter: ["write", "准备移动章节", moveChapterSchema, "Move a chapter before or after another. Read both first."],
   rename_chapter: ["write", "准备重命名章节", renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],

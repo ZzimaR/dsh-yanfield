@@ -55,6 +55,8 @@ import { isChapterOperation, type AgentRequest, type AgentRun } from "@/lib/ai/a
 import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { broadcastRun, requestAutoReview } from "@/lib/ai/agent/client";
 import { ModelPicker } from "./ModelPicker";
+import { WritingPreferences } from "./WritingPreferences"
+import { NotebookPen } from "lucide-react"
 import { WelcomePanel } from "./WelcomePanel";
 import { MAX_SESSION_TABS, useAiChat } from "./use-ai-chat";
 import type { AgentRequestContext, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
@@ -192,6 +194,7 @@ export function AiPanel({
   const bridge = useEditorBridge();
   const { toast } = useToast();
   const tr = useT();
+  const [preferencesOpen, setPreferencesOpen] = React.useState(false)
   const displayedChapterNumber = chapterPosition(bridge?.chapterIds ?? [], chapterId);
   const isMobile = useMediaQuery("(max-width: 767px)");
 
@@ -891,6 +894,11 @@ export function AiPanel({
                 {tr("未配置模型")}
               </Link>
             ) : null}
+            {settings && <Tooltip label={tr("写作偏好")} side="bottom" align="end">
+              <IconButton label={tr("写作偏好")} onClick={() => setPreferencesOpen(true)}>
+                <NotebookPen className="size-4" />
+              </IconButton>
+            </Tooltip>}
             <Tooltip label={tr("历史会话")} side="bottom" align="end">
               <IconButton label={tr("历史会话")} onClick={() => setHistoryOpen(true)}>
                 <MessagesSquare className="size-4" />
@@ -1038,6 +1046,8 @@ export function AiPanel({
       >
         {chat.activeTab.messages.length === 0 ? (
           <WelcomePanel
+            hasText={!!chapterId && !!bridge?.hasProse?.()}
+            chapters={bridge?.chapterIds?.length ?? 0}
             agent={activeAgent}
             model={target}
             onPickSkill={handlePickSkill}
@@ -1252,6 +1262,8 @@ export function AiPanel({
         onDeleted={handleSessionDeleted}
       />
 
+      {preferencesOpen && settings && <WritingPreferences key={novelId} novelId={novelId}
+        settings={settings} onClose={() => setPreferencesOpen(false)} />}
       <ContextDrawer
         open={contextOpen}
         onClose={() => setContextOpen(false)}

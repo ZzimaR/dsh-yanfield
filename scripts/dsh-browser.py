@@ -166,6 +166,44 @@ def check(browser, url, locale, width):
     page.keyboard.press("ArrowRight")
     expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_hidden()
 
+    # Writing preferences are optional. Verify local analysis, persistence and
+    # dismissal without invoking a model or changing the source manuscript.
+    preferences = role("button", "写作偏好", "Writing preferences")
+    collapsed = not preferences.is_visible()
+    if collapsed:
+        page.keyboard.press("Alt+j")
+    preferences.click()
+    prefs = role("dialog", "写作偏好", "Writing preferences")
+    fields = prefs.locator("textarea")
+    expect(fields.nth(1)).to_be_enabled()
+    fields.nth(0).fill("Prefer dialogue.")
+    fields.nth(1).fill("Only for this book.")
+    fields.nth(2).fill("Keep this rule.")
+    prefs.locator("summary").click()
+    fields.nth(3).fill("The lantern went out.\n“Who is there?”")
+    click("追加到文风指南", "Append to style guide")
+    guide = fields.nth(2).input_value()
+    assert guide.startswith("Keep this rule.") and "lantern" not in guide and "%" in guide
+    assert not prefs.get_by_role("checkbox").is_checked()
+    assert prefs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if os.environ.get("YANFIELD_QA_IMAGES"):
+        page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
+    prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).click()
+    prefs.wait_for(state="hidden")
+    preferences.click()
+    expect(fields.nth(0)).to_have_value("Prefer dialogue.")
+    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(2)).to_have_value(guide)
+    expect(fields.nth(3)).to_have_value("")
+    page.keyboard.press("Escape")
+    prefs.wait_for(state="hidden")
+    drawer = role("dialog", "AI 协作面板", "AI collaboration panel")
+    if drawer.is_visible():
+        click("关闭 AI 面板", "Close AI Panel")
+        drawer.wait_for(state="hidden")
+    expect(prose).to_have_text(sentence)
+    print(locale, width, "writing preferences, style sample and unchanged manuscript OK", flush=True)
+
     def history():
         click("更多操作", "More actions")
         role("menuitem", "章节版本历史", "Chapter version history").click()

@@ -92,9 +92,12 @@ export function resolveTarget(role: "chat" | "prose"): ResolvedTarget {
   if (enabled.length === 0) {
     throw new ApiError("还没有可用的 AI 模型：请到「设置 → 模型」添加一个 Provider，或启用离线演示模式。", 400);
   }
-  // 对话和写作共用一个默认模型，存在 chat；prose 只是同一份拷贝。
-  const wanted = settings.models.chat;
+  const writer = role === "prose" && settings.writerModel
+  const wanted = writer || settings.models.chat;
   let provider = wanted.providerId ? enabled.find((item) => item.id === wanted.providerId) : undefined;
+  if (writer && (!provider || provider.available === false || !provider.models.some(item => item.id === wanted.model))) {
+    throw new ApiError("写手模型不可用，请在模型服务中重新选择或跟随默认模型", 400)
+  }
   if (!provider) provider = enabled.find((item) => item.kind === "demo") ?? enabled[0];
   if (!provider) throw new ApiError("Provider 配置异常，请在设置页检查。", 400);
 

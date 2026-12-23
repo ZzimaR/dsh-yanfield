@@ -561,6 +561,125 @@ try {
   const firstBlank = (await api("POST", "/chapters", { novelId, title: "Draft One" })).data
   const secondBlank = (await api("POST", "/chapters", { novelId, title: "Draft Two" })).data
   const appendDraft = id => tool("edit_prose", { id, mode: "append", instruction: "Draft the chapter." })
+  // Regression suite for opt-in writing features. Reuse the two empty chapters
+  // so later tests also prove that nothing leaked into ordinary drafting.
+  {
+    const prefs = await api("GET", "/settings")
+    assert.equal(!!prefs.data.syncAfterWriting, false)
+    assert.equal(prefs.data.writerModel ?? null, null)
+    assert.equal((await api("PATCH", "/settings", { writerModel: {} })).status, 400)
+    assert.equal((await api("PATCH", "/settings", { globalMemory: "A".repeat(3001) })).status, 400)
+    assert.equal((await api("PATCH", "/settings", {
+      writerModel: localSelection, globalMemory: "Global rhythm", syncAfterWriting: true,
+    })).status, 200)
+    const bookPath = "/novels/" + novelId
+    const updated = await api("PATCH", bookPath, { bookMemory: "Private rhythm" })
+    assert.equal(updated.data.bookMemory, "Private rhythm")
+    assert.equal((await api("PATCH", bookPath, { bookMemory: "Race", expectedUpdatedAt: "stale" })).status, 400)
+    assert.equal((await api("GET", bookPath)).data.bookMemory, "Private rhythm")
+    const passage = "Rain hit the roof."
+    const synchronized = await agentRun('Draft and end with "Clear skies." Avoid "Rain"', [
+      messages => {
+        assert.equal(requestedRoutes.at(-1).model, officialSelection.model)
+        assert.match(JSON.stringify(messages), /Global rhythm/)
+        return appendDraft(firstBlank.id)
+      },
+      messages => {
+        assert.equal(requestedRoutes.at(-1).model, localSelection.model)
+        assert.match(JSON.stringify(messages), /Private rhythm/)
+        return passage
+      },
+      reply,
+      messages => {
+        const [source] = JSON.parse(messages.at(-1).content[0].text).sources
+        assert.equal(requestedRoutes.at(-1).model, officialSelection.model)
+        return JSON.stringify({
+          cards: [{ kind: "foreshadow", fields: { title: "Storm", description: "Rain" },
+            evidence: [{ field: "description", sourceId: source.id, quote: passage }] }],
+          plotPoints: [{ text: "Rain arrives", quote: passage }, { text: "Invented", quote: "Thunder." }],
+        })
+      },
+    ], { chapterId: firstBlank.id, context: { includeForeshadows: true } })
+    const [draft, clue, plan] = synchronized.changes
+    assert.equal(draft.syncOnApply, true)
+    assert.equal(draft.check.ending, "Clear skies.")
+    assert.deepEqual(draft.check.forbidden, ["Rain"])
+    assert.deepEqual(plan.after.plotPoints, ["Rain arrives"])
+    assert.equal((await apply(synchronized, [plan])).status, 409)
+    assert.equal((await apply(synchronized, [clue])).status, 409)
+    assert.equal((await api("GET", "/chapters/" + firstBlank.id)).data.content, "")
+    await api("PATCH", bookPath, { bookMemory: "" })
+    await api("PATCH", "/settings", { globalMemory: "", writerModel: null, syncAfterWriting: false })
+    const recovered = await agentRun("Continue", [
+      tool("edit_prose", { mode: "append", instruction: "Continue", id: repeated.id, edits: [] }),
+      messages => {
+        assert.match(JSON.stringify(messages), /allowedKeys/)
+        assert.doesNotMatch(JSON.stringify(messages), /Private rhythm|Global rhythm/)
+        return appendDraft(repeated.id)
+      },
+      "There was a knock.", reply,
+    ], { chapterId: repeated.id })
+    assert.equal(recovered.status, "ready")
+    assert.equal(recovered.steps[0].status, "error")
+    assert.equal(recovered.changes.length, 1)
+    assert.equal(recovered.changes[0].syncOnApply, false)
+    const link = (start, end) => tool("write", { items: [{ kind: "foreshadow",
+      fields: { title: "Order test", plantedChapterId: start, payoffChapterId: end } }] })
+    const linked = await agentRun("Link a clue", [
+      link("missing", firstBlank.id), link(secondBlank.id, firstBlank.id),
+      link(firstBlank.id, secondBlank.id), reply,
+    ])
+    assert.deepEqual(linked.steps.map(s => s.status), ["error", "error", "complete"])
+    assert.equal(linked.linkTitles["chapter:" + firstBlank.id], firstBlank.title)
+    const saved = await apply(linked, linked.changes)
+    assert.equal(saved.status, 200)
+    const path = "/foreshadows/" + saved.data.changes[0].appliedId
+    assert.equal((await api("GET", path)).data.plantedChapterId, firstBlank.id)
+    assert.equal((await api("GET", path)).data.payoffChapterId, secondBlank.id)
+    assert.equal((await api("POST", "/ai/agent/" + linked.id + "/apply", { novelId, op: "undo" })).status, 200)
+    assert.equal((await api("GET", path)).status, 404)
+    const exact = 'I saw "north" on the sign.'
+    const source = (await api("POST", "/chapters", { novelId, title: "Punctuation", content: "<p>I saw &quot;north&quot; on the sign.</p>" })).data
+    const cited = await agentRun("Quote the opening.", [
+      tool("read", { kind: "chapter", id: source.id }), "> I saw “north” on the sign.",
+    ], { chapterId: source.id })
+    assert.equal(cited.summary, "> " + exact)
+    assert.equal(cited.citations?.[0].chapterId, source.id)
+    await api("DELETE", "/chapters/" + source.id)
+    const common = title => tool("write", { items: [{ kind: "foreshadow",
+      fields: { title, plantedChapterId: chapter.id, description: "Unsupported guess" },
+      evidence: [{ field: "description", quote: "Before", sourceId: chapter.id }] }] })
+    const sameClue = await agentRun("新建一条伏笔，说明共同点", [
+      tool("read", { kind: "chapter", id: chapter.id }), common("First"), common("Renamed"), reply,
+    ], { chapterId: chapter.id })
+    assert.equal(sameClue.changes.length, 1)
+    assert.equal(sameClue.changes[0].after.description, "Before")
+    const bounded = await agentRun("追加5到8个汉字", [
+      appendDraft(firstBlank.id), "一盏灯亮了。", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(bounded.changes[0].check.minimum, 5)
+    assert.equal(bounded.changes[0].check.maximum, 8)
+    const longDraft = await agentRun("Append 3 to 5 words", [
+      appendDraft(firstBlank.id), "One two three four five six.", "One two three four five six.", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(longDraft.incomplete, 1)
+    assert.equal(longDraft.changes[0].check.generated, 6)
+    assert.match(longDraft.summary, /字数范围/)
+    const aliasRetry = await agentRun("Create a character", [
+      tool("write", { items: [{ kind: "character", fields: { name: "Kay (K)", age: 12 } }] }),
+      tool("write", { items: [{ kind: "character", fields: { name: "Kay", aliases: ["K"], age: "12" } }] }), reply,
+    ], { context: { includeCharacters: true } })
+    assert.equal(aliasRetry.changes.length, 1)
+    assert.equal(aliasRetry.incomplete, undefined)
+    const ungrounded = await agentRun("Describe what they have in common", [
+      tool("read", { kind: "chapter", id: chapter.id, limit: 4 }),
+      tool("write", { items: [{ kind: "foreshadow", fields: { title: "Unsupported", description: "All survived" },
+        evidence: [{ field: "description", quote: "After", sourceId: chapter.id }] }] }),
+      reply,
+    ], { chapterId: chapter.id })
+    assert.equal(ungrounded.changes.length, 0)
+    console.log("[dsh-yanfield] writing preferences, model routing, evidence, links and archive eligibility OK")
+  }
   const drafted = await agentRun("Draft both empty chapters.", [
     appendDraft(firstBlank.id),
     "Draft One\nFirst scene.\n\nStill the first scene.",

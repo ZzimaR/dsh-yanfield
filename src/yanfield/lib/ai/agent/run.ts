@@ -50,6 +50,14 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
   const config=mergeContextConfig(request.context)
+  const preferences = repo.getSettings()
+  const memory = !config.outlineOnly ? {
+    global: preferences.globalMemory?.trim() || undefined,
+    book: novel.bookMemory?.trim() || undefined,
+  } : {}
+  const writingContext = memory.global || memory.book
+    ? { ...config, customInstruction: JSON.stringify({ preferences: memory, currentInstruction: config.customInstruction }) }
+    : config
   const policy = executionPolicy({ ...request, context: config })
   if (policy.mode !== "auto" && request.chapterOperation) throw new ApiError("请切换到自动模式再使用章节操作", 400)
   const selection=config.includeSelection?request.selection:undefined
@@ -185,6 +193,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : ""
       const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
       const context = {
+        preferences: memory.global || memory.book ? memory : undefined,
         taskMode: policy.mode,
         plan: run.plan,
         retryOnly: request.retryFailed ? run.failedItems : undefined,
@@ -207,7 +216,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         system,
         { role: "user", content: JSON.stringify({ ...conversation.payload, ...context }) },
       ]
-      const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, retire, signal)
+      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal)
+      const organized = new Set<string>()
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }
         run.materialPolicy = "auto"
@@ -216,6 +226,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         let receipt: Fields
         try {
+          organized.add(id)
           const { changes, skipped } = await organizeNotes(run, workspace, request, complete, budget, new Set([id]), signal)
           step.targets = changes.map(change => ({ kind: change.kind, id: change.targetId ?? change.id, title: change.title, changeId: change.id }))
           step.status = skipped ? changes.length ? "partial" : "error" : "complete"
@@ -234,8 +245,16 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         return receipt
       }
-      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
+      const syncAfterWriting = !!preferences.syncAfterWriting && policy.mode === "auto" &&
+        !config.outlineOnly && !request.retryFailed && !request.chapterOperation && !request.revision && !request.selection &&
+        !/(?:不要|别|无需|不必|不许|不改|禁止)[^。！？\n]{0,16}(?:资料|档案|章纲|设定|卡片|同步)|[只仅]写正文|prose only|(?:do not|don't|without|skip|no)\b[^.!?\n]{0,32}(?:notes|archiv|plans|sync)/i.test(request.message)
+      yield* runTools({ run, request, syncAfterWriting, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
         policy })
+      for (const change of run.changes.filter(item => item.syncOnApply && item.state === "pending")) {
+        if (!syncAfterWriting || organized.has(change.id)) continue
+        const receipt = yield* organize(change.id)
+        if (!receipt.ok) run.incomplete = (run.incomplete ?? 0) + 1
+      }
       workspace.collectCitations(run.summary)
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"

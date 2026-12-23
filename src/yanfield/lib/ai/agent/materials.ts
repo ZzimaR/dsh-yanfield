@@ -2,7 +2,9 @@ import { z } from "zod";
 import { validatePatch, sameFields } from "./schema";
 import type { Fields } from "./types";
 
-export const materialResultSchema=z.object({cards:z.array(z.object({
+export const materialResultSchema=z.object({
+  plotPoints: z.array(z.object({ text: z.string().trim().min(1).max(500), quote: z.string().trim().min(2).max(800) })).max(8).optional(),
+  cards:z.array(z.object({
   kind:z.enum(["character","world","location","foreshadow"]),
   fields:z.record(z.string(),z.unknown()),
   evidence:z.array(z.object({field:z.string(),sourceId:z.string(),quote:z.string().trim().min(2).max(800)})).min(1).max(30),

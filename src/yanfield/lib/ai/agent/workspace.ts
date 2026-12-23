@@ -202,6 +202,11 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   // A quote must be wholly inside a page the assistant actually read.
   // Pending text can inform the assistant, but never links to saved prose.
   const checked = new Set<string>()
+  function readContains(id: string, quote: string) {
+    const page = readBodies.get(id)
+    return page?.ranges.some(([start, end]) => stripHtml(page.content.slice(start, end)).includes(quote))
+  }
+
   function verifyQuotes(quotes: string[]) {
     for (const quote of quotes) if (checked.size < 40) checked.add(quote)
     return quotes.map((quote, index) => ({
@@ -209,6 +214,30 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         page.ranges.some(([from, to]) => stripHtml(page.content.slice(from, to)).includes(quote))
       ).slice(0, 6).map(([id]) => id),
     }))
+  }
+
+  // Restore typographic quotation marks only for an unambiguous, already-read
+  // block quote. Never normalize the author's manuscript or invent a citation.
+  function restoreQuotes(reply: string) {
+    if (!/[“”"]/.test(reply) || !reply.includes(">")) return reply
+    const fold = (text: string) => text.replace(/[“”]/g, '"')
+    const excerpts = [...readBodies.values()].flatMap(page => page.ranges.map(([from, to]) => {
+      const original = stripHtml(page.content.slice(from, to))
+      return { original, folded: fold(original) }
+    }))
+    let remaining = 24
+    return reply.replace(/^(>[ \t]*)([^\n]{4,360})$/gm, (line, prefix, quote) => {
+      if (!/[“”"]/.test(quote) || --remaining < 0) return line
+      const wanted = fold(quote)
+      let restored: string | undefined
+      for (const { original, folded } of excerpts) {
+        const at = folded.indexOf(wanted)
+        if (at < 0) continue
+        if (restored || folded.indexOf(wanted, at + 1) >= 0) return line
+        restored = original.slice(at, at + wanted.length)
+      }
+      return restored ? prefix + restored : line
+    })
   }
 
   function collectCitations(reply: string) {
@@ -387,7 +416,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, restoreQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

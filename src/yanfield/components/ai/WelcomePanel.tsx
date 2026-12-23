@@ -10,13 +10,22 @@ import { openSettingsDialog } from "@/components/settings/open";
 import { AGENT_TINT_CLASS, agentInitial } from "./utils";
 import type { ModelTargetInfo } from "./model-info";
 
+const START = [
+  { label: "构思故事", prompt: "先问我故事的主角、目标与阻碍，再给我三个开篇方向，暂不写正文。" },
+  { label: "拟定总纲", prompt: "根据已有简介和设定拟定总纲，信息不足时先向我提问。" },
+  { label: "起草首章", prompt: "先检查目录、章纲和已有设定，起草第一章，不覆盖已有正文。" },
+]
 const EXAMPLES = [
-  { label: "检查节奏", prompt: "看看第一章，说说节奏上的问题" },
-  { label: "校对错别字", prompt: "把最新一章的错别字改掉" },
+  { label: "接着写", prompt: "先读当前章，沿用叙述声音在末尾续写，保留原文。" },
+  { label: "检查伏笔", prompt: "对照已读章节和伏笔卡，列出尚未回收的伏笔，附原文依据，暂不改稿。" },
+  { label: "检查节奏", prompt: "阅读当前章，指出节奏问题并引用原句，不改正文。" },
+  { label: "校对错别字", prompt: "只校对当前章的错别字，保留其他内容。" },
   { label: "起草章纲", prompt: "为下一章写一个章纲" },
 ];
 
 export interface WelcomePanelProps {
+  hasText: boolean
+  chapters: number
   agent: AgentDef;
   model: ModelTargetInfo | null;
   /** 把示例指令填入输入框。 */
@@ -27,6 +36,8 @@ export interface WelcomePanelProps {
 
 export function WelcomePanel({
   agent,
+  chapters,
+  hasText,
   model,
   onPickSkill,
   disabled = false,
@@ -100,7 +111,10 @@ export function WelcomePanel({
 
       {/* 示例问题 */}
       <div role="group" aria-label={tr("示例提问")} className="flex flex-wrap items-center justify-center gap-1.5">
-        {EXAMPLES.map(({ label, prompt }) => (
+        {(hasText ? EXAMPLES : chapters ? [
+          { label: "起草本章", prompt: "根据本章章纲与已有前情起草当前章，保留已有文字。" },
+          ...EXAMPLES.slice(-1), START[1],
+        ] : START).map(({ label, prompt }) => (
           <button
             key={label}
             type="button"
