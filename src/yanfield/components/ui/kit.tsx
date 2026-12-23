@@ -1039,13 +1039,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       {items.length > 0 ? createPortal(
         <div
-          className="pointer-events-none fixed bottom-5 left-1/2 z-[75] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+          className="yf-toast-stack pointer-events-none fixed left-1/2 z-[75] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
           role="status"
           style={bounds ? {
             left: bounds.left + bounds.width / 2,
-            bottom: Math.max(20, window.innerHeight - bounds.top - bounds.height + 20),
+            "--yf-toast-bottom": Math.max(20, window.innerHeight - bounds.top - bounds.height + 20) + "px",
             width: Math.min(420, bounds.width - 24),
-          } : undefined}
+          } as React.CSSProperties : undefined}
         >
           {items.map((item) => (
             <div

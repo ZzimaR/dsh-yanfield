@@ -46,7 +46,6 @@ export function WelcomePanel({
   const tr = useT();
   const tint = AGENT_TINT_CLASS[agent.tint];
   const isDemo = model?.providerKind === "demo";
-  const notReady = model === null || !model.ready;
 
   return (
     <div className={cn("fade-in flex flex-col gap-3.5 px-1 py-3", className)}>
@@ -69,24 +68,6 @@ export function WelcomePanel({
             className="mt-1 inline-flex items-center gap-0.5 font-medium text-accent underline-offset-2 hover:underline"
           >
             {tr("去设置模型与 API Key")}
-            <ArrowRight className="size-3" />
-          </Link>
-        </div>
-      ) : notReady ? (
-        <div className="rounded-md border border-gold/25 bg-gold-soft/60 px-3 py-2 text-[11px] leading-relaxed text-ink-2 dark:bg-gold-soft/30">
-          <p className="flex items-center gap-1 font-medium text-ink">
-            <CircleAlert className="size-3.5 shrink-0 text-gold" />
-            {tr("还没有可用的模型，发送会失败")}
-          </p>
-          <Link
-            href="/settings"
-            onClick={(event) => {
-              event.preventDefault();
-              openSettingsDialog("providers");
-            }}
-            className="mt-0.5 inline-flex items-center gap-0.5 font-medium text-accent underline-offset-2 hover:underline"
-          >
-            {tr("去设置添加 Provider")}
             <ArrowRight className="size-3" />
           </Link>
         </div>

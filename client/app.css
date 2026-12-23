@@ -101,6 +101,14 @@
   pointer-events: none;
 }
 
+.yf-toast-stack {
+  bottom: var(--yf-toast-bottom, 20px);
+}
+
+.yf-app:has([data-yf-find]) + .yf-portal .yf-toast-stack {
+  bottom: calc(var(--yf-toast-bottom, 20px) + 9rem);
+}
+
 .yf-portal > * {
   pointer-events: auto;
 }

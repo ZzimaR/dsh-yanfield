@@ -16,7 +16,7 @@
 
 ## Recent updates
 
-### v0.4.0
+### v0.3.1
 
 - Open **Writing preferences** in the assistant to save global and book memory or analyze the rhythm of your writing locally. The default model and manual review workflow stay the same.
 - Choose a separate **Writing model** in **Model services**. Optional automatic organization proposes notes and chapter plan updates, then extracts archives after you apply prose. Extra model calls incur charges.

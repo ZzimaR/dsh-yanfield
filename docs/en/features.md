@@ -67,7 +67,7 @@ Writing features:
 
 ### Writing preferences and automatic organization
 
-Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts fill the composer for you to review before sending.
+Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts append to your draft without replacing your instructions. Clicking the same shortcut twice adds it only once. Review the draft before sending. Closing Writing preferences with unsaved changes prompts you to confirm.
 
 - **Global memory** and **Book memory** each hold up to 3,000 characters. Ordinary assistant chats and prose generation send these preferences to the model. The current request takes priority, followed by the book and then global preferences. Clear and save to stop including them. Outline-only mode omits both. Book backups include book memory. Full backups also include global memory.
 - **Learn rhythm from a sample** measures sentence and paragraph length, short sentences (up to eight words or Chinese characters), quoted text, and questions locally. Select **Append to style guide**, edit the result, and save. The guide follows the book’s context settings. The sample itself is discarded. The measurements do not capture character voices or themes.

@@ -387,12 +387,16 @@ export function AiPanel({
   /** 点击技能卡片：把示例指令填入当前草稿并聚焦输入框（由作者确认后发送） */
   const handlePickSkill = React.useCallback(
     (prompt: string) => {
-      setDrafts((prev) => ({ ...prev, [activeKey]: prompt }));
+      setDrafts((prev) => {
+        const current = prev[activeKey] ?? draft
+        if (current.split("\n").includes(prompt)) return prev
+        return { ...prev, [activeKey]: current.trim() ? current + "\n" + prompt : prompt }
+      })
       // 从「技能」mode 里选完技能后回到「对话」，避免输入框一直停在技能列表
       setMode("chat");
       setFocusSignal((value) => value + 1);
     },
-    [activeKey],
+    [activeKey, draft],
   );
 
   /** 「编辑人设」：打开设置里的「智能体」分组。 */
@@ -880,20 +884,6 @@ export function AiPanel({
             ) : null}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            {noProvider ? (
-              <Link
-                href="/settings"
-                onClick={(event) => {
-                  event.preventDefault();
-                  openSettingsDialog("providers");
-                }}
-                title={tr("还没有可用的 AI 模型，去设置添加 Provider 或启用离线演示")}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gold/30 bg-gold-soft px-2 py-0.5 text-[10.5px] text-gold transition-opacity duration-150 hover:opacity-80"
-              >
-                <CircleAlert className="size-3" />
-                {tr("未配置模型")}
-              </Link>
-            ) : null}
             {settings && <Tooltip label={tr("写作偏好")} side="bottom" align="end">
               <IconButton label={tr("写作偏好")} onClick={() => setPreferencesOpen(true)}>
                 <NotebookPen className="size-4" />

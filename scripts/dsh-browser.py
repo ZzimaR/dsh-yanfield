@@ -114,6 +114,12 @@ def check(browser, url, locale, width):
                    ("编辑器", "Editor"), ("外观", "Appearance"), ("数据", "Data"), ("关于", "About")]:
         click(cn, en)
         assert role("button", cn, en).get_attribute("aria-current") == "page"
+        if not zh and en in ("Appearance", "Agent"):
+            settings = page.get_by_role("dialog").last
+            expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
+            assert not re.search(r"[一-鿿]", settings.inner_text())
+            assert not settings.locator("input, textarea").evaluate_all(
+                r"els => els.some(el => /[一-鿿]/.test(el.placeholder + el.value))")
     click("数据", "Data")
     click("导出备份", "Export backup")
     with page.expect_download() as backup:
@@ -172,6 +178,17 @@ def check(browser, url, locale, width):
     collapsed = not preferences.is_visible()
     if collapsed:
         page.keyboard.press("Alt+j")
+    composer = page.locator(".ai-surface textarea").first
+    shortcut = role("button", "接着写", "Continue writing")
+    shortcut.wait_for()
+    composer.fill("Keep my draft.")
+    shortcut.click()
+    combined = composer.input_value()
+    assert combined.startswith("Keep my draft.\n") and combined.splitlines()[-1].strip()
+    shortcut.click()
+    expect(composer).to_have_value(combined)
+    assert all("/ai/agent" not in path for path, _ in responses)
+    composer.fill("")
     preferences.click()
     prefs = role("dialog", "写作偏好", "Writing preferences")
     fields = prefs.locator("textarea")
@@ -179,6 +196,9 @@ def check(browser, url, locale, width):
     fields.nth(0).fill("Prefer dialogue.")
     fields.nth(1).fill("Only for this book.")
     fields.nth(2).fill("Keep this rule.")
+    page.keyboard.press("Escape")
+    click("继续编辑", "Keep editing")
+    expect(fields.nth(2)).to_have_value("Keep this rule.")
     prefs.locator("summary").click()
     fields.nth(3).fill("The lantern went out.\n“Who is there?”")
     click("追加到文风指南", "Append to style guide")
@@ -195,6 +215,12 @@ def check(browser, url, locale, width):
     expect(fields.nth(1)).to_have_value("Only for this book.")
     expect(fields.nth(2)).to_have_value(guide)
     expect(fields.nth(3)).to_have_value("")
+    fields.nth(1).fill("Discard this change.")
+    page.keyboard.press("Escape")
+    click("放弃修改", "Discard changes")
+    prefs.wait_for(state="hidden")
+    preferences.click()
+    expect(fields.nth(1)).to_have_value("Only for this book.")
     page.keyboard.press("Escape")
     prefs.wait_for(state="hidden")
     drawer = role("dialog", "AI 协作面板", "AI collaboration panel")
