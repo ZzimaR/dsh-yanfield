@@ -481,6 +481,41 @@ try {
   }
 
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
+  const quickRead = "先读当前章，沿用叙述声音在末尾续写，保留原文。"
+  const primed = await agentRun(quickRead, [
+    (messages, tools) => {
+      const { chapterRead } = JSON.parse(messages[1].content[0].text)
+      assert.equal(chapterRead.id, chapter.id)
+      assert.match(chapterRead.content, /Before.*Chosen.*After/s)
+      assert.equal(chapterRead.nextOffset, null)
+      assert.match(tools.find(t => t.name === "edit_prose").description, /append/)
+      return reply
+    },
+  ], { chapterId: chapter.id, taskMode: "draft" })
+  assert.equal(primed.steps[0].tool, "read")
+  assert.equal(primed.steps[0].status, "complete")
+  assert.equal(primed.metrics.requests, 1)
+  assert.equal(primed.steps[0].manuscriptChars, chapter.content.length)
+  const reviseRead = await agentRun("Read the current chapter, revise the ending.", [
+    (messages, tools) => {
+      const edit = tools.find(tool => tool.name === "edit_prose")
+      assert.match(edit.description, /existing prose only/)
+      assert(!edit.parameters.properties.mode.enum.includes("append"))
+      assert.equal(JSON.parse(messages[1].content[0].text).chapterRead.id, chapter.id)
+      return reply
+    },
+  ], { chapterId: chapter.id, taskMode: "revise" })
+  assert.equal(reviseRead.status, "complete")
+  for (const options of [{ context: { outlineOnly: true } }, { selection: "Chosen", context: { includeSelection: true } }]) {
+    const restricted = await agentRun(quickRead, [
+      messages => {
+        assert.equal(JSON.parse(messages[1].content[0].text).chapterRead, undefined)
+        return reply
+      },
+    ], { chapterId: chapter.id, ...options })
+    assert.equal(restricted.steps.length, 0)
+  }
+  console.log("[dsh-yanfield] first request includes permitted current chapter only")
   const selectionRun = await agentRun("Only replace the selected text", [
     tool("read", { kind: "chapter", id: chapter.id }),
     tool("edit_prose", { id: chapter.id, mode: "selection", instruction: "Polish the selection" }),
@@ -1234,6 +1269,26 @@ try {
       return reply
     },
   ], { context: { contextBudget: 32000 } })
+  const largeSample = "<p>" + "The river rose. ".repeat(4000) + "End of chapter.</p>"
+  const sample = (await api("POST", "/chapters", { novelId, title: "Pagination", content: largeSample })).data
+  let through = 0
+  const paged = await agentRun("Review pacing in this chapter. Quote the text without editing it.", [
+    messages => {
+      const { chapterRead } = JSON.parse(messages[1].content[0].text)
+      assert(chapterRead.truncated)
+      assert.equal(chapterRead.content, largeSample.slice(0, chapterRead.nextOffset))
+      through = chapterRead.nextOffset
+      return tool("read", { kind: "chapter", id: sample.id, offset: through })
+    },
+    messages => {
+      const page = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+      assert.equal(page.contentOffset, through)
+      assert(!JSON.parse(messages.at(-1).content[0].text).taskBudget.readInFull.includes(sample.id))
+      return reply
+    },
+  ], { chapterId: sample.id, context: { contextBudget: 32000 } })
+  assert.equal(paged.metrics.toolCalls, 2)
+  assert.equal((await api("DELETE", "/chapters/" + sample.id)).status, 200)
   const readChapter = (offset) => tool("read", { kind: "chapter", id: longChapter.id, offset, limit: 2800 })
   function chapterReceipt(messages) {
     const receipt = messages.findLast(message => message.role === "tool").content[0].text

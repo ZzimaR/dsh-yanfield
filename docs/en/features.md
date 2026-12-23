@@ -14,7 +14,7 @@ Everything the Yanfield plugin can do, by area. The interface follows the Harnes
 
 - Header with title, genre, status and a shortcut into the writing desk.
 - Stats: total words, volumes, chapters, today's words, archive coverage.
-- "Continue writing" jumps back to the most recently edited chapter.
+- Choose **Create first chapter** in the overview or editor and enter a title. If there is exactly one volume, the new chapter goes there. Otherwise it starts unassigned. Canceling creates nothing. **Continue writing** returns to the most recently edited chapter.
 - Volume progress and recent chapters. Recent chapters are sorted by edit time and use the same whole-book numbers as the editor contents.
 - Writing goal: target words, daily target, completion.
 - Story archive summary: latest archive, stale, pending extraction.
@@ -66,6 +66,10 @@ Writing features:
 ## 6. AI assistant
 
 ### Writing preferences and automatic organization
+
+The assistant shows the current action and completed step count, or a live word count while drafting. Click the progress row to show or hide the checklist, tool steps, sources, and live draft. Open **Activity log** after completion. Chapter reviews and consistency checks keep their own progress displays.
+
+When you explicitly ask to read the current chapter first, the initial request includes its first page if there is room. Longer chapters can be read in additional pages. Selections, outline-only tasks, retries, and follow-up edits to proposals skip this shortcut.
 
 Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts append to your draft without replacing your instructions. Clicking the same shortcut twice adds it only once. Review the draft before sending. Closing Writing preferences with unsaved changes prompts you to confirm.
 

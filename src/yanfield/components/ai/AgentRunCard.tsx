@@ -3,13 +3,13 @@ import * as React from "react";
 import { BookOpen, User, MapPin, MapPinned, Bookmark, FolderOpen, Check, ChevronDown, CircleAlert, Loader2, RotateCcw } from "lucide-react";
 import { copyText } from "@/lib/ui/clipboard";
 import { entityTone } from "@/lib/ui/entity-tone";
-import { AgentProgress } from "./AgentProgress";
+import { AgentProgress, LiveProgress } from "./AgentProgress";
 import { AuditReport } from "./AuditReport"
 import { SourceLinks } from "./SourceLinks"
 import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
-import { Button, ConfirmDialog, Sheet, Spinner, useToast } from "@/components/ui/kit";
+import { Button, ConfirmDialog, Sheet, useToast } from "@/components/ui/kit";
 import { apiGet } from "@/lib/client/api";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
@@ -402,11 +402,10 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
     <span className="truncate">{target.title}</span><span className="shrink-0 text-[9px] opacity-70">{tr(ENTITY_LABEL[target.kind])}</span>
   </button>;
   };
-  return <div className="min-w-0" data-testid="agent-run-card">
+  const execution = <>
     {(thinking || completedThoughts) ? <div className="px-1 py-1">
       <ThinkingPreview text={thinking ? formatAgentReply(thought?.text ?? "", run) : ""} completed={formatAgentReply(completedThoughts, run)} active={thinking} live={Boolean(streaming && running)} />
     </div> : null}
-    {run.shortenedContext && <p className="text-xs text-ink-3">{tr("上下文空间不足，部分较早的参考正文已缩短。")}</p>}
     {run.plan?.length ? <div className="my-2 space-y-1 rounded-lg border border-line p-2 text-xs">
       <strong>{tr("任务清单")}</strong>
       {run.plan.map((goal, index) => <div key={index} className="flex justify-between gap-2">
@@ -414,6 +413,14 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         <span className="shrink-0 tabular-nums">{goal.done} / {goal.expected}</span>
       </div>)}
     </div> : null}
+    <AgentProgress run={run} compact={!running} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
+    {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
+  </>
+  return <div className="min-w-0" data-testid="agent-run-card">
+    {running && !run.audit && !run.review
+      ? <LiveProgress run={run}>{execution}</LiveProgress>
+      : execution}
+    {run.shortenedContext && <p className="text-xs text-ink-3">{tr("上下文空间不足，部分较早的参考正文已缩短。")}</p>}
     {settled && run.failedItems?.length && onResume ?
       <Button size="sm" disabled={disabled || busy} onClick={() => onResume(true)}>
         {tr("只重试失败项（{count}）", { count: run.failedItems.length })}
@@ -453,10 +460,6 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
       {settled && !run.review.finished && onResume && <Button size="sm" disabled={disabled} onClick={()=>onResume()}>{tr("继续审稿")}</Button>}
     </div>}
     {run.audit && <AuditReport run={run} disabled={!!disabled || busy} onResume={onResume} />}
-    <AgentProgress run={run} compact={!running || run.answering} renderTargets={step=>step.targets?.length?<div className="mt-1.5 flex flex-wrap gap-1.5">{step.targets.map(target => chip(target))}</div>:null}/>
-    {running && !run.audit && !thinking && !reply && !run.steps.some(step => step.status === "running") &&
-      <div role="status" className="flex items-center gap-2 py-2 text-xs text-ink-3"><Spinner size="sm" />{tr("正在处理任务")}</div>}
-    {running && run.references.length?<details className="px-1 py-1 text-[11px] text-ink-3"><summary className="cursor-pointer">{tr("已读取资料 · {count}",{count:run.references.length})}</summary><div className="my-2 flex flex-wrap gap-1.5">{run.references.map(target => chip(target))}</div></details>:null}
     {reply.trim() && historicalReply ? <details className="px-1 py-1 text-xs text-ink-3">
       <summary className="cursor-pointer">{tr("查看生成时的回复（候选已变化）")}</summary>
       <AgentReply text={reply} streaming={false} />

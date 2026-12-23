@@ -8,6 +8,12 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "已完成 {count} 步": {"one": "{count} step done", "other": "{count} steps done"},
+  "正在整理回复": "Preparing a reply",
+  "查看执行详情": "Show task details",
+  "收起执行详情": "Hide task details",
+  "有 {count} 步需要核对": {"one": "{count} step to check", "other": "{count} steps to check"},
+
   "阅读当前章，指出节奏问题并引用原句，不改正文。": "Review pacing in this chapter. Quote the text without editing it.",
   "只校对当前章的错别字，保留其他内容。": "Correct only typos in the current chapter. Leave everything else intact.",
 

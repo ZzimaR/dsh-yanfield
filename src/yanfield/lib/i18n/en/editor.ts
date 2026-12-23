@@ -2,6 +2,10 @@ import type { TranslateValue } from "../core"
 
 /** editor copy: writing desk chrome, chapter tree, outline, codex, archives, review. */
 export const editor: Record<string, TranslateValue> = {
+  "创建第一章": "Create first chapter",
+  "起个章名，就可以开始写了。": "Give your chapter a title to start writing.",
+  "将加入「{volume}」，章号自动生成。": "Your chapter will be added to \u201c{volume}\u201d and numbered automatically.",
+
   "当前章节": "Current chapter",
   "新检查": "New check",
   "返回检查报告": "Back to report",

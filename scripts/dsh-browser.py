@@ -1,4 +1,5 @@
 """Exercise the built plugin in an isolated, installed DSH web profile. No model calls."""
+import json
 import os
 import re
 import shutil
@@ -154,8 +155,25 @@ def check(browser, url, locale, width):
     dialog.get_by_role("textbox").last.fill("第一卷 归航")
     click("创建作品", "Create book")
     page.get_by_text(title, exact=True).first.wait_for()
-    role("link", "打开编辑器", "Open editor").click()
-    click("新建章", "New chapter")
+    def capture(label):
+        if os.environ.get("YANFIELD_QA_IMAGES"):
+            page.wait_for_timeout(350)
+            page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-{label}.png"))
+
+    first = role("link", "创建第一章", "Create first chapter")
+    first.wait_for()
+    role("link", "写第一章", "Write chapter one").wait_for()
+    capture("overview")
+    first.click()
+    chapter_dialog = role("dialog", "创建第一章", "Create first chapter")
+    expect(chapter_dialog).to_contain_text("第一卷 归航")
+    capture("first")
+    page.keyboard.press("Escape")
+    chapter_dialog.wait_for(state="hidden")
+    start = role("button", "创建第一章", "Create first chapter")
+    start.wait_for()
+    capture("empty")
+    start.click()
     dialog.get_by_role("textbox").first.fill("潮痕")
     dialog.get_by_role("textbox").first.press("Enter")
     prose = page.locator(".ProseMirror").first
@@ -334,6 +352,43 @@ def check(browser, url, locale, width):
         page.get_by_text(sentence, exact=True).first.wait_for()
         print("chapter move, create and delete OK", flush=True)
     print(locale, width, "settings, create, edit, save and reopen OK")
+    # Replay the running state without a provider, network cost or timing races.
+    if not preferences.is_visible():
+        page.keyboard.press("Alt+j")
+    preferences.wait_for()
+    preview = "船靠岸了。" if zh else "The ferry arrived."
+    run = {}
+
+    def progress(route):
+        request = route.request.post_data_json
+        run.update(id="run_progress", novelId=request["novelId"], chapterId=request["chapterId"],
+                   request=request["message"], status="running", summary="", error="", preview=preview,
+                   changes=[], references=[], model="local", provider="Test", updatedAt="2026-01-01T00:00:00Z",
+                   usage=dict(promptTokens=0, completionTokens=0, totalTokens=0, latencyMs=0),
+                   steps=[dict(id="a", tool="read", label="读取材料", status="complete", detail=""),
+                          dict(id="b", tool="edit_prose", label="写作与修订", status="running", detail="")])
+        action = dict(id=run["id"], type="agent-run", label="任务与改动", payload=dict(runId=run["id"]))
+        events = [dict(type="action", action=action), dict(type="agent", run=run)]
+        route.fulfill(content_type="text/event-stream", body="".join(
+            "data: " + json.dumps(event) + "\n\n" for event in events))
+
+    page.route("**/yanfield/api/ai/agent", progress)
+    page.route("**/yanfield/api/ai/agent/run_progress**", lambda route: route.fulfill(json=run))
+    composer.fill("接着写。" if zh else "Continue writing.")
+    click("发送", "Send")
+    show = role("button", "查看执行详情", "Show task details")
+    expect(show).to_have_attribute("aria-expanded", "false")
+    expect(show).to_contain_text("已生成" if zh else "generated")
+    expect(page.get_by_text(preview, exact=True)).to_have_count(0)
+    capture("progress")
+    show.click()
+    page.get_by_text(preview, exact=True).wait_for()
+    capture("details")
+    click("收起执行详情", "Hide task details")
+    expect(page.get_by_text(preview, exact=True)).to_have_count(0)
+    expect(prose).to_have_text(sentence)
+    assert not errors, errors
+    print(locale, width, "compact progress, draft preview and collapse OK", flush=True)
     page.close()
 
 

@@ -95,7 +95,7 @@ export async function* runTools(input: {
     if (run.failedItems) run.failedItems = run.failedItems.filter(old => !sameItem(item, old))
   }
   let pageLimit = Number.POSITIVE_INFINITY
-  let callsMade = 0
+  let callsMade = run.metrics?.toolCalls ?? 0
   let outputRetry = false
   let redundantRounds = 0
   let lastReadBatch = ""
@@ -119,6 +119,9 @@ export async function* runTools(input: {
   const english = /^(?:please\s+)?(?:read|review|check)\s+(?:the\s+)?(?:first|all)\s+(\d{1,4})\s+chapters\b/i
   const required = Number((chinese.exec(request.message) ?? english.exec(request.message))?.[1] ?? 0)
   const finishedReads = new Set<string>()
+  if (run.chapterId && workspace.chapterPages.has(run.chapterId) && workspace.reviewedChapterBody(run.chapterId) !== undefined) {
+    finishedReads.add(run.chapterId)
+  }
   const unread = () => required - workspace.chapters.slice(0, required).filter(({ chapter }) => finishedReads.has(chapter.id)).length
 
   const failure = (key: string, tool: string, title: string, error: Operation) => {

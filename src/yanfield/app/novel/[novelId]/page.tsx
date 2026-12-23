@@ -144,7 +144,7 @@ export default function NovelOverviewPage() {
   const goalPercent = wordGoal > 0 ? Math.min(100, Math.round((totalWords / wordGoal) * 100)) : 0;
 
   return (
-    <AppShell novelId={novelId} active="overview">
+    <AppShell novelId={novelId} active="overview" firstChapter={!!treeApi.data && !chapterCount}>
       <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-6 md:px-8">
         {/* 作品头部 */}
         <section className="flex gap-4">

@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api-error"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
 import { conversationContext } from "./conversation"
 import { agentPreamble } from "@/lib/ai/prompts"
-import { estimateTokens, uid } from "@/lib/ui/cn"
+import { estimateTokens, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
 import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
@@ -207,6 +207,29 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
         messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
+      // Only prime an explicit current-chapter read. Keep excerpts inside the
+      // normal workspace visibility, pagination, evidence and context budget.
+      let chapterRead: Fields | undefined
+      if (workspace.activeChapter && !config.outlineOnly && !request.selection && !request.chapterOperation &&
+          !request.continuesCandidate && !request.retryRunId && !request.writingPreset && available >= 4096 &&
+          /^(?:(?:请)?(?:先读(?:取)?|阅读)当前章(?:节)?[，。,:：]|(?:Please )?Read the current chapter[,.]|Review pacing in this chapter\.)/i.test(request.message.trim())) {
+        signal?.throwIfAborted()
+        const { id, title } = workspace.activeChapter
+        const page = workspace.readPage({ kind: "chapter", id, offset: 0, limit: 12000 }, Math.min(6000, Math.floor(available / 4)))
+        if (page.contentEnd) {
+          chapterRead = page
+          run.steps.push({
+            id: uid("step"), tool: "read", label: "读取材料", status: "complete",
+            detail: page.truncated ? "已读取第 {start}–{end} 字符，共 {total} 字符，后续尚未读取" : "已读取第 {start}–{end} 字符，共 {total} 字符",
+            detailValues: { start: 1, end: Number(page.contentEnd), total: Number(page.contentTotal) },
+            manuscriptChars: stripHtml(String(page.content)) ? Number(page.contentEnd) : undefined,
+            targets: [{ kind: "chapter", id, title }],
+          })
+          if (run.metrics) run.metrics.toolCalls++
+          checkpoint()
+          yield { type: "agent", run }
+        }
+      }
       const conversation = conversationContext(request.history ?? [], available * policy.historyShare)
       if (run.metrics) {
         run.metrics.historyTokens = conversation.tokens
@@ -214,7 +237,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       const messages: AiMessage[] = [
         system,
-        { role: "user", content: JSON.stringify({ ...conversation.payload, ...context }) },
+        { role: "user", content: JSON.stringify({ ...conversation.payload, ...context, chapterRead }) },
       ]
       const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal)
       const organized = new Set<string>()
