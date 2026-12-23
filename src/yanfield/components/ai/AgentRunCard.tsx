@@ -436,7 +436,6 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         {check?.duplicate && <p>{tr("疑似重复段落「{text}」", { text: check.duplicate })}</p>}
         {check?.forbidden.length ? <p>{tr("新增禁用词「{text}」", { text: check.forbidden.join(tr("、")) })}</p> : null}
         {change.syncOnApply && <p>{tr("应用正文后将按写作偏好提取档案，可能产生额外费用。")}</p>}
-        {check?.ending && <p>{tr("末句与要求不符，应以「{text}」结束", { text: check.ending })}</p>}
         {check?.missing.length ? <p>{tr("未找到要求保留的文字「{text}」", { text: check.missing.join(tr("、")) })}</p> : null}
         {drafts?.map((draft, index) => <details key={run.updatedAt + ":" + index} className="rounded-md border border-line p-2">
           <summary className="cursor-pointer">{tr("对比历史候选 {n}", { n: index + 1 })}</summary>

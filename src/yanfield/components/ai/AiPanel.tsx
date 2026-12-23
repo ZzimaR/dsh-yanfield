@@ -390,7 +390,14 @@ export function AiPanel({
 
   /** 点击技能卡片：把示例指令填入当前草稿并聚焦输入框（由作者确认后发送） */
   const handlePickSkill = React.useCallback(
-    (prompt: string) => {
+    (prompt: string, attachChapter: boolean) => {
+      if (attachChapter && chapterId) {
+        setMentionMap(previous => {
+          const items = previous[activeKey] ?? []
+          if (items.some(item => item.type === "chapter" && item.id === chapterId)) return previous
+          return { ...previous, [activeKey]: [...items, { type: "chapter", id: chapterId, label: chapterTitle || tr("未命名章节") }] }
+        })
+      }
       setDrafts((prev) => {
         const current = prev[activeKey] ?? draft
         if (current.split("\n").includes(prompt)) return prev
@@ -400,7 +407,7 @@ export function AiPanel({
       setMode("chat");
       setFocusSignal((value) => value + 1);
     },
-    [activeKey, draft],
+    [activeKey, draft, chapterId, chapterTitle, tr],
   );
 
   /** 「编辑人设」：打开设置里的「智能体」分组。 */

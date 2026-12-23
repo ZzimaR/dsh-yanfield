@@ -47,20 +47,6 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
     if (candidate && !run.changes.includes(candidate)) throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
     return { ...citation, title: String(source.title ?? ""), candidate: Boolean(candidate) }
   }) : undefined
-  const comparative = /共同点|共性|共同特征|in common|shared traits?/i.test(run.request)
-  if (isCard && comparative) {
-    // Comparative claims need a source for each factual field, even on direct writes.
-    for (const [field, value] of Object.entries(fields)) {
-      if (["name", "title", "status", "plantedChapterId", "payoffChapterId", "notes"].includes(field) || !value) continue
-      if (!cited?.some(item => item.field === field)) throw new Error("请先读取正文，为共同特征逐项提供原文依据")
-    }
-  }
-  // For an explicitly comparative new clue, the durable description contains
-  // only verified passages. Interpretations belong in the review conversation.
-  if (kind === "foreshadow" && !actualId && comparative && fields.description) {
-    const passages = cited?.filter(item => item.field === "description").map(item => item.quote)
-    if (passages?.length) fields.description = [...new Set(passages)].join("\n")
-  }
   const name = titleOf(fields)
   if (isCard && name && (workspace.cards(kind).some(row => row.id !== actualId && normalize("name" in row ? row.name : row.title) === normalize(name)) ||
       run.changes.some(change => change !== draft && change.state === "pending" && change.kind === kind && change.targetId !== actualId && normalize(change.title) === normalize(name)))) {

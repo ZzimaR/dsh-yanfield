@@ -10,10 +10,10 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
-  "续写未达到指定字数范围，已保留候选供审阅。": "The continuation is outside the requested length range. The draft is available for review.",
-  "续写未达到指定字数范围，请使用同一候选 ID 调整新增部分。": "The continuation is outside the requested range. Adjust the added text using the same draft ID.",
+  "最低字数不能超过最高字数": "The minimum length cannot exceed the maximum.",
+  "候选未达到指定字数要求，已保留供审阅。": "The proposal falls outside the requested length. It is available for review.",
 
-  "请先读取正文，为共同特征逐项提供原文依据": "Read the prose first and cite a passage for each shared trait.",
+
 
   "作品已更新，请重新打开写作偏好": "The book changed. Reopen writing preferences.",
 
@@ -389,6 +389,5 @@ export const server: Record<string, TranslateValue> = {
   "引用必须来自已读取正文，并支持本次更新的字段": "Quote a passage from the prose you read and link it to the field being updated.",
   "工具不存在，请使用本轮提供的工具": "Tool not found. Use one of the available tools.",
   "目录结果过长，请减少 limit 或缩小检索范围。": "The results are too large. Lower the limit or narrow the search.",
-  "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。": "The draft is shorter than the required minimum. Revise the same draft in the same mode.",
   "修订后找不到候选资料引用的原文，请更新对应依据": "A note's source quote is missing after revision. Update its source evidence.",
 }

@@ -69,8 +69,6 @@ export async function* runTools(input: {
   const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, policy, retire } = input
   const initial = messages.length
   const replyInstruction = replyLanguage(request.message)
-  const singleClue = /(?:一|1)\s*(?:条|个|张)伏笔|\b(?:one|a single)\s+(?:clue|foreshadowing)\b/i.test(request.message) &&
-    !/(?:两|二|[2-9])\s*(?:条|个|张)伏笔|another clue/i.test(request.message)
   const failures = new Map<string, Failure>()
   const attempts = new Map<string, number>()
   const unavailableArchives = new Map<string, Fields>()
@@ -240,7 +238,7 @@ export async function* runTools(input: {
           const itemTitle = titleOf(value)
           const { kind, id } = (value && typeof value === "object" ? value : {}) as Fields
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
-          const itemKey = singleClue && kind === "foreshadow" && !id ? "write:foreshadow:single" : `write:${String(kind ?? "")}:${String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase() || index + 1}`
+          const itemKey = `write:${String(kind ?? "")}:${String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase() || index + 1}`
           const targetItem = { kind: kind as FailedItem["kind"], targetId: typeof targetId === "string" ? targetId : undefined, title: itemTitle }
           let sourceChapterId: string | undefined
           try {
@@ -248,38 +246,11 @@ export async function* runTools(input: {
             if ((attempts.get(itemKey) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
             const item = itemSchema.parse(value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
-            if (item.kind === "foreshadow" && !item.id && singleClue) {
-              const existing = run.changes.filter(change => change.kind === item.kind && !change.targetId && change.state === "pending")
-              if (existing.length === 1 && existing[0].after.plantedChapterId &&
-                  existing[0].after.plantedChapterId === item.fields.plantedChapterId) {
-                // A renamed retry must not create a second record or silently replace the first.
-                return { index: index + 1, kind, ok: true as const, alreadyPrepared: true, changeId: existing[0].id,
-                  title: existing[0].title, changedFields: [], hint: "No further write was made. For revisions read this changeId and pass it as id." }
-              }
-            }
             const change = stageFields(item, run, workspace, prior, retire)
             step.targets ??= []
             if (!step.targets.some(entry => entry.changeId === change.id)) step.targets.push(target(change))
             recovered(itemKey)
             resolved(targetItem)
-            // A retry may split a composite character name into name and aliases.
-            // Require every part to match a declared name, never a substring.
-            if (item.kind === "character" && !item.id && item.fields.aliases?.length) {
-              const normalize = (value: string) => value.normalize("NFKC").trim().toLowerCase()
-              const names = new Set([change.title, ...item.fields.aliases].map(normalize))
-              for (const old of run.failedItems ?? []) {
-                if (old.kind !== "character" || old.targetId) continue
-                const label = normalize(old.title)
-                const parts = /^([^()]+)\(([^()]+)\)$/.exec(label)
-                if (parts && names.has(parts[1].trim()) && names.has(parts[2].trim())) {
-                  recovered("write:character:" + label)
-                  resolved(old)
-                }
-              }
-            }
-            if (itemKey === "write:foreshadow:single" && run.failedItems) {
-              run.failedItems = run.failedItems.filter(old => old.kind !== "foreshadow" || old.targetId)
-            }
             const { changeId, changedFields, possiblyRemoved } = proposalReceipt(change)
             return { index: index + 1, kind: item.kind, title: change.title, ok: true as const, changeId, changedFields, evidence: change.evidence?.map(({ field, sourceId }) => ({ field, sourceId })),
               ...(possiblyRemoved.length ? { possiblyRemoved: possiblyRemoved.slice(0, 3) } : {}) }
@@ -465,7 +436,7 @@ export async function* runTools(input: {
         }
         const change = run.changes.find(change => change.id === result.changeId)!
         if (args.mode === "append" || (args.mode === "rewrite" && !stripHtml(String(change.before?.content ?? "")))) {
-          change.syncOnApply = input.syncAfterWriting
+          change.syncOnApply = Boolean(input.syncAfterWriting && args.organizeNotes)
         }
         completedDrafts.delete(change.id)
         if (result.usedManuscriptTail) step.usedManuscriptTail = true
@@ -476,22 +447,18 @@ export async function* runTools(input: {
         recovered(`edit_prose:${change.id}`)
         if (change.targetId) recovered(`edit_prose:${change.targetId}`)
         recovered(`edit_prose:${change.title}`)
-        // Distinguish exact user limits from the tolerance on approximate targets.
-        const check = change.check
-        if (check?.explicitRange && (check.generated < check.minimum! || check.generated > check.maximum!)) {
-          const message = "续写未达到指定字数范围，请使用同一候选 ID 调整新增部分。"
+        if (result.lengthViolation) {
+          const message = "候选未达到指定字数要求，已保留供审阅。"
           failures.set("edit_prose:" + change.id, { tool: call.name, title: change.title, error: { code: "OUTSIDE_RANGE", message } })
           result.notice = message
-          result.retry = { mode: "append", id: change.id, words: Math.round((check.minimum! + check.maximum!) / 2), minimumWords: check.minimum }
-        } else if ((args.mode === "append" || args.mode === "rewrite") && args.minimumWords && Number(result.generatedWords) < args.minimumWords) {
-          const message = "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。"
-          failures.set(`edit_prose:${change.id}`, { tool: call.name, title: change.title, error: { code: "BELOW_TARGET", message } })
-          result.notice = message
-          result.retry = { mode: args.mode, id: change.id, words: result.targetWords, minimumWords: result.minimumWords }
+          if (args.mode === "append" || args.mode === "rewrite") {
+            result.retry = { mode: args.mode, id: change.id, words: result.targetWords,
+              minimumWords: args.minimumWords, maximumWords: args.maximumWords }
+          }
         } else if ((args.mode === "append" || args.mode === "rewrite") && (args.words || !stripHtml(String(change.before?.content ?? "")))) {
           completedDrafts.set(change.id, result)
         }
-        if (!args.organizeNotes) return { ok: true, ...result }
+        if (!args.organizeNotes || change.syncOnApply) return { ok: true, ...result }
         const notes = yield* organize(change.id)
         if (notes.ok === false) {
           failures.set(`notes:${change.id}`, { tool: "organize_materials", title: change.title, error: { code: "NOTES_INCOMPLETE", message: String(notes.error) } })
@@ -586,15 +553,15 @@ export async function* runTools(input: {
       const pending = run.changes.some(change => change.state === "pending")
       if (!reply && !pending && !failures.size) throw new Error("模型没有给出下一步操作")
       if (failures.size && !pending && !reply) run.summary = "本轮未生成可审阅的改动。可在执行记录里查看原因。"
-      if (reply || pending) run.summary = workspace.restoreQuotes(reply)
+      if (reply || pending) run.summary = reply
       const missing = unread()
       const outstanding = verifyPlan(run)
       run.incomplete = Math.max(failures.size, outstanding, run.failedItems?.length ?? 0) + Math.max(missing, failedLookups.size) || undefined
       if (missing) run.summary = "未能完整读取指定章节，请核对执行记录或使用跨章审稿。"
       else if (failedLookups.size) run.summary = "读取或检索失败，本轮结果可能不完整。"
       else if (outstanding || run.failedItems?.length) run.summary = "仍有清单项目未完成，请核对下方进度。"
-      if ([...failures.values()].some(item => item.error.code === "OUTSIDE_RANGE")) {
-        run.summary = "续写未达到指定字数范围，已保留候选供审阅。"
+      else if ([...failures.values()].some(item => item.error.code === "OUTSIDE_RANGE")) {
+        run.summary = "候选未达到指定字数要求，已保留供审阅。"
       }
       run.answering = Boolean(reply)
       checkpoint()

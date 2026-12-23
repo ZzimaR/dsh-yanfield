@@ -42,7 +42,7 @@ export const ai: Record<string, TranslateValue> = {
   "粘贴自己的样文。仅在本机统计，样文不会保存或上传。可编辑提炼结果。": "Paste your own writing. Analysis runs locally. The sample is never saved or uploaded. You can edit the result.",
   "追加到文风指南": "Append to style guide",
   "参考节奏：平均每句 {sentence} 字、每段 {paragraph} 字，短句约 {short}%，引号内文字约 {dialogue}%，问句约 {questions}%。随情节自然变化。": "Rhythm guide \u2014 average {sentence} words per sentence and {paragraph} per paragraph, about {short}% short sentences, {dialogue}% quoted text and {questions}% questions. Vary naturally with the scene.",
-  "所有作品：智能协作续写或起草时同步整理资料，应用正文后自动提取档案。会额外调用模型并计费。": "In all books, organize notes when drafting or continuing in Collaborate mode. Extract archives after applying prose. Extra model calls incur charges.",
+  "适用于所有作品。智能协作续写或起草时可按需整理资料，应用相关正文后提取档案。额外模型调用会计费。": "Applies to all books. In Collaborate mode, the assistant can organize notes when drafting or continuing and extract archives after you apply that prose. Extra model calls incur charges.",
   "构思故事": "Brainstorm",
   "拟定总纲": "Plan the book",
   "起草首章": "Draft the opening",
@@ -61,7 +61,6 @@ export const ai: Record<string, TranslateValue> = {
   "写手模型不可用": "Writing model unavailable",
   "对话与工具调用使用默认模型。正文生成可单独指定。": "The default model handles chat and tools. You can choose a separate model for drafting.",
 
-  "末句与要求不符，应以「{text}」结束": "Expected ending \u201c{text}\u201d was not found at the end.",
 
   "超过建议字数上限 {count}": "Above the suggested maximum of {count} words",
   "人物状态": "Character state",

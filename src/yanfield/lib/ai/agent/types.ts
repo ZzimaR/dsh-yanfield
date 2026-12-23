@@ -49,8 +49,7 @@ export interface ChapterInsertion {
   placement: "before" | "after";
 }
 export interface DraftCheck {
-  ending?: string
-  explicitRange?: boolean
+  lengthBounds?: { minimum?: number; maximum?: number }
   generated: number
   minimum?: number
   maximum?: number

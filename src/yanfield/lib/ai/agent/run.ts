@@ -55,7 +55,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     global: preferences.globalMemory?.trim() || undefined,
     book: novel.bookMemory?.trim() || undefined,
   } : {}
-  const writingContext = memory.global || memory.book
+  const hasMemory = Boolean(memory.global || memory.book)
+  const writingContext = hasMemory
     ? { ...config, customInstruction: JSON.stringify({ preferences: memory, currentInstruction: config.customInstruction }) }
     : config
   const policy = executionPolicy({ ...request, context: config })
@@ -191,10 +192,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : chapterTool
         ? `\n本轮作者选定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
+      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, preferences) }
+      const syncAfterWriting = Boolean(preferences.syncAfterWriting && policy.mode === "auto" &&
+        !config.outlineOnly && !selection && !request.retryFailed && !request.chapterOperation && !request.revision)
       const context = {
-        preferences: memory.global || memory.book ? memory : undefined,
+        preferences: hasMemory ? memory : undefined,
         taskMode: policy.mode,
+        syncAfterWriting: syncAfterWriting || undefined,
         plan: run.plan,
         retryOnly: request.retryFailed ? run.failedItems : undefined,
         previousTask: request.continuesCandidate && priorRun ? taskMemory(priorRun) : undefined,
@@ -212,7 +216,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       let chapterRead: Fields | undefined
       if (workspace.activeChapter && !config.outlineOnly && !request.selection && !request.chapterOperation &&
           !request.continuesCandidate && !request.retryRunId && !request.writingPreset && available >= 4096 &&
-          /^(?:(?:请)?(?:先读(?:取)?|阅读)当前章(?:节)?[，。,:：]|(?:Please )?Read the current chapter[,.]|Review pacing in this chapter\.)/i.test(request.message.trim())) {
+          workspace.mentioned("chapter", workspace.activeChapter.id)) {
         signal?.throwIfAborted()
         const { id, title } = workspace.activeChapter
         const page = workspace.readPage({ kind: "chapter", id, offset: 0, limit: 12000 }, Math.min(6000, Math.floor(available / 4)))
@@ -268,9 +272,6 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         return receipt
       }
-      const syncAfterWriting = !!preferences.syncAfterWriting && policy.mode === "auto" &&
-        !config.outlineOnly && !request.retryFailed && !request.chapterOperation && !request.revision && !request.selection &&
-        !/(?:不要|别|无需|不必|不许|不改|禁止)[^。！？\n]{0,16}(?:资料|档案|章纲|设定|卡片|同步)|[只仅]写正文|prose only|(?:do not|don't|without|skip|no)\b[^.!?\n]{0,32}(?:notes|archiv|plans|sync)/i.test(request.message)
       yield* runTools({ run, request, syncAfterWriting, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
         policy })
       for (const change of run.changes.filter(item => item.syncOnApply && item.state === "pending")) {

@@ -52,13 +52,14 @@ export const readSchema = z.strictObject({
 export const writeSchema = z.strictObject({ items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
   instruction: z.string().min(1).describe("Brief for this chapter only: starting situation, intended change and stopping point. In patch mode, summarize the exact edits."),
-  organizeNotes: z.boolean().optional().describe("Only when the author explicitly requests extracting notes from the new prose."),
+  organizeNotes: z.boolean().optional().describe("Extract notes from the new prose when the author requests it or when syncAfterWriting permits it and the draft warrants it. Omit if the author excludes organization."),
   reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
 }
 const words = z.number().int().min(1).max(MAX_CHAPTER_WORDS).optional()
-  .describe("Approximate length for this chapter or addition. If the author also specifies a floor, supply minimumWords separately.")
+  .describe("Approximate length for this chapter or addition. Use minimumWords and maximumWords for explicit bounds.")
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
+const maximumWords = words.describe("Only an explicit maximum required by the author.")
 const inlineEdits = z.array(z.strictObject({
   original: z.string().min(1).max(4000).describe("Unique verbatim excerpt. With placement, supply the entire unambiguous top-level paragraph."),
   replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
@@ -71,9 +72,9 @@ export const proseSchema = z.discriminatedUnion("mode", [
     edits: inlineEdits,
   }),
   selectionSchema,
-  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, outputLanguage }),
+  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, maximumWords, outputLanguage }),
   z.strictObject({
-    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, outputLanguage,
+    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, maximumWords, outputLanguage,
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),

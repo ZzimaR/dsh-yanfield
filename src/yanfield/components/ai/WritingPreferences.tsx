@@ -34,24 +34,27 @@ export function WritingPreferences({ novelId, settings, onClose }: {
     }).catch(err => { if (current) setError(err.message) })
     return () => { current = false }
   }, [path])
+  const bookPatch: Partial<Novel> = {}
+  if (original && book !== (original.bookMemory ?? "")) bookPatch.bookMemory = book
+  if (original && guide !== original.styleGuide) bookPatch.styleGuide = guide
+  const globalPatch: Partial<AppSettings> = {}
+  if (global !== (settings.globalMemory ?? "")) globalPatch.globalMemory = global
+  if (sync !== !!settings.syncAfterWriting) globalPatch.syncAfterWriting = sync
+  const bookChanged = Object.keys(bookPatch).length > 0
+  const globalChanged = Object.keys(globalPatch).length > 0
+
   async function save() {
     if (!original || busy) return
     setBusy(true)
     setError("")
     try {
-      const patch: Partial<Novel> = {}
-      if (book !== (original.bookMemory ?? "")) patch.bookMemory = book
-      if (guide !== original.styleGuide) patch.styleGuide = guide
-      if (Object.keys(patch).length) {
-        const saved = await apiPatch<Novel>(path, { ...patch, expectedUpdatedAt: original.updatedAt })
+      if (bookChanged) {
+        const saved = await apiPatch<Novel>(path, { ...bookPatch, expectedUpdatedAt: original.updatedAt })
         setOriginal(saved)
         notifyDataChanged("novels")
       }
-      const options: Partial<AppSettings> = {}
-      if (global !== (settings.globalMemory ?? "")) options.globalMemory = global
-      if (sync !== !!settings.syncAfterWriting) options.syncAfterWriting = sync
-      if (Object.keys(options).length) {
-        await apiPatch("/api/settings", options)
+      if (globalChanged) {
+        await apiPatch("/api/settings", globalPatch)
         notifyDataChanged("settings")
       }
       toast({ title: tr("写作偏好已保存") })
@@ -67,8 +70,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
   const area = "mt-1 block w-full resize-y rounded-md border border-line bg-surface p-2 text-sm text-ink"
   function requestClose() {
     if (busy) return
-    if (global !== (settings.globalMemory ?? "") || sync !== !!settings.syncAfterWriting ||
-      book !== (original?.bookMemory ?? "") || guide !== (original?.styleGuide ?? "")) {
+    if (bookChanged || globalChanged) {
       setDiscard(true)
     } else {
       onClose()
@@ -99,7 +101,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
         </details>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={sync} onChange={e => setSync(e.target.checked)} />
-          <span>{tr("所有作品：智能协作续写或起草时同步整理资料，应用正文后自动提取档案。会额外调用模型并计费。")}</span>
+          <span>{tr("适用于所有作品。智能协作续写或起草时可按需整理资料，应用相关正文后提取档案。额外模型调用会计费。")}</span>
         </label>
         {error && <p role="alert" className="text-danger">{error}</p>}
       </div>

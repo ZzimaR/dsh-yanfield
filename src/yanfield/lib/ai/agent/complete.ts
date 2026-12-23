@@ -31,9 +31,8 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
     const target = options.prose && settings.writerModel ? (writer ??= resolveTarget("prose")) : defaultTarget
     if (options.prose) run.writerModel = target.model
     const sameModel = target.model === defaultTarget.model && target.provider.id === defaultTarget.provider.id
-    const price = (sameModel ? getEffectiveAiPricing(settings) : officialDeepSeekPricing(target.provider, target.model))
-      ?? { inputPerMillion: 0, outputPerMillion: 0 }
-    const budgetPrice = officialDeepSeekPricing(target.provider, target.model) ?? price
+    const budgetPrice = officialDeepSeekPricing(target.provider, target.model)
+      ?? (sameModel ? getEffectiveAiPricing(settings) : { inputPerMillion: 0, outputPerMillion: 0 })
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
     const input = messages.map(message => message.role === "system" ? {

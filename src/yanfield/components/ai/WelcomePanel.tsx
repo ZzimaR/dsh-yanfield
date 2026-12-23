@@ -16,9 +16,9 @@ const START = [
   { label: "起草首章", prompt: "先检查目录、章纲和已有设定，起草第一章，不覆盖已有正文。" },
 ]
 const EXAMPLES = [
-  { label: "接着写", prompt: "先读当前章，沿用叙述声音在末尾续写，保留原文。" },
+  { label: "接着写", attachChapter: true, prompt: "先读当前章，沿用叙述声音在末尾续写，保留原文。" },
   { label: "检查伏笔", prompt: "对照已读章节和伏笔卡，列出尚未回收的伏笔，附原文依据，暂不改稿。" },
-  { label: "检查节奏", prompt: "阅读当前章，指出节奏问题并引用原句，不改正文。" },
+  { label: "检查节奏", attachChapter: true, prompt: "阅读当前章，指出节奏问题并引用原句，不改正文。" },
   { label: "校对错别字", prompt: "只校对当前章的错别字，保留其他内容。" },
   { label: "起草章纲", prompt: "为下一章写一个章纲" },
 ];
@@ -29,7 +29,7 @@ export interface WelcomePanelProps {
   agent: AgentDef;
   model: ModelTargetInfo | null;
   /** 把示例指令填入输入框。 */
-  onPickSkill: (prompt: string, label: string) => void;
+  onPickSkill: (prompt: string, attachChapter: boolean) => void;
   disabled?: boolean;
   className?: string;
 }
@@ -46,6 +46,11 @@ export function WelcomePanel({
   const tr = useT();
   const tint = AGENT_TINT_CLASS[agent.tint];
   const isDemo = model?.providerKind === "demo";
+
+  const examples: { label: string; prompt: string; attachChapter?: boolean }[] = hasText ? EXAMPLES : chapters ? [
+    { label: "起草本章", prompt: "根据本章章纲与已有前情起草当前章，保留已有文字。" },
+    EXAMPLES[EXAMPLES.length - 1], START[1],
+  ] : START
 
   return (
     <div className={cn("fade-in flex flex-col gap-3.5 px-1 py-3", className)}>
@@ -92,16 +97,13 @@ export function WelcomePanel({
 
       {/* 示例问题 */}
       <div role="group" aria-label={tr("示例提问")} className="flex flex-wrap items-center justify-center gap-1.5">
-        {(hasText ? EXAMPLES : chapters ? [
-          { label: "起草本章", prompt: "根据本章章纲与已有前情起草当前章，保留已有文字。" },
-          ...EXAMPLES.slice(-1), START[1],
-        ] : START).map(({ label, prompt }) => (
+        {examples.map(({ label, prompt, attachChapter }) => (
           <button
             key={label}
             type="button"
             disabled={disabled}
             title={tr(prompt)}
-            onClick={() => onPickSkill(tr(prompt), label)}
+            onClick={() => onPickSkill(tr(prompt), Boolean(attachChapter))}
             className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
             {tr(label)}
