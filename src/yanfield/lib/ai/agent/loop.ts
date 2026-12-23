@@ -59,6 +59,7 @@ type Edit = (input: ReturnType<typeof proseSchema.parse>) => AsyncGenerator<AiSt
 
 export async function* runTools(input: {
   run: AgentRun; request: AgentRequest; prior?: AgentRun; workspace: Workspace; complete: Complete;
+  syncAfterWriting?: boolean
   messages: AiMessage[]; budget: number; checkpoint: () => void; edit: Edit; organize: (id: string) => AsyncGenerator<AiStreamEvent, Fields>;
   signal?: AbortSignal
   toolTokens: number
@@ -92,7 +93,7 @@ export async function* runTools(input: {
     if (run.failedItems) run.failedItems = run.failedItems.filter(old => !sameItem(item, old))
   }
   let pageLimit = Number.POSITIVE_INFINITY
-  let callsMade = 0
+  let callsMade = run.metrics?.toolCalls ?? 0
   let outputRetry = false
   let redundantRounds = 0
   let lastReadBatch = ""
@@ -116,6 +117,9 @@ export async function* runTools(input: {
   const english = /^(?:please\s+)?(?:read|review|check)\s+(?:the\s+)?(?:first|all)\s+(\d{1,4})\s+chapters\b/i
   const required = Number((chinese.exec(request.message) ?? english.exec(request.message))?.[1] ?? 0)
   const finishedReads = new Set<string>()
+  if (run.chapterId && workspace.chapterPages.has(run.chapterId) && workspace.reviewedChapterBody(run.chapterId) !== undefined) {
+    finishedReads.add(run.chapterId)
+  }
   const unread = () => required - workspace.chapters.slice(0, required).filter(({ chapter }) => finishedReads.has(chapter.id)).length
 
   const failure = (key: string, tool: string, title: string, error: Operation) => {
@@ -154,7 +158,13 @@ export async function* runTools(input: {
         return { ok: true, times: times.map(t => shiftTime(t, minutes)) }
       }
       if (call.name === "verify_quotes") {
-        return { ok: true, matches: workspace.verifyQuotes(quotesSchema.parse(raw).quotes) }
+        const matches = workspace.verifyQuotes(quotesSchema.parse(raw).quotes)
+        const verified = matches.filter(match => match.chapters.length).length
+        if (verified < matches.length) {
+          step.status = verified ? "partial" : "error"
+          step.detail = "有引文未在已读正文中精确匹配"
+        }
+        return { ok: verified > 0, matches }
       }
       if (call.name === "search") {
         const args = searchSchema.parse(raw)
@@ -377,7 +387,19 @@ export async function* runTools(input: {
         return { ok: true, changeId: change.id, title: change.title, state: "pending" }
       }
       if (call.name === "edit_prose") {
-        const args = proseSchema.parse(raw)
+        const parsed = proseSchema.safeParse(raw)
+        if (!parsed.success) {
+          // Keep validation strict. Show the active branch rather than all union properties.
+          const value = raw as Record<string, unknown> | null
+          const branch = proseSchema.options.find(option => option.shape.mode.value === value?.mode)
+          if (branch) {
+            const targetId = typeof value?.id === "string" ? value.id : run.chapterId
+            parsed.error.issues.push({ code: "custom", path: ["mode"],
+              message: JSON.stringify({ mode: value?.mode, targetId, allowedKeys: Object.keys(branch.shape) }) })
+          }
+          throw parsed.error
+        }
+        const args = parsed.data
         if (args.mode === "patch") patch = args
         const requestedTitle = args.mode === "rewrite" ? args.title : undefined
         key = `edit_prose:${args.id ?? requestedTitle ?? run.chapterId ?? ""}`
@@ -419,6 +441,9 @@ export async function* runTools(input: {
           return { ok: true, ...result }
         }
         const change = run.changes.find(change => change.id === result.changeId)!
+        if (args.mode === "append" || (args.mode === "rewrite" && !stripHtml(String(change.before?.content ?? "")))) {
+          change.syncOnApply = Boolean(input.syncAfterWriting && args.organizeNotes)
+        }
         completedDrafts.delete(change.id)
         if (result.usedManuscriptTail) step.usedManuscriptTail = true
         step.targets = [target(change)]
@@ -428,17 +453,18 @@ export async function* runTools(input: {
         recovered(`edit_prose:${change.id}`)
         if (change.targetId) recovered(`edit_prose:${change.targetId}`)
         recovered(`edit_prose:${change.title}`)
-        // Only an explicit floor is a failed task. The writer already made
-        // its bounded adjustment for an approximate target.
-        if ((args.mode === "append" || args.mode === "rewrite") && args.minimumWords && Number(result.generatedWords) < args.minimumWords) {
-          const message = "候选字数低于最低要求。请使用同一模式和候选 ID 继续修订。"
-          failures.set(`edit_prose:${change.id}`, { tool: call.name, title: change.title, error: { code: "BELOW_TARGET", message } })
+        if (result.lengthViolation) {
+          const message = "候选未达到指定字数要求，已保留供审阅。"
+          failures.set("edit_prose:" + change.id, { tool: call.name, title: change.title, error: { code: "OUTSIDE_RANGE", message } })
           result.notice = message
-          result.retry = { mode: args.mode, id: change.id, words: result.targetWords, minimumWords: result.minimumWords }
+          if (args.mode === "append" || args.mode === "rewrite") {
+            result.retry = { mode: args.mode, id: change.id, words: result.targetWords,
+              minimumWords: args.minimumWords, maximumWords: args.maximumWords }
+          }
         } else if ((args.mode === "append" || args.mode === "rewrite") && (args.words || !stripHtml(String(change.before?.content ?? "")))) {
           completedDrafts.set(change.id, result)
         }
-        if (!args.organizeNotes) return { ok: true, ...result }
+        if (!args.organizeNotes || change.syncOnApply) return { ok: true, ...result }
         const notes = yield* organize(change.id)
         if (notes.ok === false) {
           failures.set(`notes:${change.id}`, { tool: "organize_materials", title: change.title, error: { code: "NOTES_INCOMPLETE", message: String(notes.error) } })
@@ -540,6 +566,9 @@ export async function* runTools(input: {
       if (missing) run.summary = "未能完整读取指定章节，请核对执行记录或使用跨章审稿。"
       else if (failedLookups.size) run.summary = "读取或检索失败，本轮结果可能不完整。"
       else if (outstanding || run.failedItems?.length) run.summary = "仍有清单项目未完成，请核对下方进度。"
+      else if ([...failures.values()].some(item => item.error.code === "OUTSIDE_RANGE")) {
+        run.summary = "候选未达到指定字数要求，已保留供审阅。"
+      }
       run.answering = Boolean(reply)
       checkpoint()
       yield { type: "agent", run }

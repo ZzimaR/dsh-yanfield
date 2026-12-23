@@ -8,6 +8,7 @@ const backupHeader = Buffer.from("YANFIELD-1\n")
 
 export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolume, archive, session, attemptedAgain, scriptedReplies, restart, chapterOperations }) {
   const novelRoute = `/novels/${novelId}`
+  assert.equal((await api("PATCH", novelRoute, { bookMemory: "Keep the narrator in first person." })).status, 200)
   const original = (await api("GET", novelRoute)).data
   const other = (await api("POST", "/novels", { title: "Unrelated manuscript" })).data
   const characters = []
@@ -98,6 +99,7 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const copyId = Object.keys(copied.data.preferences.books)[0]
     assert.notEqual(copyId, novelId)
     const copyTree = (await api("GET", `/novels/${copyId}/tree`)).data
+    assert.equal(copyTree.novel.bookMemory, original.bookMemory)
     const copyChapter = [...copyTree.looseChapters, ...copyTree.volumes.flatMap(volume => volume.chapters)].find(item => item.title === chapter.title)
     assert.notEqual(copyChapter.id, chapter.id)
     const copiedVersions = `/chapters/${copyChapter.id}/versions`
@@ -175,6 +177,24 @@ export async function checkBackups({ call, api, dbPath, novelId, chapter, qaVolu
     const repeated = await importFile(selectedFile, { ...options, mode: "copy" })
     assert.equal(repeated.status, 200)
     assert.notEqual(Object.keys(repeated.data.preferences.books)[0], copyId)
+
+    const preMemory = structuredClone(selectedManifest)
+    preMemory.schema = 7
+    for (const row of preMemory.rows.novels) delete row.book_memory
+    const oldFile = encode(preMemory)
+    const previewV7 = await importFile(oldFile)
+    assert.equal(previewV7.status, 200)
+    const importedV7 = await importFile(oldFile, { ...options, fingerprint: previewV7.data.fingerprint, mode: "copy" })
+    assert.equal(importedV7.status, 200)
+    const oldCopyId = Object.keys(importedV7.data.preferences.books)[0]
+    const oldTree = (await api("GET", "/novels/" + oldCopyId + "/tree")).data
+    assert.equal(oldTree.novel.bookMemory, "")
+    assert.equal(oldTree.novel.styleGuide, original.styleGuide)
+    const oldChapter = [...oldTree.looseChapters, ...oldTree.volumes.flatMap(volume => volume.chapters)]
+      .find(item => item.title === chapter.title)
+    assert.equal(oldChapter.content, copyChapter.content)
+    assert.equal((await api("GET", "/chapters/" + oldChapter.id + "/versions")).data.items.length,
+      (await api("GET", copiedVersions)).data.items.length)
 
     const migrated = structuredClone(selectedManifest)
     migrated.schema = 5

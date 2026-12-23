@@ -16,7 +16,10 @@ export const patchSchemas = {
   character: z.object({ name, aliases: list, role: z.enum(["protagonist", "antagonist", "supporting", "mentor", "ensemble", "other"]), gender: text, age: text, identity: text, appearance: text, personality: text, goals: text, secrets: text, arc: text, speechStyle: text, currentState: text, tags: list }).partial().strict(),
   world: z.object({ title: name, category: z.enum(["power", "faction", "item", "rule", "history", "custom"]), importance: z.enum(["high", "medium", "low"]), parentId: z.string().nullable(), summary: text, content: text, tags: list }).partial().strict(),
   location: z.object({ name, aliases: list, kind: z.enum(["continent", "country", "region", "city", "town", "village", "building", "interior", "route", "wild", "other"]), importance: z.enum(["high", "medium", "low"]), parentId: z.string().nullable(), summary: text, sensory: text, layout: text, occupants: text, rules: text, storyRole: text, currentState: text, tags: list }).partial().strict(),
-  foreshadow: z.object({ title: name, description: text, notes: text, status: z.enum(["planted", "advanced", "paid", "dropped"]) }).partial().strict(),
+  foreshadow: z.object({
+    plantedChapterId: z.string().min(1).nullable().describe("Saved chapter ID where the clue was planted. Use an ID from read/search, never a chapter number."),
+    payoffChapterId: z.string().min(1).nullable().describe("Saved payoff chapter ID. Omit if unspecified, null only to clear."),
+    title: name, description: text, notes: text, status: z.enum(["planted", "advanced", "paid", "dropped"]) }).partial().strict(),
   outline: z.object({ premise: text, theme: text, tone: text, mainPlot: text, subplots: list, characterArcs: z.array(z.object({character: text, arc: text})), worldRules: list, ending: text, hooks: list }).partial().strict(),
   "volume-outline": z.object({ summary: text, arcGoal: text, keyEvents: list, foreshadowPlan: list }).partial().strict(),
 } satisfies Record<EntityKind, z.ZodType>;

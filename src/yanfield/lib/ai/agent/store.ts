@@ -312,6 +312,20 @@ function deleteEntity(kind: EntityKind, id: string): void {
 
 export function validateLinks(kind: EntityKind, patch: Fields, novelId: string, targetId: string | null): void {
   if (kind === "chapter" && patch.volumeId && repo.getVolume(String(patch.volumeId))?.novelId!==novelId) throw new ApiError("所属卷无效",400);
+  if (kind === "foreshadow" && ("plantedChapterId" in patch || "payoffChapterId" in patch)) {
+    const current = targetId ? repo.listForeshadows(novelId).find(item => item.id === targetId) : undefined
+    const links = { ...current, ...patch }
+    const numbers = repo.chapterNumbers(novelId)
+    const position = (value: unknown) => {
+      if (value == null) return null
+      const index = numbers.get(String(value))
+      if (index === undefined) throw new ApiError("伏笔只能关联本书中已保存的章节", 400)
+      return index
+    }
+    const start = position(links.plantedChapterId)
+    const end = position(links.payoffChapterId)
+    if (start !== null && end !== null && end < start) throw new ApiError("回收章节不能早于埋设章节", 400)
+  }
   if (kind === "world" && patch.parentId) {
     repo.validateWorldParent(novelId, String(patch.parentId), targetId)
   }

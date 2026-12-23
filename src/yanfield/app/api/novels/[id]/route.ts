@@ -18,6 +18,7 @@ const NOVEL_FIELDS: FieldSpec = {
   wordGoal: "num",
   targetChapters: "num",
   styleGuide: "str",
+  bookMemory: "str",
   pov: "str",
   forbiddenWords: "str[]",
 };
@@ -31,7 +32,11 @@ export const GET = handle<{ id: string }>(async (_request, { params }) => {
 export const PATCH = handle<{ id: string }>(async (request, { params }) => {
   if (!repo.getNovel(params.id)) return notFound("作品不存在");
   const body = await readBody(request);
+  if (body.expectedUpdatedAt !== undefined && repo.getNovel(params.id)?.updatedAt !== body.expectedUpdatedAt) {
+    return bad("作品已更新，请重新打开写作偏好")
+  }
   const patch = pickFields<Novel>(body, NOVEL_FIELDS);
+  if (patch.bookMemory !== undefined && patch.bookMemory.length > 3000) return bad("记忆最多 3000 个字符")
   if (patch.wordGoal !== undefined && !isValidNovelWordGoal(patch.wordGoal)) {
     return bad(`全书目标字数必须是 0 至 ${MAX_NOVEL_WORD_GOAL.toLocaleString("zh-CN")} 之间的整数`);
   }

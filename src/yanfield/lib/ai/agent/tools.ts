@@ -52,13 +52,14 @@ export const readSchema = z.strictObject({
 export const writeSchema = z.strictObject({ items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
   instruction: z.string().min(1).describe("Brief for this chapter only: starting situation, intended change and stopping point. In patch mode, summarize the exact edits."),
-  organizeNotes: z.boolean().optional().describe("Only when the author explicitly requests extracting notes from the new prose."),
+  organizeNotes: z.boolean().optional().describe("Extract notes from the new prose when the author requests it or when syncAfterWriting permits it and the draft warrants it. Omit if the author excludes organization."),
   reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
 }
 const words = z.number().int().min(1).max(MAX_CHAPTER_WORDS).optional()
-  .describe("Approximate length for this chapter or addition. If the author also specifies a floor, supply minimumWords separately.")
+  .describe("Approximate length for this chapter or addition. Use minimumWords and maximumWords for explicit bounds.")
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
 const minimumWords = words.describe("Only a minimum number the author explicitly required. Use words for the approximate target.")
+const maximumWords = words.describe("Only an explicit maximum required by the author.")
 const inlineEdits = z.array(z.strictObject({
   original: z.string().min(1).max(4000).describe("Unique verbatim excerpt. With placement, supply the entire unambiguous top-level paragraph."),
   replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
@@ -67,13 +68,13 @@ const inlineEdits = z.array(z.strictObject({
 export const selectionSchema = z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage })
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
-    ...proseTarget, mode: z.literal("patch"), id,
+    ...proseTarget, mode: z.literal("patch"), id, outputLanguage,
     edits: inlineEdits,
   }),
   selectionSchema,
-  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, outputLanguage }),
+  z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, maximumWords, outputLanguage }),
   z.strictObject({
-    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, outputLanguage,
+    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, maximumWords, outputLanguage,
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),
@@ -131,10 +132,10 @@ export const organizeChaptersSchema = z.strictObject({
 const definitions = {
   search: ["lookup", "查找相关资料", searchSchema, "Find chapters and cards by title, alias or summary. Search all visible categories by default. Content hits include at for read.offset. Empty search returns the book overview."],
   calculate_time: ["helper", "计算时间", clockSchema, "Shift multiple clock times together, keeping intervals. Pass HH:mm or Chinese expressions including quarter hours and a signed minute offset."],
-  verify_quotes: ["helper", "查证引文", quotesSchema, "Locate verbatim quotes in chapter pages read during this task. Returns chapter IDs per quote, not proof of an interpretation."],
-  read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
-  write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. Include evidence for fields taken from a prose candidate or when the author requests quotations. Put occupations in identity and narrative roles in role."],
-  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch replaces a unique excerpt, preserving paragraph boundaries. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter. For a new or next chapter use rewrite with title and insert, without id."],
+  verify_quotes: ["helper", "查证引文", quotesSchema, "Verify final excerpts in pages read. Copy each matched quote unchanged. Empty chapters means unverified."],
+  read: ["lookup", "读取材料", readSchema, "Read a specific chapter, outline, card or archive. Reuse chapterRead when present; continue only from its nextOffset if truncated. For a saved story archive, use kind=archive, not blueprint (chapter plan). Follow nextOffset for long text. A field directory or one returned field does not cover the full source."],
+  write: ["write", "准备资料改动", writeSchema.extend({ items: z.array(itemSchema).min(1).max(20) }), "Stage one or many cards or outlines. Modify only requested fields. Read existing targets first. For foreshadowing use plantedChapterId and payoffChapterId for chapter links, not notes. For facts taken from prose, supply evidence:[{field,sourceId,quote}] per factual field. Use exact text from read, chapterRead or a read candidate (sourceId=changeId). Put occupations in identity and narrative roles in role."],
+  edit_prose: ["write", "写作与修订", proseSchema, "Stage prose for review. Patch replaces a unique excerpt, preserving paragraph boundaries. For a duplicated chapter ending, use organize_chapters with duplicateTailIn; for a transition paragraph, use organize_chapters with transition. Append extends the SAME chapter, e.g. {\"mode\":\"append\",\"id\":\"<read chapter ID>\",\"instruction\":\"Continue the encounter\"}. Only patch accepts edits. For a new or next chapter use rewrite with title and insert, without id."],
   split_chapter: ["write", "准备拆章", splitChapterSchema, "Split at a unique paragraph opening. Reuse an existing second half for a partial split."],
   move_chapter: ["write", "准备移动章节", moveChapterSchema, "Move a chapter before or after another. Read both first."],
   rename_chapter: ["write", "准备重命名章节", renameChapterSchema, "Stage changing a saved chapter title. Read the chapter first. A rename does not move it."],
@@ -160,19 +161,25 @@ export function describeTool(name: ToolName, schema: z.ZodType = definitions[nam
   // Some OpenAI-compatible servers require top-level object properties even for a discriminated union.
   if (!parameters.oneOf) return { name, description: "Revise only the selected prose in the current chapter.", parameters }
   const modes = parameters.oneOf
+  const allowed = modes.flatMap(mode => {
+    const field = mode.properties?.mode
+    return typeof field === "object" ? [field.const] : []
+  })
+  const guidance = !allowed.includes("patch")
+    ? "Stage prose for review. To continue the current chapter use append with id and instruction. For a new chapter use rewrite with title and insert, without id. Do not send edits."
+    : !allowed.includes("append")
+      ? "Revise existing prose only. Supply id and instruction. Use patch with edits for unique verbatim excerpts, selection for selected prose, rewrite for a whole chapter. Do not send insert."
+      : description
   const required = modes[0]?.required?.filter(field => modes.every(mode => mode.required?.includes(field)))
   return {
     name,
-    description,
+    description: guidance,
     parameters: {
       ...parameters,
       type: "object",
       properties: {
         ...Object.assign({}, ...modes.map(mode => mode.properties)),
-        mode: { type: "string", enum: modes.flatMap(mode => {
-          const field = mode.properties?.mode
-          return typeof field === "object" ? [field.const] : []
-        }) },
+        mode: { type: "string", enum: allowed },
       },
       required,
     },

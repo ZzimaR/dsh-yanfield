@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api-error"
 import { resolveTarget, mergeContextConfig } from "@/lib/ai/engine"
 import { conversationContext } from "./conversation"
 import { agentPreamble } from "@/lib/ai/prompts"
-import { estimateTokens, uid } from "@/lib/ui/cn"
+import { estimateTokens, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent } from "@/lib/types"
 import type { AiMessage } from "@/lib/ai/provider"
 import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
@@ -50,12 +50,21 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   if(request.chapterId && repo.getChapter(request.chapterId)?.novelId!==novel.id) throw new ApiError("章节不属于该作品",400)
   const target=resolveTarget("chat")
   const config=mergeContextConfig(request.context)
+  const preferences = repo.getSettings()
+  const memory = !config.outlineOnly ? {
+    global: preferences.globalMemory?.trim() || undefined,
+    book: novel.bookMemory?.trim() || undefined,
+  } : {}
+  const hasMemory = Boolean(memory.global || memory.book)
+  const writingContext = hasMemory
+    ? { ...config, customInstruction: JSON.stringify({ preferences: memory, currentInstruction: config.customInstruction }) }
+    : config
   const policy = executionPolicy({ ...request, context: config })
   if (policy.mode !== "auto" && request.chapterOperation) throw new ApiError("请切换到自动模式再使用章节操作", 400)
   const selection=config.includeSelection?request.selection:undefined
   const model = target.provider.models.find(item => item.id === target.model)
   const window = model?.contextWindow ?? 0
-  const reserve = config.maxTokens || model?.maxOutputTokens || 8000
+  const reserve = Math.min(config.maxTokens || model?.maxOutputTokens || 8000, model?.maxOutputTokens || Infinity)
   const capacity = window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0
   const budget = capacity && config.contextBudget ? Math.min(capacity, config.contextBudget) : capacity || config.contextBudget
   const started = Date.now()
@@ -183,9 +192,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : chapterTool
         ? `\n本轮作者选定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, repo.getSettings()) }
+      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, preferences) }
+      const syncAfterWriting = Boolean(preferences.syncAfterWriting && policy.mode === "auto" &&
+        !config.outlineOnly && !selection && !request.retryFailed && !request.chapterOperation && !request.revision)
       const context = {
+        preferences: hasMemory ? memory : undefined,
         taskMode: policy.mode,
+        syncAfterWriting: syncAfterWriting || undefined,
         plan: run.plan,
         retryOnly: request.retryFailed ? run.failedItems : undefined,
         previousTask: request.continuesCandidate && priorRun ? taskMemory(priorRun) : undefined,
@@ -198,6 +211,29 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
         messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
+      // Only prime an explicit current-chapter read. Keep excerpts inside the
+      // normal workspace visibility, pagination, evidence and context budget.
+      let chapterRead: Fields | undefined
+      if (workspace.activeChapter && !config.outlineOnly && !request.selection && !request.chapterOperation &&
+          !request.continuesCandidate && !request.retryRunId && !request.writingPreset && available >= 4096 &&
+          workspace.mentioned("chapter", workspace.activeChapter.id)) {
+        signal?.throwIfAborted()
+        const { id, title } = workspace.activeChapter
+        const page = workspace.readPage({ kind: "chapter", id, offset: 0, limit: 12000 }, Math.min(6000, Math.floor(available / 4)))
+        if (page.contentEnd) {
+          chapterRead = page
+          run.steps.push({
+            id: uid("step"), tool: "read", label: "读取材料", status: "complete",
+            detail: page.truncated ? "已读取第 {start}–{end} 字符，共 {total} 字符，后续尚未读取" : "已读取第 {start}–{end} 字符，共 {total} 字符",
+            detailValues: { start: 1, end: Number(page.contentEnd), total: Number(page.contentTotal) },
+            manuscriptChars: stripHtml(String(page.content)) ? Number(page.contentEnd) : undefined,
+            targets: [{ kind: "chapter", id, title }],
+          })
+          if (run.metrics) run.metrics.toolCalls++
+          checkpoint()
+          yield { type: "agent", run }
+        }
+      }
       const conversation = conversationContext(request.history ?? [], available * policy.historyShare)
       if (run.metrics) {
         run.metrics.historyTokens = conversation.tokens
@@ -205,9 +241,10 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
       }
       const messages: AiMessage[] = [
         system,
-        { role: "user", content: JSON.stringify({ ...conversation.payload, ...context }) },
+        { role: "user", content: JSON.stringify({ ...conversation.payload, ...context, chapterRead }) },
       ]
-      const edit = proseEditor(novel, request, config, run, workspace, complete, budget, priorRun, retire, signal)
+      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal)
+      const organized = new Set<string>()
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }
         run.materialPolicy = "auto"
@@ -216,6 +253,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         let receipt: Fields
         try {
+          organized.add(id)
           const { changes, skipped } = await organizeNotes(run, workspace, request, complete, budget, new Set([id]), signal)
           step.targets = changes.map(change => ({ kind: change.kind, id: change.targetId ?? change.id, title: change.title, changeId: change.id }))
           step.status = skipped ? changes.length ? "partial" : "error" : "complete"
@@ -234,8 +272,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         yield { type: "agent", run }
         return receipt
       }
-      yield* runTools({ run, request, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
+      yield* runTools({ run, request, syncAfterWriting, prior: priorRun, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, retire,
         policy })
+      for (const change of run.changes.filter(item => item.syncOnApply && item.state === "pending")) {
+        if (!syncAfterWriting || organized.has(change.id)) continue
+        const receipt = yield* organize(change.id)
+        if (!receipt.ok) run.incomplete = (run.incomplete ?? 0) + 1
+      }
       workspace.collectCitations(run.summary)
       if (proposalsNeedRecap(run.changes, run.summary)) run.recap = true
       run.status = run.changes.some(change => change.state === "pending") ? "ready" : run.incomplete ? "partial" : "complete"

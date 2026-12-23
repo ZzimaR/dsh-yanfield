@@ -30,6 +30,7 @@ export interface Novel {
   targetChapters: number;
   /** 文风指南：叙述视角、语言风格、禁用词等，会进入 AI 上下文 */
   styleGuide: string;
+  bookMemory?: string
   pov: string;
   forbiddenWords: string[];
   /** 主要角色速览（用于 AI 上文摘要，也可从 characters 生成） */
@@ -424,7 +425,8 @@ export interface AiUsage {
   estimatedTokens?: boolean;
   cachedInputTokens?: number;
   cacheReportedInputTokens?: number;
-  reportedCost?: {amount:number;currency:"USD"|"CNY";complete:boolean};
+  reportedCost?: {amount:number;currency:"USD"|"CNY";complete:boolean;source?:"deepseek-pricing"};
+  estimatedCostCny?: number | null;
 }
 
 export type AiStreamEvent =
@@ -633,6 +635,9 @@ export interface AiLog {
 /* ============================== 设置 / 统计 / 导入导出 ============================== */
 
 export interface AppSettings {
+  globalMemory?: string
+  writerModel?: ModelSetting["prose"] | null
+  syncAfterWriting?: boolean
   theme: "light" | "dark" | "system";
   /** 界面字号档位（正文字号见 editorFontSize） */
   uiFont: "standard" | "large" | "xlarge";

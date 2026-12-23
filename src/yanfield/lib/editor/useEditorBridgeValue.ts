@@ -21,6 +21,7 @@ export function useEditorBridgeValue(editor: Editor | null): EditorBridge | null
 
     return {
       getHtml: () => editor.getHTML(),
+      hasProse: () => !editor.isDestroyed && !editor.isEmpty,
 
       getSelectionText: () => readSelection(),
       getSelectionRange: () => {

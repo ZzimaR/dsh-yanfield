@@ -202,18 +202,21 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
   // A quote must be wholly inside a page the assistant actually read.
   // Pending text can inform the assistant, but never links to saved prose.
   const checked = new Set<string>()
+  function readContains(id: string, quote: string) {
+    const page = readBodies.get(id)
+    return page?.ranges.some(([start, end]) => stripHtml(page.content.slice(start, end)).includes(quote))
+  }
+
   function verifyQuotes(quotes: string[]) {
-    for (const quote of quotes) if (checked.size < 40) checked.add(quote)
-    return quotes.map((quote, index) => ({
-      index, chapters: [...readBodies].filter(([, page]) =>
-        page.ranges.some(([from, to]) => stripHtml(page.content.slice(from, to)).includes(quote))
-      ).slice(0, 6).map(([id]) => id),
-    }))
+    return quotes.map(quote => {
+      const chapters = [...readBodies.keys()].filter(id => readContains(id, quote)).slice(0, 6)
+      if (chapters.length && checked.size < 40) checked.add(quote)
+      return { quote, chapters }
+    })
   }
 
   function collectCitations(reply: string) {
-    const quotes = new Set<string>()
-    for (const quote of checked) if (reply.includes(quote)) quotes.add(quote)
+    const quotes = new Set(checked)
     for (const match of reply.matchAll(/(?:^>\s*([^\n]+)|[“「"]([^”」"\n]{4,360})[”」"])/gm)) {
       const quote = (match[1] ?? match[2]).trim()
       if (quote.length <= 360) quotes.add(quote)
@@ -387,7 +390,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

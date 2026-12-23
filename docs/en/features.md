@@ -2,6 +2,18 @@
 
 Everything the Yanfield plugin can do, by area. The interface follows the Harness language (English or Chinese); this guide uses the English labels.
 
+## AI usage and cost
+
+Open the usage details below a message for input, cache hits, cache misses, and output. When DeepSeek’s official API or Harness route provides the cache breakdown, Yanfield uses each request’s model and published rate period. A provider-reported charge keeps its original currency. For other routes, Yanfield can estimate from configured rates or show the cost as unknown. Account bills can include other clients, credits, discounts, and settlement adjustments.
+
+In **AI & context**, **Max output per call** includes reasoning tokens for thinking models. **Tokens per task** and **Estimated cost per task** check remaining budget before each assistant request. Input must be estimated before sending. The provider reports actual counts afterward. Set a limit to 0 to disable it. Separate archive extraction has its own charge.
+
+## Writing desk shortcuts
+
+- Drag a divider to resize a panel. Widths and visibility are remembered locally. Narrow windows temporarily limit widths. Focus the divider and use the arrow keys to adjust it, or double-click or press Enter to reset one width. **More actions → Reset panel layout** restores both widths and shows both panels when space permits. Leaving immersive mode restores the previous AI panel state.
+- Select a name or phrase of up to 160 characters and choose **Find in codex**. The codex filters entries, including character aliases. The book icon beside an entry searches the manuscript for its exact title, using the first 160 characters for longer titles. Open a result to highlight the passage and use **Back to reading** to return. No model is called.
+- In Settings, writing model, context and output, and margins and line width have separate **Advanced** sections. Each shows a summary and remembers its expanded state locally. Task spending limits stay visible.
+
 ## 1. Shelf
 
 - Novel cards: cover color (eight presets), status (draft / serializing / finished), genre, volume and chapter counts, word count, last updated.
@@ -14,7 +26,7 @@ Everything the Yanfield plugin can do, by area. The interface follows the Harnes
 
 - Header with title, genre, status and a shortcut into the writing desk.
 - Stats: total words, volumes, chapters, today's words, archive coverage.
-- "Continue writing" jumps back to the most recently edited chapter.
+- Choose **Create first chapter** in the overview or editor and enter a title. If there is exactly one volume, the new chapter goes there. Otherwise it starts unassigned. Canceling creates nothing. **Continue writing** returns to the most recently edited chapter.
 - Volume progress and recent chapters. Recent chapters are sorted by edit time and use the same whole-book numbers as the editor contents.
 - Writing goal: target words, daily target, completion.
 - Story archive summary: latest archive, stale, pending extraction.
@@ -65,6 +77,20 @@ Writing features:
 
 ## 6. AI assistant
 
+### Writing preferences and automatic organization
+
+The assistant shows the current action and completed step count, or a live word count while drafting. Click the progress row to show or hide the checklist, tool steps, sources, and live draft. Open **Activity log** after completion. Chapter reviews and consistency checks keep their own progress displays.
+
+Continue writing and Check pacing add a removable reference to the current chapter. You can also add it with @. When the context budget allows, the initial request includes the first page of the referenced current chapter. The assistant can read additional pages as needed. Selections, outline-only tasks, retries, and follow-up edits read within the task scope.
+
+Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts append to your draft without replacing your instructions. Clicking the same shortcut twice adds it only once. Review the draft before sending. Closing Writing preferences with unsaved changes prompts you to confirm.
+
+- **Global memory** and **Book memory** each hold up to 3,000 characters. Ordinary assistant chats and prose generation send these preferences to the model. The current request takes priority, followed by the book and then global preferences. Clear and save to stop including them. Outline-only mode omits both. Book backups include book memory. Full backups also include global memory.
+- **Learn rhythm from a sample** measures sentence and paragraph length, short sentences (up to eight words or Chinese characters), quoted text, and questions locally. Select **Append to style guide**, edit the result, and save. The guide follows the book’s context settings. The sample itself is discarded. The measurements do not capture character voices or themes.
+- Automatic organization is off by default and applies across books. In **Collaborate** mode, continuing or drafting a blank chapter can suggest source-backed notes and plot points. It fills gaps in notes and proposes additions to the chapter plan. Applying prose leaves unselected notes pending. If still enabled, archive extraction runs separately after you apply prose. Select **Stop updating** to cancel. An archive failure leaves saved prose intact. Archive calls incur separate charges outside the assistant task budget. Read-only, outline-only, and selection tasks skip this automatic workflow.
+- Under **Settings → Model services**, **Writing model** follows the default model unless you select another. The writing model drafts prose. The default model handles research, planning, and exact replacements. If the writing model becomes unavailable, select another or follow the default. Single-model cost estimates can be inaccurate for mixed runs.
+- Clues can link to saved chapters in the same book. The assistant can attach quotations from passages it read so you can check the evidence during review. When the assistant passes the requested length range to the writing tool, Yanfield checks the draft length. It also checks the book’s configured list of excluded words. The writing model receives requirements such as the final sentence for you to confirm during review.
+
 Long conversations prioritize the latest 10 messages and, when space permits, up to six excerpts from earlier author messages. The task mode and context budget set the space available for history. When drafting, the assistant uses fresh archives from before the target chapter within the configured archive depth. Dated character states take priority. Explicit references can reach beyond this range. Archives and cards provide background. Checking a quotation still requires reading the manuscript.
 
 Open **Activity log → Usage for this attempt** to inspect model requests, tool calls, repeated reads, history compression, input size, and elapsed time. After a retry, these figures cover the latest attempt. Message usage shows costs and any cache information the model reports.
@@ -77,7 +103,7 @@ Try “When does the ferry leave? Quote two earlier passages” or “The bus no
 
 ### Find passages and check continuity
 
-Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
+Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. The **Verify quotes** step flags excerpts that do not exactly match the text read and links to the exact passages it finds. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
 
 Click the search term and result number above the prose to return to the selected match with the same filters and scroll position. Click **Refresh** after editing the manuscript.
 

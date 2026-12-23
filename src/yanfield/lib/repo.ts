@@ -16,7 +16,7 @@ import {
   type Row,
 } from "./db";
 import { chatTitleFromMessage, isDefaultChatTitle } from "./chat-title";
-import { builtinAiPricing } from "./ai/deepseek-pricing";
+import { officialDeepSeekPricing } from "./ai/provider";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
 import { countWords } from "./ui/cn";
@@ -115,6 +115,7 @@ const NOVEL_COLS: Record<string, string> = {
   wordGoal: "word_goal",
   targetChapters: "target_chapters",
   styleGuide: "style_guide",
+  bookMemory: "book_memory",
   pov: "pov",
   forbiddenWords: "forbidden_words",
 };
@@ -133,6 +134,7 @@ function novelFromRow(r: Row): Novel {
     wordGoal: n(r.word_goal, 1000000),
     targetChapters: n(r.target_chapters, 300),
     styleGuide: s(r.style_guide),
+    bookMemory: s(r.book_memory),
     pov: s(r.pov),
     forbiddenWords: parseJson<string[]>(r.forbidden_words, []),
     createdAt: s(r.created_at),
@@ -909,7 +911,7 @@ function archiveFromRow(r: Row): StoryArchive {
   };
 }
 
-function chapterNumbers(novelId: ID): Map<ID, number> {
+export function chapterNumbers(novelId: ID): Map<ID, number> {
   const chapters = all<{ id: ID }>(`
     SELECT c.id
     FROM chapters c
@@ -1384,7 +1386,7 @@ export function getEffectiveAiPricing(settings: AppSettings = getSettings()): Ap
   // 只有 DeepSeek 官方服务与 harness 通道按 DeepSeek 官方价目计费。
   if (!provider || (provider.kind !== "deepseek" && provider.kind !== "harness")) return stored;
   const model = target.model || provider.models[0]?.id || "";
-  return builtinAiPricing(model) ?? stored;
+  return officialDeepSeekPricing(provider, model) ?? stored;
 }
 
 export function saveSettings(patchIn: Partial<AppSettings>): AppSettings {

@@ -66,12 +66,14 @@ export function AppShell({
   active,
   children,
   flush = false,
+  firstChapter = false,
 }: {
   novelId?: string;
   active?: AppShellActive;
   children: React.ReactNode;
   /** 全高页面（编辑器）不套页面 padding、不出现整页滚动 */
   flush?: boolean;
+  firstChapter?: boolean
 }) {
   const pathname = usePathname();
   const tr = useT();
@@ -187,13 +189,13 @@ export function AppShell({
               {novel?.genre ? <span className="hidden shrink-0 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-3 sm:inline">{tr(novel.genre)}</span> : null}
               <div className="ml-auto flex items-center gap-2">
                 <Link
-                  href={`/editor/${novelId}`}
+                  href={`/editor/${novelId}${firstChapter ? "?start=first" : ""}`}
                   className="inline-flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-colors hover:bg-accent-hover"
                 >
                   <LinkPendingIcon className="size-3.5">
                     <PenLine className="size-3.5" />
                   </LinkPendingIcon>{" "}
-                  {tr("继续写作")}
+                  {firstChapter ? tr("写第一章") : tr("继续写作")}
                 </Link>
               </div>
             </div>

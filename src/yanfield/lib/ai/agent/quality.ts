@@ -4,10 +4,11 @@ import { sameFields } from "./schema"
 
 // Approximate targets and hard floors are different contracts. An explicit
 // minimum takes precedence over the tolerance on an approximate target.
-export function lengthGoal(target?: number, floor?: number) {
-  const minimum = floor ?? (target ? Math.ceil(target * 0.85) : undefined)
-  const aim = target ? Math.max(target, floor ?? 0) : undefined
-  const maximum = aim ? Math.floor(aim * 1.15) : undefined
+export function lengthGoal(target?: number, floor?: number, ceiling?: number) {
+  const goal = target ?? (floor && ceiling ? Math.round((floor + ceiling) / 2) : ceiling)
+  const aim = goal === undefined ? undefined : Math.min(Math.max(goal, floor ?? 0), ceiling ?? Infinity)
+  const minimum = floor ?? (target && aim ? Math.ceil(aim * 0.85) : undefined)
+  const maximum = ceiling ?? (aim ? Math.floor(aim * 1.15) : undefined)
   function distance(n: number) {
     if (minimum && n < minimum) return minimum - n
     if (maximum && n > maximum) return n - maximum

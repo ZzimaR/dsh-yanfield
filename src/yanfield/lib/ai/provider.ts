@@ -1,6 +1,8 @@
 import { getHarnessBridge } from "./harness-bridge";
 import { discoverModelCapabilities } from "./model-capabilities";
 import { thinkingProfile, thinkingParameters, type ThinkingLevel } from "./thinking";
+import { builtinAiPricing } from "./deepseek-pricing"
+import { estimateAiCost } from "./cost"
 import { openAiCachedTokens } from "./cache-usage";
 import { estimateTokens } from "@/lib/ui/cn";
 /**
@@ -76,7 +78,7 @@ export function assertCompletionWithinWindow(request: CompletionRequest): void {
 export type ProviderChunk =
   | { type: "delta"; text: string }
   | { type: "reasoning"; text: string }
-  | { type: "usage"; promptTokens: number; completionTokens: number; cachedInputTokens?:number; cost?:{amount:number;currency:"USD"|"CNY"} }
+  | { type: "usage"; promptTokens: number; completionTokens: number; cachedInputTokens?:number; cost?:{amount:number;currency:"USD"|"CNY";source?:"deepseek-pricing"} }
   | { type: "tool-calls"; calls: NativeToolCall[] }
   | { type: "done" };
 
@@ -325,7 +327,7 @@ async function* streamOpenAiCompatible(request: CompletionRequest): AsyncGenerat
       }
     }
     const usage = asRecord(get(json, "usage"));
-    if (usage) {
+    if (usage && validTokenCount(usage.prompt_tokens) && validTokenCount(usage.completion_tokens)) {
       yield {
         type: "usage",
         promptTokens: pickNumber(usage.prompt_tokens),
@@ -588,14 +590,17 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
         }
       } else if (chunk.type === "usage" && chunk.usage && typeof chunk.usage === "object") {
         const usage = chunk.usage as Record<string, unknown>;
-        const inputTokens = numberField(usage, "inputTokens") ?? numberField(usage, "uncachedInputTokens") ?? numberField(usage, "promptTokens") ?? 0;
-        const cached = numberField(usage, "cacheReadTokens") ?? numberField(usage, "cachedInputTokens") ?? 0;
-        const outputTokens = numberField(usage, "outputTokens") ?? numberField(usage, "completionTokens") ?? 0;
+        // DSH reports inputTokens excluding cache reads; promptTokens is already a total.
+        const uncached = numberField(usage, "inputTokens") ?? numberField(usage, "uncachedInputTokens")
+        const cached = numberField(usage, "cacheReadTokens") ?? numberField(usage, "cachedInputTokens")
+        const promptTokens = uncached === undefined
+          ? numberField(usage, "promptTokens") : uncached + (cached ?? 0)
+        const completionTokens = numberField(usage, "outputTokens") ?? numberField(usage, "completionTokens")
+        if (!validTokenCount(promptTokens) || !validTokenCount(completionTokens)) continue
         yield {
-          type: "usage",
-          promptTokens: inputTokens + cached,
-          completionTokens: outputTokens,
-          ...(cached > 0 ? { cachedInputTokens: cached } : {}),
+          type: "usage", promptTokens, completionTokens,
+          cachedInputTokens: validTokenCount(cached) && cached <= promptTokens ? cached : undefined,
+          cost: reportedUsageCost(usage),
         };
       } else if (chunk.type === "finish") {
         const reason = chunk.reason && typeof chunk.reason === "object" ? chunk.reason as Record<string, unknown> : null;
@@ -623,21 +628,39 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
 
 /* ------------------------------ 统一入口 ------------------------------ */
 
-export async function* streamCompletion(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
-  assertCompletionWithinWindow(request);
-  switch (request.provider.kind) {
-    case "demo":
-      yield* streamDemo(request);
-      break;
-    case "harness":
-      yield* streamHarness(request);
-      break;
-    case "deepseek":
-    default:
-      yield* streamOpenAiCompatible(request);
-      break;
+function validTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+}
+
+export function isOfficialDeepSeekProvider(provider: ProviderConfig): boolean {
+  if (provider.kind === "harness") {
+    const route = harnessRoute(provider)
+    return route === "deepseek-official" || route === "deepseek-account"
   }
-  yield { type: "done" };
+  const url = resolveBaseUrl(provider)
+  return provider.kind === "deepseek" && URL.canParse(url) && new URL(url).origin === "https://api.deepseek.com"
+}
+
+export function officialDeepSeekPricing(provider: ProviderConfig, model: string, at?: Date) {
+  return isOfficialDeepSeekProvider(provider) ? builtinAiPricing(model, at) : null
+}
+
+export async function* streamCompletion(request: CompletionRequest): AsyncGenerator<ProviderChunk> {
+  assertCompletionWithinWindow(request)
+  const rate = officialDeepSeekPricing(request.provider, request.model)
+  const stream = request.provider.kind === "demo" ? streamDemo(request)
+    : request.provider.kind === "harness" ? streamHarness(request) : streamOpenAiCompatible(request)
+  for await (const chunk of stream) {
+    if (rate && chunk.type === "usage" && !chunk.cost && chunk.cachedInputTokens !== undefined) {
+      const amount = estimateAiCost(chunk.promptTokens, chunk.completionTokens, rate, chunk)
+      if (amount !== null) {
+        yield { ...chunk, cost: { amount, currency: "CNY", source: "deepseek-pricing" } }
+        continue
+      }
+    }
+    yield chunk
+  }
+  yield { type: "done" }
 }
 
 /** 设置页「测试连接」：发起一次极短的补全请求 */

@@ -101,6 +101,26 @@
   pointer-events: none;
 }
 
+.yf-toast-stack {
+  --yf-toast-clearance: var(--yf-toast-bottom, 20px);
+  bottom: var(--yf-toast-clearance);
+}
+
+.yf-app:has([data-yf-find]) + .yf-portal .yf-toast-stack {
+  --yf-toast-clearance: calc(var(--yf-toast-bottom, 20px) + 9rem);
+}
+
+@supports (bottom: anchor(top, 0px)) {
+  [data-yf-assistant-input] {
+    anchor-name: --yf-assistant-input;
+  }
+
+  .yf-toast-stack {
+    position-anchor: --yf-assistant-input;
+    bottom: max(var(--yf-toast-clearance), calc(anchor(top, 0px) + 8px));
+  }
+}
+
 .yf-portal > * {
   pointer-events: auto;
 }

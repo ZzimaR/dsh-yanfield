@@ -20,6 +20,7 @@ import {
   type AppSettings,
 } from "@/lib/types";
 import { AGENT_TINT_CLASS, agentInitial } from "@/components/ai/utils";
+import { localizedAgentName } from "@/lib/ai/agent-display"
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/ui/cn";
 
@@ -94,7 +95,7 @@ function buildEditableAgents(settings: AppSettings, customAgent: CustomAgent): E
         instructions: override?.instructions ?? "",
       },
       defaults: {
-        name: agent.name,
+        name: localizedAgentName(agent),
         role: agent.role,
         description: agent.description,
         greeting: agent.greeting,
@@ -214,6 +215,10 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
 
       {editable.map((agent) => {
         const tint = AGENT_TINT_CLASS[agent.display.tint];
+        const name = agent.values.name.trim() && (!agent.isCustom || agent.values.name !== agent.defaults.name)
+          ? agent.values.name.trim() : tr(agent.defaults.name)
+        const role = agent.values.role.trim() && (!agent.isCustom || agent.values.role !== agent.defaults.role)
+          ? agent.values.role.trim() : tr(agent.defaults.role)
         const resetDisabled = agent.isCustom
           ? !customTouched && !overrideHasValue(agentOverrides.custom)
           : !agent.overridden;
@@ -228,11 +233,11 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
                   )}
                   aria-hidden
                 >
-                  {agentInitial(agent.display)}
+                  {agentInitial({ ...agent.display, name, englishName: name })}
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-[13.5px] font-medium text-ink">{agent.display.name}</span>
+                    <span className="truncate text-[13.5px] font-medium text-ink">{name}</span>
                     {agent.isCustom ? (
                       <Badge>{tr("自定义")}</Badge>
                     ) : agent.overridden ? (
@@ -241,7 +246,7 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
                       <Badge>{tr("默认")}</Badge>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate text-[11.5px] text-ink-3">{agent.display.role}</p>
+                  <p className="mt-0.5 truncate text-[11.5px] text-ink-3">{role}</p>
                 </div>
               </div>
               <Button
@@ -258,7 +263,9 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {FIELD_META.map((field) => {
-                const value = agent.values[field.key];
+                const fallback = agent.defaults[field.key]
+                const raw = agent.values[field.key]
+                const value = agent.isCustom && raw === fallback ? tr(raw) : raw
                 const hint =
                   field.key === "instructions"
                     ? `${tr(field.hint ?? "")} ${tr("{count}/{limit} 字", { count: value.length, limit: OVERRIDE_LIMIT })}`.trim()
@@ -266,7 +273,7 @@ export function AgentSection({ settings, update }: AgentSectionProps) {
                 const shared = {
                   label: tr(field.label),
                   value,
-                  placeholder: field.key === "instructions" ? tr(INSTRUCTIONS_PLACEHOLDER) : agent.defaults[field.key] || undefined,
+                  placeholder: field.key === "instructions" ? tr(INSTRUCTIONS_PLACEHOLDER) : tr(fallback) || undefined,
                   maxLength: OVERRIDE_LIMIT,
                   hint,
                 };

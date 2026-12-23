@@ -98,7 +98,11 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     if (mode !== "patch" && generatedChapters.size >= MAX_TASK_CHAPTERS && (!generationKey || !generatedChapters.has(generationKey))) {
       throw new Error("每次最多生成 10 章正文，请先审阅已有候选")
     }
-    const goal = mode === "append" || mode === "rewrite" ? lengthGoal(input.words, input.minimumWords) : lengthGoal()
+    const limits = mode === "append" || mode === "rewrite" ? input : undefined
+    if (limits?.minimumWords && limits.maximumWords && limits.minimumWords > limits.maximumWords) {
+      throw new Error("最低字数不能超过最高字数")
+    }
+    const goal = lengthGoal(limits?.words, limits?.minimumWords, limits?.maximumWords)
     const { minimum: minimumWords, maximum: maximumWords, aim: targetWords } = goal
     const words = targetWords ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : minimumWords ?? 2000)
     const sourceHtml=String(source?.content??"")
@@ -206,7 +210,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         let revision: { patches: ReturnType<typeof selectedEdit.patches>; words: number } | undefined
         for(let attempt=0;attempt<2;attempt++) {
           output=""
-          for await (const chunk of streamThoughts(run, complete(writer, { shortWrite, structured: true, temperature }), true)) {
+          for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, structured: true, temperature }), true)) {
             if (chunk.type === "agent-thinking") yield chunk
             if (chunk.type === "delta") output += chunk.text
           }
@@ -236,7 +240,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         attempts: for (let attempt = 0; attempt < 2; attempt++) {
           output = ""
           let nextCheck = Math.min(MAX_TEXT_LENGTH, capacity) + 1
-          for await (const chunk of streamThoughts(run, complete(writer, { shortWrite, temperature }), true)) {
+          for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, temperature }), true)) {
             if (chunk.type === "agent-thinking") yield chunk
             if (chunk.type !== "delta") continue
             output += chunk.text
@@ -300,9 +304,19 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       change.after = { ...change.after, content }
       rememberDraft(change, old)
     }
+    if (priorAppendBase !== undefined) generated = countWords(content.slice(priorAppendBase.length))
+    const previousCheck = change.check
     change.check = checkDraft(String(change.before?.content ?? ""), content, request.message,
       config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords, generated, minimumWords)
     if (maximumWords) change.check.maximum = maximumWords
+    const bounds = limits ? { minimum: limits.minimumWords, maximum: limits.maximumWords }
+      : priorAppendBase !== undefined ? previousCheck?.lengthBounds : undefined
+    if (bounds?.minimum !== undefined || bounds?.maximum !== undefined) {
+      change.check.lengthBounds = bounds
+      change.check.minimum ??= bounds.minimum
+      change.check.maximum ??= bounds.maximum
+    }
+    const lengthViolation = generated < (bounds?.minimum ?? 0) || generated > (bounds?.maximum ?? Infinity)
     if (previousDraft && content !== sourceHtml && !stripHtml(sourceHtml).trim()) {
       change.check.repeatedOpening = repeatedOpening(String(previousDraft.after.content), content)
     }
@@ -337,8 +351,14 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
     return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
+      ...(!config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
+        review: {
+          excerpt: stripHtml(mode === "append" ? content.slice(appendBase.length) : content).slice(-1600),
+          check: "核对本段与已读原文的事实、数量、时间和末句。发现明确冲突才读取候选并局部修正。"
+        },
+      } : {}),
       netWordChange: countWords(content) - countWords(String(change.before?.content ?? "")), generatedWords: generated, checks: change.check,
       ...(mode === "append" && !config.outlineOnly && stripHtml(appendBase) ? { usedManuscriptTail: true } : {}),
-      ...(minimumWords ? { minimumWords, maximumWords, targetWords, mode } : {}) }
+      lengthViolation, targetWords }
   }
 }

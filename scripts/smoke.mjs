@@ -32,6 +32,7 @@ let toolSequence = 0
 const scriptedReplies = []
 const outputLimits = []
 const requestedRoutes = []
+const requestCaps = []
 const legacyConnection = { requestRejection: () => null }
 let connection = legacyConnection
 const ctx = {
@@ -48,6 +49,7 @@ const ctx = {
       : [{ id: "deepseek-flash", label: "烟测模型", contextWindow: modelWindow }],
     async *stream({ provider, model, maxTokens, messages, tools }) {
       requestedRoutes.push({ provider, model })
+      requestCaps.push(maxTokens)
       const scripted = scriptedReplies.shift()
       if (scripted !== undefined) {
         const value = typeof scripted === "function" ? await scripted(messages, tools) : scripted
@@ -72,6 +74,7 @@ const ctx = {
               yield { type: "block-end", index, block: { type: "tool-call", id, name: call.name, arguments: argumentsText } }
             }
           }
+          if (value.usage) yield { type: "usage", usage: value.usage }
         } else if (value) yield { type: "text-delta", text: value }
         yield { type: "finish", reason: { kind: value?.finish ?? "stop", failure: value?.failure } }
         return
@@ -209,7 +212,8 @@ try {
   assert.equal((await api("PATCH", "/settings", { models: { chat: localSelection, prose: localSelection } })).status, 200)
   scriptedReplies.push("Local route")
   await runAgent(1000)
-  assert.deepEqual(requestedRoutes.at(-1), { provider: "lmstudio", model: "local-qwen" })
+  assert.equal(requestedRoutes.at(-1).provider, "lmstudio")
+  assert.equal(requestedRoutes.at(-1).model, "local-qwen")
   localRoute = false
   const requestsBeforeRemoval = requestedRoutes.length
   await runAgent(1000, "宿主没有注册当前路由")
@@ -220,7 +224,8 @@ try {
   assert.equal((await api("GET", "/providers")).data.items.find(item => item.id === local.id).available, true)
   scriptedReplies.push("Local route restored")
   await runAgent(1000)
-  assert.deepEqual(requestedRoutes.at(-1), { provider: "lmstudio", model: "local-qwen" })
+  assert.equal(requestedRoutes.at(-1).provider, "lmstudio")
+  assert.equal(requestedRoutes.at(-1).model, "local-qwen")
   const officialSelection = { providerId: harness.id, model: "deepseek-flash" }
   assert.equal((await api("PATCH", "/settings", { models: { chat: officialSelection, prose: officialSelection } })).status, 200)
   assert.equal((await api("GET", "/providers/harness")).data.current, "harness:deepseek-official")
@@ -239,6 +244,71 @@ try {
     inspectEvents?.(events)
     return events.findLast((event) => event.type === "agent").run
   }
+  const publicPrice = await api("GET", "/ai/pricing")
+  assert.equal(publicPrice.status, 200)
+  assert.deepEqual(publicPrice.data.rates.map(rate =>
+    [rate.cachedInputPerMillion, rate.inputPerMillion, rate.outputPerMillion]), [[0.04, 2, 8], [0.02, 1, 4]])
+  for (const patch of [
+    { agentTokenLimit: -1 }, { agentTokenLimit: 1.5 }, { agentCostLimit: -1 },
+    { agentCostLimit: 10001 }, { defaultContext: { maxTokens: 64001 } },
+  ]) assert.equal((await api("PATCH", "/settings", patch)).status, 400)
+  const metered = await agentRun("Check the manuscript", [
+    { reply, usage: { inputTokens: 200, cacheReadTokens: 100, outputTokens: 50, reasoningTokens: 30 } },
+  ])
+  assert.equal(metered.usage.promptTokens, 300)
+  assert.equal(metered.usage.completionTokens, 50)
+  assert.equal(metered.usage.cachedInputTokens, 100)
+  assert.equal(metered.usage.reportedCost.source, "deepseek-pricing")
+  assert.equal(metered.usage.reportedCost.complete, true)
+  assert([0.000402, 0.000804].includes(metered.usage.reportedCost.amount))
+  assert.equal(metered.usage.estimatedCostCny, metered.usage.reportedCost.amount)
+  const zeroCache = await agentRun("Reply", [
+    { reply, usage: { promptTokens: 300, cachedInputTokens: 0, completionTokens: 50, cost: 0.001, currency: "CNY" } },
+  ])
+  assert.equal(zeroCache.usage.promptTokens, 300)
+  assert.equal(zeroCache.usage.cachedInputTokens, 0)
+  assert.deepEqual(zeroCache.usage.reportedCost, { amount: 0.001, currency: "CNY", complete: true })
+  const tokenBudget = await api("PATCH", "/settings", { agentTokenLimit: 14000 })
+  assert.equal(tokenBudget.status, 200)
+  const atLimit = await agentRun("Read the book", [
+    { ...tool("search", {}), usage: { inputTokens: 13500, cacheReadTokens: 0, outputTokens: 499 } },
+  ], { context: { maxTokens: 9000 } })
+  assert.equal(atLimit.errorCode, "TASK_BUDGET")
+  assert.equal(atLimit.spending.calls, 1)
+  assert(requestCaps.at(-1) > 0 && requestCaps.at(-1) < 9000)
+  assert.equal((await api("PATCH", "/settings", { agentTokenLimit: 0, agentCostLimit: 0.025 })).status, 200)
+  const costBudget = await agentRun("Read the book", [
+    { ...tool("search", {}), usage: { inputTokens: 1300, cacheReadTokens: 0, outputTokens: 50, cost: 0.024999, currency: "CNY" } },
+  ], { context: { maxTokens: 9000 } })
+  assert.equal(costBudget.errorCode, "TASK_BUDGET")
+  assert.equal(costBudget.spending.calls, 1)
+  assert.equal(costBudget.usage.reportedCost.amount, 0.024999)
+  assert(requestCaps.at(-1) > 0 && requestCaps.at(-1) < 9000)
+  assert.equal((await api("PATCH", "/settings", { agentCostLimit: 0 })).status, 200)
+
+  const withoutCache = await agentRun("Reply", [{ reply, usage: { promptTokens: 300, completionTokens: 50 } }])
+  assert.equal(withoutCache.usage.reportedCost, undefined)
+  assert.equal(withoutCache.usage.estimatedTokens, false)
+
+  const initialVolume = (await api("POST", "/volumes", { novelId, title: "Volume A" })).data
+  const finalVolume = (await api("POST", "/volumes", { novelId, title: "Volume B" })).data
+  const chapterAt = async (volume, title) => (await api("POST", "/chapters", { novelId, title, volumeId: volume.id })).data
+  await chapterAt(initialVolume, "Opening")
+  const setupChapter = await chapterAt(initialVolume, "Clue")
+  const payoffChapter = await chapterAt(finalVolume, "Payoff")
+  const clue = (title, plantedChapterId, payoffChapterId) => tool("write", {
+    items: [{ kind: "foreshadow", fields: { title, plantedChapterId, payoffChapterId } }],
+  })
+  const crossVolume = await agentRun("Prepare the clue", [clue("Cross-volume clue", setupChapter.id, payoffChapter.id), reply])
+  assert.equal(crossVolume.changes.length, 1)
+  const reversed = await agentRun("Prepare the clue", [clue("Reverse clue", payoffChapter.id, setupChapter.id), reply])
+  assert.equal(reversed.changes.length, 0)
+  assert((await api("DELETE", "/volumes/" + initialVolume.id)).status < 300)
+  assert((await api("DELETE", "/volumes/" + finalVolume.id)).status < 300)
+  for (const item of (await api("GET", "/chapters?novelId=" + novelId)).data.items) {
+    if (["Opening", "Clue", "Payoff"].includes(item.title)) await api("DELETE", "/chapters/" + item.id)
+  }
+  console.log("[dsh-yanfield] cache-aware per-call usage and cross-volume clue order OK")
   const apply = (run, changes) => api("POST", `/ai/agent/${run.id}/apply`, { novelId, selections: changes.map(({ id }) => ({ id })) })
   const createPlace = async (name, parentId) =>
     (await api("POST", "/locations", { novelId, name, kind: "town", parentId })).data
@@ -481,6 +551,48 @@ try {
   }
 
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
+  const chapterMention = { type: "chapter", id: chapter.id, label: chapter.title }
+  const quickRead = "先读当前章，沿用叙述声音在末尾续写，保留原文。"
+  const primed = await agentRun(quickRead, [
+    (messages, tools) => {
+      const { chapterRead } = JSON.parse(messages[1].content[0].text)
+      assert.equal(chapterRead.id, chapter.id)
+      assert.match(chapterRead.content, /Before.*Chosen.*After/s)
+      assert.equal(chapterRead.nextOffset, null)
+      assert.match(tools.find(t => t.name === "edit_prose").description, /append/)
+      return reply
+    },
+  ], { chapterId: chapter.id, taskMode: "draft", mentions: [chapterMention] })
+  assert.equal(primed.steps[0].tool, "read")
+  assert.equal(primed.steps[0].status, "complete")
+  assert.equal(primed.metrics.requests, 1)
+  assert.equal(primed.steps[0].manuscriptChars, chapter.content.length)
+  await agentRun(quickRead, [
+    messages => {
+      assert.equal(JSON.parse(messages[1].content[0].text).chapterRead, undefined)
+      return reply
+    },
+  ], { chapterId: chapter.id })
+  const reviseRead = await agentRun("Read the current chapter, revise the ending.", [
+    (messages, tools) => {
+      const edit = tools.find(tool => tool.name === "edit_prose")
+      assert.match(edit.description, /existing prose only/)
+      assert(!edit.parameters.properties.mode.enum.includes("append"))
+      assert.equal(JSON.parse(messages[1].content[0].text).chapterRead.id, chapter.id)
+      return reply
+    },
+  ], { chapterId: chapter.id, taskMode: "revise", mentions: [chapterMention] })
+  assert.equal(reviseRead.status, "complete")
+  for (const options of [{ context: { outlineOnly: true } }, { selection: "Chosen", context: { includeSelection: true } }]) {
+    const restricted = await agentRun(quickRead, [
+      messages => {
+        assert.equal(JSON.parse(messages[1].content[0].text).chapterRead, undefined)
+        return reply
+      },
+    ], { chapterId: chapter.id, mentions: [chapterMention], ...options })
+    assert.equal(restricted.steps.length, 0)
+  }
+  console.log("[dsh-yanfield] first request includes permitted current chapter only")
   const selectionRun = await agentRun("Only replace the selected text", [
     tool("read", { kind: "chapter", id: chapter.id }),
     tool("edit_prose", { id: chapter.id, mode: "selection", instruction: "Polish the selection" }),
@@ -560,7 +672,141 @@ try {
   assert.equal(appendShort.changes[0].targetId, repeated.id)
   const firstBlank = (await api("POST", "/chapters", { novelId, title: "Draft One" })).data
   const secondBlank = (await api("POST", "/chapters", { novelId, title: "Draft Two" })).data
-  const appendDraft = id => tool("edit_prose", { id, mode: "append", instruction: "Draft the chapter." })
+  const appendDraft = (id, options = {}) => tool("edit_prose", { id, mode: "append", instruction: "Draft the chapter.", ...options })
+  // Regression suite for opt-in writing features. Reuse the two empty chapters
+  // so later tests also prove that nothing leaked into ordinary drafting.
+  {
+    const prefs = await api("GET", "/settings")
+    assert.equal(!!prefs.data.syncAfterWriting, false)
+    assert.equal(prefs.data.writerModel ?? null, null)
+    assert.equal((await api("PATCH", "/settings", { writerModel: {} })).status, 400)
+    assert.equal((await api("PATCH", "/settings", { globalMemory: "A".repeat(3001) })).status, 400)
+    assert.equal((await api("PATCH", "/settings", {
+      writerModel: localSelection, globalMemory: "Global rhythm", syncAfterWriting: true,
+    })).status, 200)
+    const bookPath = "/novels/" + novelId
+    const updated = await api("PATCH", bookPath, { bookMemory: "Private rhythm" })
+    assert.equal(updated.data.bookMemory, "Private rhythm")
+    assert.equal((await api("PATCH", bookPath, { bookMemory: "Race", expectedUpdatedAt: "stale" })).status, 400)
+    assert.equal((await api("GET", bookPath)).data.bookMemory, "Private rhythm")
+    const passage = "Rain hit the roof."
+    const synchronized = await agentRun("Draft and organize related notes.", [
+      messages => {
+        assert.equal(requestedRoutes.at(-1).model, officialSelection.model)
+        assert.match(JSON.stringify(messages), /Global rhythm/)
+        return appendDraft(firstBlank.id, { organizeNotes: true })
+      },
+      messages => {
+        assert.equal(requestedRoutes.at(-1).model, localSelection.model)
+        assert.match(JSON.stringify(messages), /Private rhythm/)
+        return passage
+      },
+      reply,
+      messages => {
+        const [source] = JSON.parse(messages.at(-1).content[0].text).sources
+        assert.equal(requestedRoutes.at(-1).model, officialSelection.model)
+        return JSON.stringify({
+          cards: [{ kind: "foreshadow", fields: { title: "Storm", description: "Rain" },
+            evidence: [{ field: "description", sourceId: source.id, quote: passage }] }],
+          plotPoints: [{ text: "Rain arrives", quote: passage }, { text: "Invented", quote: "Thunder." }],
+        })
+      },
+    ], { chapterId: firstBlank.id, context: { includeForeshadows: true } })
+    const [draft, clue, plan] = synchronized.changes
+    assert.equal(draft.syncOnApply, true)
+    assert.deepEqual(plan.after.plotPoints, ["Rain arrives"])
+    assert.equal((await apply(synchronized, [plan])).status, 409)
+    assert.equal((await apply(synchronized, [clue])).status, 409)
+    assert.equal((await api("GET", "/chapters/" + firstBlank.id)).data.content, "")
+    const proseOnly = await agentRun("Only draft the chapter", [
+      appendDraft(firstBlank.id), "A short draft.", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(proseOnly.changes.length, 1)
+    assert.equal(proseOnly.changes[0].syncOnApply, false)
+    await api("PATCH", bookPath, { bookMemory: "" })
+    await api("PATCH", "/settings", { globalMemory: "", writerModel: null, syncAfterWriting: false })
+    const recovered = await agentRun("Continue", [
+      tool("edit_prose", { mode: "append", instruction: "Continue", id: repeated.id, edits: [] }),
+      messages => {
+        assert.match(JSON.stringify(messages), /allowedKeys/)
+        assert.doesNotMatch(JSON.stringify(messages), /Private rhythm|Global rhythm/)
+        return appendDraft(repeated.id)
+      },
+      "There was a knock.", reply,
+    ], { chapterId: repeated.id })
+    assert.equal(recovered.status, "ready")
+    assert.equal(recovered.steps[0].status, "error")
+    assert.equal(recovered.changes.length, 1)
+    assert.equal(recovered.changes[0].syncOnApply, false)
+    const link = (start, end) => tool("write", { items: [{ kind: "foreshadow",
+      fields: { title: "Order test", plantedChapterId: start, payoffChapterId: end } }] })
+    const linked = await agentRun("Link a clue", [
+      link("missing", firstBlank.id), link(secondBlank.id, firstBlank.id),
+      link(firstBlank.id, secondBlank.id), reply,
+    ])
+    assert.deepEqual(linked.steps.map(s => s.status), ["error", "error", "complete"])
+    assert.equal(linked.linkTitles["chapter:" + firstBlank.id], firstBlank.title)
+    const saved = await apply(linked, linked.changes)
+    assert.equal(saved.status, 200)
+    const path = "/foreshadows/" + saved.data.changes[0].appliedId
+    assert.equal((await api("GET", path)).data.plantedChapterId, firstBlank.id)
+    assert.equal((await api("GET", path)).data.payoffChapterId, secondBlank.id)
+    assert.equal((await api("POST", "/ai/agent/" + linked.id + "/apply", { novelId, op: "undo" })).status, 200)
+    assert.equal((await api("GET", path)).status, 404)
+    const exact = 'I saw "north" on the sign.'
+    const source = (await api("POST", "/chapters", { novelId, title: "Punctuation", content: "<p>I saw &quot;north&quot; on the sign.</p>" })).data
+    const cited = await agentRun("Quote the opening.", [
+      tool("read", { kind: "chapter", id: source.id }), "> " + exact,
+    ], { chapterId: source.id })
+    assert.equal(cited.summary, "> " + exact)
+    assert.equal(cited.citations?.[0].chapterId, source.id)
+    const changedPunctuation = "I saw “north” on the sign."
+    const verified = await agentRun("Verify quotations", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: [exact, changedPunctuation] }),
+      messages => {
+        const receipt = messages.findLast(message => message.source.kind === "tool")
+        assert.deepEqual(JSON.parse(receipt.content[0].text), {
+          ok: true,
+          matches: [{ quote: exact, chapters: [source.id] }, { quote: changedPunctuation, chapters: [] }],
+        })
+        return "> " + changedPunctuation
+      },
+    ], { chapterId: source.id })
+    assert.equal(verified.steps.find(step => step.tool === "verify_quotes").status, "partial")
+    assert.equal(verified.status, "complete", verified.error || verified.summary)
+    assert.equal(verified.summary, "> " + changedPunctuation)
+    assert.deepEqual(verified.citations.map(item => [item.chapterId, item.quote]), [[source.id, exact]])
+    await api("DELETE", "/chapters/" + source.id)
+    const common = title => tool("write", { items: [{ kind: "foreshadow",
+      fields: { title, plantedChapterId: chapter.id, description: "Unsupported guess" },
+      evidence: [{ field: "description", quote: "Before", sourceId: chapter.id }] }] })
+    const clues = await agentRun("新建一条伏笔来比较两件事，再建立一条伏笔记录后果", [
+      tool("read", { kind: "chapter", id: chapter.id }), common("First"), common("Second"), reply,
+    ], { chapterId: chapter.id })
+    assert.equal(clues.changes.length, 2)
+    assert.equal(clues.changes[0].after.description, "Unsupported guess")
+    assert.equal(clues.changes[0].evidence[0].quote, "Before")
+    const bounded = await agentRun("追加5到8个汉字", [
+      appendDraft(firstBlank.id, { minimumWords: 5, maximumWords: 8 }), "一盏灯亮了。", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(bounded.changes[0].check.minimum, 5)
+    assert.equal(bounded.changes[0].check.maximum, 8)
+    const longDraft = await agentRun("Append 3 to 5 words", [
+      appendDraft(firstBlank.id, { minimumWords: 3, maximumWords: 5 }), "One two three four five six.", "One two three four five six.", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(longDraft.incomplete, 1)
+    assert.equal(longDraft.changes[0].check.generated, 6)
+    assert.match(longDraft.summary, /字数要求/)
+    const ungrounded = await agentRun("Describe what they have in common", [
+      tool("read", { kind: "chapter", id: chapter.id, limit: 4 }),
+      tool("write", { items: [{ kind: "foreshadow", fields: { title: "Unsupported", description: "All survived" },
+        evidence: [{ field: "description", quote: "After", sourceId: chapter.id }] }] }),
+      reply,
+    ], { chapterId: chapter.id })
+    assert.equal(ungrounded.changes.length, 0)
+    console.log("[dsh-yanfield] writing preferences, model routing, evidence, links and archive eligibility OK")
+  }
   const drafted = await agentRun("Draft both empty chapters.", [
     appendDraft(firstBlank.id),
     "Draft One\nFirst scene.\n\nStill the first scene.",
@@ -1115,6 +1361,27 @@ try {
       return reply
     },
   ], { context: { contextBudget: 32000 } })
+  const largeSample = "<p>" + "The river rose. ".repeat(4000) + "End of chapter.</p>"
+  const sample = (await api("POST", "/chapters", { novelId, title: "Pagination", content: largeSample })).data
+  let through = 0
+  const paged = await agentRun("Review pacing in this chapter. Quote the text without editing it.", [
+    messages => {
+      const { chapterRead } = JSON.parse(messages[1].content[0].text)
+      assert(chapterRead.truncated)
+      assert.equal(chapterRead.content, largeSample.slice(0, chapterRead.nextOffset))
+      through = chapterRead.nextOffset
+      return tool("read", { kind: "chapter", id: sample.id, offset: through })
+    },
+    messages => {
+      const page = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+      assert.equal(page.contentOffset, through)
+      assert(!JSON.parse(messages.at(-1).content[0].text).taskBudget.readInFull.includes(sample.id))
+      return reply
+    },
+  ], { chapterId: sample.id, context: { contextBudget: 32000 },
+    mentions: [{ type: "chapter", id: sample.id, label: sample.title }] })
+  assert.equal(paged.metrics.toolCalls, 2)
+  assert.equal((await api("DELETE", "/chapters/" + sample.id)).status, 200)
   const readChapter = (offset) => tool("read", { kind: "chapter", id: longChapter.id, offset, limit: 2800 })
   function chapterReceipt(messages) {
     const receipt = messages.findLast(message => message.role === "tool").content[0].text

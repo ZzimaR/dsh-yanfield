@@ -5,6 +5,19 @@ import type { TranslateValue } from "../core"
  * key 是中文原文；英文缺失时回退到 key。
  */
 export const settings: Record<string, TranslateValue> = {
+  "高级设置 · 写手模型": "Advanced \u00b7 Writing model",
+  "高级设置 · 上下文与输出": "Advanced \u00b7 Context and output",
+  "高级设置 · 页边距与行宽": "Advanced \u00b7 Margins and line width",
+  "上下文 {budget} · 输出 {output}": "Context {budget} \u00b7 Output {output}",
+  "边距 {x} × {y} · 行宽 {width}": "Margins {x} \u00d7 {y} \u00b7 Width {width}",
+
+  "大": "Large",
+  "特大": "Extra large",
+  "专属编辑": "Personal editor",
+  "按作者设定扮演固定分工的编辑": "An editor with a role you define",
+  "你是一位熟悉本书题材与作者文风的编辑，说话直接，只给具体可执行的建议。": "You know this book\u2019s genre and the author\u2019s style. Be direct and offer specific, actionable suggestions.",
+  "我已按你的设定就位。今天想让我做什么？": "I\u2019m ready. What would you like me to do today?",
+
   "单任务用量上限": "Tokens per task",
   "单任务预估费用上限": "Estimated cost per task",
   "写作助手每次调用前核对累计用量和预估费用。达到上限会停止并保留候选。估算可能与账单不同，设为 0 可关闭对应限制。": "Before each model call, the assistant checks usage and estimated cost. At the limit it stops and keeps proposals. Estimates can differ from the bill. Set either limit to 0 to disable it.",

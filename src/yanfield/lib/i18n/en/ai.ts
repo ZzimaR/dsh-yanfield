@@ -8,6 +8,60 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "请在设置中添加模型，或启用离线演示模式。": "Add a model or enable offline demo mode in Settings.",
+
+  "公示价 {cost}": "Published rates {cost}",
+
+  "按 DeepSeek 公示价计算": "At DeepSeek published rates",
+  "按接口返回的用量和每次请求的模型、时段单价计算，实际扣款以账单为准。": "Calculated from provider-reported usage and the model and rate period for each request. See your bill for the final charge.",
+  "部分可核算费用": "Cost for calls with pricing",
+
+  "已完成 {count} 步": {"one": "{count} step done", "other": "{count} steps done"},
+  "正在整理回复": "Preparing a reply",
+  "查看执行详情": "Show task details",
+  "收起执行详情": "Hide task details",
+  "有 {count} 步需要核对": {"one": "{count} step to check", "other": "{count} steps to check"},
+
+  "阅读当前章，指出节奏问题并引用原句，不改正文。": "Review pacing in this chapter. Quote the text without editing it.",
+  "只校对当前章的错别字，保留其他内容。": "Correct only typos in the current chapter. Leave everything else intact.",
+
+  "应用正文后将按写作偏好提取档案，可能产生额外费用。": "Applying prose will extract archives according to your preferences. Additional charges may apply.",
+
+  "正文已保存，档案未更新": "Prose saved. Archive update failed.",
+  "已更新故事档案": "Story archive updated",
+  "正在整理档案，剩余 {count} 章": "Updating archives \u00b7 {count} remaining",
+  "停止整理": "Stop updating",
+
+  "写作偏好": "Writing preferences",
+  "写作偏好已保存": "Writing preferences saved",
+  "记忆用于助手对话和写作，会发送给模型。当前要求优先，本书记忆优先于全局。清空后保存即可停用。": "The assistant sends memory to the model for chat and writing. Your current request takes priority, followed by book memory and global memory. Clear and save to disable.",
+  "全局记忆": "Global memory",
+  "本书记忆": "Book memory",
+  "样文": "Writing sample",
+  "从样文提炼节奏": "Learn rhythm from a sample",
+  "粘贴自己的样文。仅在本机统计，样文不会保存或上传。可编辑提炼结果。": "Paste your own writing. Analysis runs locally. The sample is never saved or uploaded. You can edit the result.",
+  "追加到文风指南": "Append to style guide",
+  "参考节奏：平均每句 {sentence} 字、每段 {paragraph} 字，短句约 {short}%，引号内文字约 {dialogue}%，问句约 {questions}%。随情节自然变化。": "Rhythm guide \u2014 average {sentence} words per sentence and {paragraph} per paragraph, about {short}% short sentences, {dialogue}% quoted text and {questions}% questions. Vary naturally with the scene.",
+  "适用于所有作品。智能协作续写或起草时可按需整理资料，应用相关正文后提取档案。额外模型调用会计费。": "Applies to all books. In Collaborate mode, the assistant can organize notes when drafting or continuing and extract archives after you apply that prose. Extra model calls incur charges.",
+  "构思故事": "Brainstorm",
+  "拟定总纲": "Plan the book",
+  "起草首章": "Draft the opening",
+  "接着写": "Continue writing",
+  "检查伏笔": "Check clues",
+  "起草本章": "Draft this chapter",
+  "先问我故事的主角、目标与阻碍，再给我三个开篇方向，暂不写正文。": "Ask about the protagonist, goal and obstacle. Suggest three openings without drafting yet.",
+  "根据已有简介和设定拟定总纲，信息不足时先向我提问。": "Use the synopsis and notes to plan the book. Ask first if information is missing.",
+  "先检查目录、章纲和已有设定，起草第一章，不覆盖已有正文。": "Review the contents, plans and notes, then draft chapter one without overwriting prose.",
+  "先读当前章，沿用叙述声音在末尾续写，保留原文。": "Read the current chapter, preserve the original and continue in the same voice.",
+  "对照已读章节和伏笔卡，列出尚未回收的伏笔，附原文依据，暂不改稿。": "Check chapters against clue cards. List unresolved clues with quotes, without editing.",
+  "根据本章章纲与已有前情起草当前章，保留已有文字。": "Draft this chapter from its plan and prior events. Preserve existing prose.",
+
+  "写手模型": "Writing model",
+  "跟随默认模型": "Follow default model",
+  "写手模型不可用": "Writing model unavailable",
+  "对话与工具调用使用默认模型。正文生成可单独指定。": "The default model handles chat and tools. You can choose a separate model for drafting.",
+
+
   "超过建议字数上限 {count}": "Above the suggested maximum of {count} words",
   "人物状态": "Character state",
   "知情范围": "Character knowledge",
@@ -552,6 +606,7 @@ export const ai: Record<string, TranslateValue> = {
   "查看作品进度": "Review book progress",
   "计算时间": "Calculate times",
   "查证引文": "Verify quotes",
+  "有引文未在已读正文中精确匹配": "Some quotations did not exactly match the text read",
   "查找相关资料": "Find related material",
   "读取材料": "Read material",
   "准备资料改动": "Prepare note changes",

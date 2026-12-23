@@ -14,14 +14,15 @@ export interface SearchPosition {
   total: number
 }
 
-export function BookSearch({ onMinimize, novelId, chapters, volumes, open, onClose, onOpen }: {
+export function BookSearch({ initialProseQuery, onMinimize, novelId, chapters, volumes, open, onClose, onOpen }: {
+  initialProseQuery?: string
   novelId: string; chapters: Chapter[]; volumes: Volume[]; open: boolean
   onMinimize: (position?: SearchPosition) => void
   onClose: () => void; onOpen: (hit: BookHit) => void
 }) {
   const tr = useT()
-  const [query, setQuery] = useState("")
-  const [kind, setKind] = useState("")
+  const [query, setQuery] = useState(initialProseQuery ?? "")
+  const [kind, setKind] = useState(initialProseQuery ? "chapter" : "")
   const [scope, setScope] = useState("")
   const [from, setFrom] = useState(1)
   const [to, setTo] = useState(0)

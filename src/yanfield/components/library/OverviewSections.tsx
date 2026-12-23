@@ -138,7 +138,7 @@ export function ContinueWritingCard({ editorHref, lastChapter, todayWords }: Con
       />
       <div className="relative flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">{tr("继续写作")}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">{lastChapter ? tr("继续写作") : tr("写第一章")}</p>
           <h2 className="mt-1.5 truncate font-serif text-[20px] leading-snug text-ink sm:text-[22px]">
             {lastChapter ? lastChapter.chapter.title : tr("从第一章开始")}
           </h2>
@@ -149,18 +149,18 @@ export function ContinueWritingCard({ editorHref, lastChapter, todayWords }: Con
                   time: formatRelativeTime(lastChapter.chapter.updatedAt),
                   words: formatWords(lastChapter.chapter.wordCount),
                 })
-              : tr("还没有章节，打开编辑器写下第一句。")}
+              : tr("起个章名，就可以开始写了。")}
             {todayWords > 0 ? tr(" · 今日已写 {words} 字", { words: formatWords(todayWords) }) : ""}
           </p>
         </div>
         <Link
-          href={editorHref}
+          href={lastChapter ? editorHref : editorHref + "?start=first"}
           className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-5 text-[14px] font-medium text-accent-ink shadow-card transition-colors hover:bg-accent-hover"
         >
           <LinkPendingIcon className="size-4">
             <PenLine className="size-4" aria-hidden />
           </LinkPendingIcon>
-          {tr("继续写作")}
+          {lastChapter ? tr("继续写作") : tr("创建第一章")}
           <ArrowRight className="size-3.5" aria-hidden />
         </Link>
       </div>

@@ -1,4 +1,5 @@
 """Exercise the built plugin in an isolated, installed DSH web profile. No model calls."""
+import json
 import os
 import re
 import shutil
@@ -95,6 +96,11 @@ def check(browser, url, locale, width):
     def click(cn, en):
         role("button", cn, en).click()
 
+    def capture(label):
+        if os.environ.get("YANFIELD_QA_IMAGES"):
+            page.wait_for_timeout(350)
+            page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-{label}.png"))
+
     def shelf():
         click("砚田", "Yanfield")
         role("heading", "我的书架", "My library").wait_for()
@@ -114,6 +120,60 @@ def check(browser, url, locale, width):
                    ("编辑器", "Editor"), ("外观", "Appearance"), ("数据", "Data"), ("关于", "About")]:
         click(cn, en)
         assert role("button", cn, en).get_attribute("aria-current") == "page"
+        advanced = {
+            "Model services": ("高级设置 · 写手模型", "Advanced · Writing model", "writer"),
+            "AI & context": ("高级设置 · 上下文与输出", "Advanced · Context and output", "context"),
+            "Editor": ("高级设置 · 页边距与行宽", "Advanced · Margins and line width", "layout"),
+        }
+        if en in advanced:
+            label, english, section = advanced[en]
+            toggle = role("button", label, english)
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            toggle.scroll_into_view_if_needed()
+            capture(section + "-closed")
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            toggle.evaluate("el => el.scrollIntoView({block:'start'})")
+            capture(section + "-open")
+            click("数据", "Data")
+            click(cn, en)
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            toggle.click()
+        if en == "Prompt presets":
+            click("内置", "Built-in")
+            role("button", "查看内置预设", "View built-in preset").click()
+            page.get_by_role("dialog").last.get_by_role("textbox").first.wait_for()
+            page.keyboard.press("Escape")
+        elif en == "Agent":
+            name = role("textbox", "名称", "Name")
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                name.fill("Review fixture")
+            assert saved.value.json()["agentOverrides"]["supervisor"]["name"] == "Review fixture"
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                name.fill("")
+        elif en == "Editor":
+            slider = role("slider", "字号", "Font size")
+            original = slider.input_value()
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                slider.press("ArrowRight")
+            assert int(original) < saved.value.json()["editorFontSize"]
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                slider.press("ArrowLeft")
+        elif en == "Appearance":
+            autosave = role("switch", "自动保存", "Auto-save")
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                autosave.click()
+            assert saved.value.json()["autoSave"] is False
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                autosave.click()
+        elif en == "About":
+            expect(page.get_by_role("dialog").last).to_contain_text("v0.3.1")
+        if not zh and en in ("Appearance", "Agent"):
+            settings = page.get_by_role("dialog").last
+            expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
+            assert not re.search(r"[一-鿿]", settings.inner_text())
+            assert not settings.locator("input, textarea").evaluate_all(
+                r"els => els.some(el => /[一-鿿]/.test(el.placeholder + el.value))")
     click("数据", "Data")
     click("导出备份", "Export backup")
     with page.expect_download() as backup:
@@ -148,10 +208,27 @@ def check(browser, url, locale, width):
     dialog.get_by_role("textbox").last.fill("第一卷 归航")
     click("创建作品", "Create book")
     page.get_by_text(title, exact=True).first.wait_for()
-    role("link", "打开编辑器", "Open editor").click()
-    click("新建章", "New chapter")
+    first = role("link", "创建第一章", "Create first chapter")
+    first.wait_for()
+    role("link", "写第一章", "Write chapter one").wait_for()
+    capture("overview")
+    first.click()
+    chapter_dialog = role("dialog", "创建第一章", "Create first chapter")
+    expect(chapter_dialog).to_contain_text("第一卷 归航")
+    capture("first")
+    page.keyboard.press("Escape")
+    chapter_dialog.wait_for(state="hidden")
+    start = role("button", "创建第一章", "Create first chapter")
+    start.wait_for()
+    capture("empty")
+    start.click()
     dialog.get_by_role("textbox").first.fill("潮痕")
-    dialog.get_by_role("textbox").first.press("Enter")
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/yanfield/api/chapters" and r.request.method == "POST") as created:
+        dialog.get_by_role("textbox").first.press("Enter")
+    novel_id = created.value.json()["novelId"]
+    location = page.request.post(url.split("?")[0] + "yanfield/api/locations",
+                                 data={"novelId": novel_id, "name": "渡船", "kind": "town", "summary": "归航"})
+    assert location.ok
     prose = page.locator(".ProseMirror").first
     prose.click()
     sentence = "渡船靠岸时，信封上的潮痕已经漫过了落款。"
@@ -165,6 +242,70 @@ def check(browser, url, locale, width):
     expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_visible()
     page.keyboard.press("ArrowRight")
     expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_hidden()
+
+    # Writing preferences are optional. Verify local analysis, persistence and
+    # dismissal without invoking a model or changing the source manuscript.
+    preferences = role("button", "写作偏好", "Writing preferences")
+    collapsed = not preferences.is_visible()
+    if collapsed:
+        page.keyboard.press("Alt+j")
+    composer = page.locator(".ai-surface textarea").first
+    shortcut = role("button", "接着写", "Continue writing")
+    shortcut.wait_for()
+    composer.fill("Keep my draft.")
+    shortcut.click()
+    combined = composer.input_value()
+    assert combined.startswith("Keep my draft.\n") and combined.splitlines()[-1].strip()
+    shortcut.click()
+    expect(composer).to_have_value(combined)
+    reference = role("button", "移除引用：潮痕", "Remove reference: 潮痕")
+    expect(reference).to_have_count(1)
+    capture("shortcut-reference")
+    reference.click()
+    expect(reference).to_have_count(0)
+    expect(composer).to_have_value(combined)
+    assert all("/ai/agent" not in path for path, _ in responses)
+    composer.fill("")
+    preferences.click()
+    prefs = role("dialog", "写作偏好", "Writing preferences")
+    fields = prefs.locator("textarea")
+    expect(fields.nth(1)).to_be_enabled()
+    fields.nth(0).fill("Prefer dialogue.")
+    fields.nth(1).fill("Only for this book.")
+    fields.nth(2).fill("Keep this rule.")
+    page.keyboard.press("Escape")
+    click("继续编辑", "Keep editing")
+    expect(fields.nth(2)).to_have_value("Keep this rule.")
+    prefs.locator("summary").click()
+    fields.nth(3).fill("The lantern went out.\n“Who is there?”")
+    click("追加到文风指南", "Append to style guide")
+    guide = fields.nth(2).input_value()
+    assert guide.startswith("Keep this rule.") and "lantern" not in guide and "%" in guide
+    assert not prefs.get_by_role("checkbox").is_checked()
+    assert prefs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if os.environ.get("YANFIELD_QA_IMAGES"):
+        page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
+    prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).click()
+    prefs.wait_for(state="hidden")
+    preferences.click()
+    expect(fields.nth(0)).to_have_value("Prefer dialogue.")
+    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(2)).to_have_value(guide)
+    expect(fields.nth(3)).to_have_value("")
+    fields.nth(1).fill("Discard this change.")
+    page.keyboard.press("Escape")
+    click("放弃修改", "Discard changes")
+    prefs.wait_for(state="hidden")
+    preferences.click()
+    expect(fields.nth(1)).to_have_value("Only for this book.")
+    page.keyboard.press("Escape")
+    prefs.wait_for(state="hidden")
+    drawer = role("dialog", "AI 协作面板", "AI collaboration panel")
+    if drawer.is_visible():
+        click("关闭 AI 面板", "Close AI Panel")
+        drawer.wait_for(state="hidden")
+    expect(prose).to_have_text(sentence)
+    print(locale, width, "writing preferences, style sample and unchanged manuscript OK", flush=True)
 
     def history():
         click("更多操作", "More actions")
@@ -231,6 +372,59 @@ def check(browser, url, locale, width):
     page.set_viewport_size(viewport)
     page.keyboard.press("Escape")
     page.get_by_role("dialog").first.wait_for(state="hidden")
+    prose.click()
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Shift+ArrowRight")
+    lookup = role("button", "查找相关设定", "Find in codex")
+    lookup.wait_for()
+    capture("selection-link")
+    lookup.click()
+    codex = role("textbox", "搜索设定", "Search codex")
+    expect(codex).to_have_value("渡船")
+    locate = role("button", "在正文中查找「渡船」", "Find “渡船” in manuscript")
+    locate.wait_for()
+    capture("codex-link")
+    locate.click()
+    expect(search).to_have_value("渡船")
+    hit = page.locator("button").filter(has=page.locator("mark")).first
+    hit.wait_for()
+    expect(page.get_by_role("dialog").last.locator("mark")).to_have_count(1)
+    capture("prose-results")
+    hit.click()
+    expect(page.locator(".yf-find-active").first).to_have_text("渡船")
+    capture("prose-highlight")
+    click("返回阅读位置", "Back to reading")
+    page.keyboard.press("Control+Shift+f")
+    expect(search).to_have_value("潮痕")
+    expect(page.get_by_role("dialog").last).to_contain_text("全部资料类型" if zh else "All material types")
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").first.wait_for(state="hidden")
+    click("清空设定搜索", "Clear codex search")
+    expect(codex).to_have_value("")
+    expect(prose).to_have_text(sentence)
+    print(locale, width, "codex round trip and unchanged manuscript OK", flush=True)
+
+    left = role("separator", "拖拽调整左栏宽度", "Drag to resize the left panel")
+    right = role("separator", "拖拽调整右栏宽度", "Drag to resize the right panel")
+    if width >= 1400:
+        for grip, delta in [(left, -32), (right, -32)]:
+            box = grip.bounding_box()
+            page.mouse.move(box["x"] + 2, box["y"] + 120)
+            page.mouse.down()
+            page.mouse.move(box["x"] + delta + 2, box["y"] + 120, steps=4)
+            page.mouse.up()
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        right.press("ArrowLeft")
+        expect(right).to_have_attribute("aria-valuenow", "424")
+        right.press("ArrowRight")
+        page.set_viewport_size({"width": 860, "height": 900})
+        expect(right).to_be_hidden()
+        page.set_viewport_size({"width": width, "height": 900})
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        capture("resized")
     for cn, en in [("章纲", "Outline"), ("设定", "Codex"), ("档案", "Archives")]:
         role("tab", cn, en).click()
         assert role("tab", cn, en).get_attribute("aria-selected") == "true"
@@ -244,6 +438,23 @@ def check(browser, url, locale, width):
     if role("link", "打开编辑器", "Open editor").is_visible():
         role("link", "打开编辑器", "Open editor").click()
     page.get_by_text(sentence, exact=True).first.wait_for()
+    if width >= 1400:
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        capture("restored")
+        click("更多操作", "More actions")
+        reset = role("menuitem", "恢复默认面板布局", "Reset panel layout")
+        reset.wait_for()
+        capture("reset-menu")
+        reset.click()
+        expect(left).to_have_attribute("aria-valuenow", "288")
+        expect(right).to_have_attribute("aria-valuenow", "384")
+        capture("reset")
+        left.press("ArrowLeft")
+        expect(left).to_have_attribute("aria-valuenow", "280")
+        left.dblclick()
+        expect(left).to_have_attribute("aria-valuenow", "288")
+        print(locale, width, "resize, reload and reset OK", flush=True)
     assert not errors, errors
     print(locale, width, "settings, backup preview, search, version restore and reopen OK", flush=True)
     if zh:
@@ -252,6 +463,8 @@ def check(browser, url, locale, width):
         role("button", "沉浸模式", "Immersive mode").wait_for(state="hidden")
         page.keyboard.press("Escape")
         role("button", "沉浸模式", "Immersive mode").wait_for()
+        if width >= 1400:
+            expect(right).to_be_visible()
         click("新建卷", "New volume")
         dialog.get_by_role("textbox").first.fill("归港")
         dialog.get_by_role("textbox").first.press("Enter")
@@ -270,6 +483,120 @@ def check(browser, url, locale, width):
         page.get_by_text(sentence, exact=True).first.wait_for()
         print("chapter move, create and delete OK", flush=True)
     print(locale, width, "settings, create, edit, save and reopen OK")
+    # A toast must leave the assistant input and footer clickable.
+    click("更多操作", "More actions")
+    role("menuitem", "恢复默认面板布局", "Reset panel layout").click()
+    if not preferences.is_visible():
+        page.keyboard.press("Alt+j")
+    preferences.wait_for()
+    toast = page.locator(".yf-toast-stack")
+    expect(toast).to_contain_text("已恢复默认面板布局" if zh else "Panel layout reset")
+    input_area = page.locator(".ai-surface [data-yf-assistant-input]").first
+    assert toast.bounding_box()["y"] + toast.bounding_box()["height"] <= input_area.bounding_box()["y"] - 7
+    capture("assistant-notice")
+    # Replay the running state without a provider, network cost or timing races.
+    if not preferences.is_visible():
+        page.keyboard.press("Alt+j")
+    preferences.wait_for()
+    patch_settings = lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"
+    click("更多操作", "More actions")
+    role("menuitem", "设置", "Settings").click()
+    click("AI 与上下文", "AI & context")
+    context_options = role("button", "高级设置 · 上下文与输出", "Advanced · Context and output")
+    context_options.click()
+    output = role("slider", "单次输出上限", "Max output per call")
+    tokens = role("slider", "单任务用量上限", "Tokens per task")
+    cost = role("slider", "单任务预估费用上限", "Estimated cost per task")
+    with page.expect_response(patch_settings) as limit_response:
+        output.press("ArrowRight")
+        tokens.press("ArrowRight")
+        cost.press("ArrowRight")
+    limits = limit_response.value.json()
+    assert limits["defaultContext"]["maxTokens"] == 250
+    assert limits["agentTokenLimit"] == 1000
+    assert limits["agentCostLimit"] == 0.01
+    budget = role("combobox", "上下文预算", "Context budget")
+    budget.select_option("custom")
+    custom = role("spinbutton", "自定义上限（tokens）", "Custom limit (tokens)")
+    custom.fill("2000001")
+    expect(role("button", "应用", "Apply")).to_be_disabled()
+    custom.fill("24000")
+    with page.expect_response(patch_settings) as budget_response:
+        click("应用", "Apply")
+    assert budget_response.value.json()["defaultContext"]["contextBudget"] == 24000
+    capture("settings-limits")
+    click("关闭设置", "Close settings")
+    expect(role("button", "关闭设置", "Close settings")).to_be_hidden()
+
+    preview = "船靠岸了。" if zh else "The ferry arrived."
+    run = {}
+
+    def progress(route):
+        request = route.request.post_data_json
+        assert request["context"]["maxTokens"] == 250
+        assert request["context"]["contextBudget"] == 24000
+        run.update(id="run_progress", novelId=request["novelId"], chapterId=request["chapterId"],
+                   request=request["message"], status="running", summary="", error="", preview=preview,
+                   changes=[], references=[], model="local", provider="Test", updatedAt="2026-01-01T00:00:00Z",
+                   usage=dict(promptTokens=300, completionTokens=50, totalTokens=350, latencyMs=1200,
+                              cachedInputTokens=100, cacheReportedInputTokens=300,
+                              reportedCost=dict(amount=0.000402, currency="CNY", complete=True,
+                                                source="deepseek-pricing")),
+                   steps=[dict(id="a", tool="read", label="读取材料", status="complete", detail=""),
+                          dict(id="b", tool="edit_prose", label="写作与修订", status="running", detail="")])
+        action = dict(id=run["id"], type="agent-run", label="任务与改动", payload=dict(runId=run["id"]))
+        events = [dict(type="action", action=action), dict(type="agent", run=run)]
+        route.fulfill(content_type="text/event-stream", body="".join(
+            "data: " + json.dumps(event) + "\n\n" for event in events))
+
+    page.route("**/yanfield/api/ai/agent", progress)
+    page.route("**/yanfield/api/ai/agent/run_progress**", lambda route: route.fulfill(json=run))
+    composer.fill("接着写。" if zh else "Continue writing.")
+    click("发送", "Send")
+    show = role("button", "查看执行详情", "Show task details")
+    expect(show).to_have_attribute("aria-expanded", "false")
+    expect(show).to_contain_text("已生成" if zh else "generated")
+    ai = page.locator(".ai-surface").first
+    notice = ai.locator("[data-yf-model-notice]")
+    row = ai.locator("[data-yf-session-row]")
+    session = row.get_by_role("button", name="接着写。" if zh else "Continue writing.", exact=True)
+    session.wait_for()
+    settings_link = notice.get_by_role("link")
+    settings_link.wait_for()
+    new_session = row.get_by_role("button", name="新建会话" if zh else "New Session", exact=True)
+    new_session.wait_for()
+    notice_rect = notice.bounding_box()
+    row_rect = row.bounding_box()
+    assert row_rect["y"] - (notice_rect["y"] + notice_rect["height"]) >= 7
+    message_rect = notice.locator("span").bounding_box()
+    link_rect = settings_link.bounding_box()
+    assert link_rect["x"] - (message_rect["x"] + message_rect["width"]) >= 7
+    assert session.bounding_box()["y"] >= row_rect["y"]
+    assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
+    capture("assistant-spacing")
+    expect(page.get_by_text(preview, exact=True)).to_have_count(0)
+    capture("progress")
+    show.click()
+    page.get_by_text(preview, exact=True).wait_for()
+    capture("details")
+    click("收起执行详情", "Hide task details")
+    expect(page.get_by_text(preview, exact=True)).to_have_count(0)
+    expect(prose).to_have_text(sentence)
+    assert not errors, errors
+    usage = role("button", "查看本次用量与费用", "View This run usage and cost")
+    usage.click()
+    detail = role("dialog", "本次用量明细", "This run usage details")
+    expect(detail).to_contain_text("¥0.000402")
+    expect(detail).to_contain_text("按 DeepSeek 公示价计算" if zh else "At DeepSeek published rates")
+    expect(detail).to_contain_text("300 tokens")
+    expect(detail).to_contain_text("100 tokens")
+    assert detail.evaluate("(el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight")
+    expect(detail).to_contain_text("200 tokens")
+    capture("usage-cost")
+    assert page.request.patch(url.split("?")[0] + "yanfield/api/settings",
+                              data={"agentTokenLimit": 0, "agentCostLimit": 0,
+                                    "defaultContext": {"maxTokens": 0, "contextBudget": 0}}).ok
+    print(locale, width, "compact progress and in-place settings updates OK", flush=True)
     page.close()
 
 

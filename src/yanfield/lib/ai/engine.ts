@@ -92,9 +92,12 @@ export function resolveTarget(role: "chat" | "prose"): ResolvedTarget {
   if (enabled.length === 0) {
     throw new ApiError("还没有可用的 AI 模型：请到「设置 → 模型」添加一个 Provider，或启用离线演示模式。", 400);
   }
-  // 对话和写作共用一个默认模型，存在 chat；prose 只是同一份拷贝。
-  const wanted = settings.models.chat;
+  const writer = role === "prose" && settings.writerModel
+  const wanted = writer || settings.models.chat;
   let provider = wanted.providerId ? enabled.find((item) => item.id === wanted.providerId) : undefined;
+  if (writer && (!provider || provider.available === false || !provider.models.some(item => item.id === wanted.model))) {
+    throw new ApiError("写手模型不可用，请在模型服务中重新选择或跟随默认模型", 400)
+  }
   if (!provider) provider = enabled.find((item) => item.kind === "demo") ?? enabled[0];
   if (!provider) throw new ApiError("Provider 配置异常，请在设置页检查。", 400);
 
@@ -125,11 +128,12 @@ function makeUsage(promptTokens: number, completionTokens: number, latencyMs: nu
 }
 
 /** 服务商若在流末尾带回 usage，用它覆盖本地估算。同一条流里后来的数字覆盖先前的。 */
-type UsageBox = {prompt:number;completion:number;reportedCost?:AiUsage["reportedCost"]} & CacheUsage;
+type UsageBox = {prompt:number;completion:number;hasUsage?:boolean;reportedCost?:AiUsage["reportedCost"]} & CacheUsage;
 function absorbUsage(chunk: ProviderChunk, box: UsageBox): boolean {
   if (chunk.type !== "usage") return false;
-  if (chunk.promptTokens > 0) box.prompt = chunk.promptTokens;
-  if (chunk.completionTokens > 0) box.completion = chunk.completionTokens;
+  box.prompt = chunk.promptTokens;
+  box.completion = chunk.completionTokens;
+  box.hasUsage = true;
   if(chunk.cost)box.reportedCost={...chunk.cost,complete:true};
   box.cachedInputTokens=chunk.cachedInputTokens;
   box.cacheReportedInputTokens=chunk.cachedInputTokens===undefined?undefined:chunk.promptTokens;
@@ -143,10 +147,10 @@ function settleUsage(
   latencyMs: number,
 ): AiUsage {
   return {...makeUsage(
-    reported.prompt > 0 ? reported.prompt : estimatedPrompt,
-    reported.completion > 0 ? reported.completion : estimatedCompletion,
+    reported.hasUsage ? reported.prompt : estimatedPrompt,
+    reported.hasUsage ? reported.completion : estimatedCompletion,
     latencyMs,
-  ),cachedInputTokens:reported.cachedInputTokens,cacheReportedInputTokens:reported.cacheReportedInputTokens,reportedCost:reported.reportedCost};
+  ),estimatedTokens:!reported.hasUsage,cachedInputTokens:reported.cachedInputTokens,cacheReportedInputTokens:reported.cacheReportedInputTokens,reportedCost:reported.reportedCost};
 }
 
 function contextTokens(messages: AiMessage[]): number {
@@ -347,7 +351,7 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
         if (handled) yield handled;
       }
       const firstCost=planResult.reportedCost,secondCost=writeReported.reportedCost;
-      if(firstCost&&secondCost&&firstCost.currency===secondCost.currency)cacheUsage.reportedCost={...firstCost,amount:firstCost.amount+secondCost.amount,complete:true};
+      if(firstCost&&secondCost&&firstCost.currency===secondCost.currency)cacheUsage.reportedCost={...firstCost,source:firstCost.source??secondCost.source,amount:firstCost.amount+secondCost.amount,complete:true};
       else if(firstCost||secondCost)cacheUsage.reportedCost={...(firstCost||secondCost)!,complete:false};
       cacheUsage.cachedInputTokens=(planResult.cachedInputTokens??0)+(writeReported.cachedInputTokens??0);
       cacheUsage.cacheReportedInputTokens=(planResult.cacheReportedInputTokens??0)+(writeReported.cacheReportedInputTokens??0);
@@ -820,6 +824,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     } else if (spentReportedCost && spentReportedCost.currency === cost.currency) {
       spentReportedCost = {
         ...cost,
+        source: cost.source ?? spentReportedCost.source,
         amount: spentReportedCost.amount + cost.amount,
         complete: spentReportedCost.complete && cost.complete,
       };
@@ -957,6 +962,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     if (usage.reportedCost && usage.reportedCost.currency === spentReportedCost.currency) {
       usage.reportedCost = {
         ...usage.reportedCost,
+        source: usage.reportedCost.source ?? spentReportedCost.source,
         amount: usage.reportedCost.amount + spentReportedCost.amount,
         complete: usage.reportedCost.complete && spentReportedCost.complete && allAttemptsReportedCost,
       };

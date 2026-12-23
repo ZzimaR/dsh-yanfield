@@ -155,32 +155,55 @@ export function useHotkeys(map: HotkeyMap, deps: unknown[] = []): void {
 
 /** 可拖拽分栏宽度（三级页面左/右栏） */
 export function useResizePanel(initial: number, opts: { min?: number; max?: number; side?: "left" | "right" } = {}) {
-  const { min = 200, max = 640, side = "left" } = opts;
-  const [width, setWidth] = useState(initial);
-  const dragging = useRef(false);
+  const { max = 640, side = "left" } = opts
+  const min = Math.min(opts.min ?? 200, max)
+  const [saved, save] = useLocalStorageState(`yanfield:editor:${side}-width`, initial)
+  const [dragWidth, setDragWidth] = useState<number>()
+  const limit = (n: number) => Math.min(max, Math.max(min, n))
+  const width = limit(dragWidth ?? (Number.isFinite(saved) ? saved : initial))
+  const cleanup = useRef<() => void>(() => {})
+  useEffect(() => () => cleanup.current(), [])
 
-  const onPointerDown = useCallback(
-    (event: React.PointerEvent) => {
-      event.preventDefault();
-      dragging.current = true;
-      const startX = event.clientX;
-      const startWidth = width;
-      const move = (evt: PointerEvent) => {
-        const delta = side === "left" ? evt.clientX - startX : startX - evt.clientX;
-        setWidth(Math.min(max, Math.max(min, startWidth + delta)));
-      };
-      const up = () => {
-        dragging.current = false;
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-    },
-    [width, min, max, side],
-  );
-
-  return { width, setWidth, onPointerDown };
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (event.button !== 0 || !event.isPrimary) return
+    event.preventDefault()
+    cleanup.current()
+    const { clientX, pointerId } = event
+    let next: number | undefined
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      next = limit(Math.round(width + (ev.clientX - clientX) * (side === "left" ? 1 : -1)))
+      setDragWidth(next)
+    }
+    const finish = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      cleanup.current()
+      if (next !== undefined && next !== width && ev.type === "pointerup") save(next)
+      setDragWidth(undefined)
+    }
+    cleanup.current = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", finish)
+      window.removeEventListener("pointercancel", finish)
+      cleanup.current = () => {}
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", finish)
+    window.addEventListener("pointercancel", finish)
+  }
+  const reset = () => save(initial)
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Enter") return reset()
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    event.preventDefault()
+    const next = limit(width + (event.key === "ArrowRight" ? 8 : -8) * (side === "left" ? 1 : -1))
+    if (next !== width) save(next)
+  }
+  const handle = {
+    onPointerDown, onKeyDown, onDoubleClick: reset, tabIndex: 0,
+    "aria-valuemin": min, "aria-valuemax": max, "aria-valuenow": width,
+  }
+  return { width, reset, handle }
 }
 
 /** 元素尺寸监听 */

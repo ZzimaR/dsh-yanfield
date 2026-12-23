@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { ArchiveSync } from "@/components/ai/ArchiveSync"
 import { ToastProvider } from "@/components/ui/kit"
 import { PluginUpdatesProvider, type PluginUpdateHost } from "@/components/settings/PluginUpdates"
 import SettingsDialogHost from "@/components/settings/SettingsDialogHost"
@@ -82,6 +83,7 @@ export function YanfieldApp({ updates }: { updates: PluginUpdateHost }) {
       <EditorSaveGuardProvider key={restoreVersion}>
         <InterfaceMotion />
         <PluginUpdatesProvider host={updates}>
+          <ArchiveSync />
           <div className="yf-content">
             <DeskPages />
           </div>

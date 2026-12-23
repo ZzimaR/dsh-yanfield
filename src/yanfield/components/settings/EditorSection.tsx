@@ -1,5 +1,6 @@
 "use client";
 
+import { AdvancedOptions } from "./AdvancedOptions"
 import { Eye, LayoutTemplate, RotateCcw, Type, Wand2 } from "lucide-react";
 import { Button, Card, Select, Slider, Switch, useToast } from "@/components/ui/kit";
 import {
@@ -258,47 +259,52 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
                 hint={`${paragraphSpacing}px`}
                 onChange={(value) => patch({ paragraphSpacing: value })}
               />
-              <Slider
-                label={tr("左右页边距")}
-                min={16}
-                max={160}
-                step={4}
-                value={pagePaddingX}
-                hint={`${pagePaddingX}px`}
-                onChange={(value) => patch({ pagePaddingX: value })}
-              />
-              <Slider
-                label={tr("上下页边距")}
-                min={16}
-                max={160}
-                step={4}
-                value={pagePaddingY}
-                hint={`${pagePaddingY}px`}
-                onChange={(value) => patch({ pagePaddingY: value })}
-              />
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[13px] font-medium text-ink-2">{tr("最大行宽")}</p>
-                  <label className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
-                    <input
-                      type="checkbox"
-                      className="size-3.5 accent-[var(--accent)]"
-                      checked={maxContentWidth === 0}
-                      onChange={(event) => patch({ maxContentWidth: event.target.checked ? 0 : 720 })}
-                    />
-                    {tr("自适应（不限）")}
-                  </label>
-                </div>
+              <AdvancedOptions section="layout" label={tr("高级设置 · 页边距与行宽")}
+                summary={tr("边距 {x} × {y} · 行宽 {width}", {
+                  x: pagePaddingX, y: pagePaddingY, width: maxContentWidth || tr("自适应"),
+                })}>
                 <Slider
-                  min={620}
-                  max={1100}
-                  step={10}
-                  value={maxContentWidth === 0 ? 720 : maxContentWidth}
-                  disabled={maxContentWidth === 0}
-                  hint={maxContentWidth === 0 ? tr("自适应") : `${maxContentWidth}px`}
-                  onChange={(value) => patch({ maxContentWidth: value })}
+                  label={tr("左右页边距")}
+                  min={16}
+                  max={160}
+                  step={4}
+                  value={pagePaddingX}
+                  hint={`${pagePaddingX}px`}
+                  onChange={(value) => patch({ pagePaddingX: value })}
                 />
-              </div>
+                <Slider
+                  label={tr("上下页边距")}
+                  min={16}
+                  max={160}
+                  step={4}
+                  value={pagePaddingY}
+                  hint={`${pagePaddingY}px`}
+                  onChange={(value) => patch({ pagePaddingY: value })}
+                />
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[13px] font-medium text-ink-2">{tr("最大行宽")}</p>
+                    <label className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
+                      <input
+                        type="checkbox"
+                        className="size-3.5 accent-[var(--accent)]"
+                        checked={maxContentWidth === 0}
+                        onChange={(event) => patch({ maxContentWidth: event.target.checked ? 0 : 720 })}
+                      />
+                      {tr("自适应（不限）")}
+                    </label>
+                  </div>
+                  <Slider
+                    min={620}
+                    max={1100}
+                    step={10}
+                    value={maxContentWidth === 0 ? 720 : maxContentWidth}
+                    disabled={maxContentWidth === 0}
+                    hint={maxContentWidth === 0 ? tr("自适应") : `${maxContentWidth}px`}
+                    onChange={(value) => patch({ maxContentWidth: value })}
+                  />
+                </div>
+              </AdvancedOptions>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
               <span className="text-[11.5px] text-ink-3">{tr("快速预设")}</span>

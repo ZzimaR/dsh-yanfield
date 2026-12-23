@@ -1,5 +1,6 @@
 "use client";
 
+import { AdvancedOptions } from "./AdvancedOptions"
 import * as React from "react";
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Button, Card, Input, Segmented, Slider, Switch, Textarea, useToast } from "@/components/ui/kit";
@@ -152,20 +153,26 @@ export function ContextSection({ settings, update }: ContextSectionProps) {
       </div>
 
       <Card className="space-y-4 p-4">
-        <BudgetControl value={context.contextBudget} onChange={(contextBudget) => patchContext({ contextBudget })} />
-        <Slider
-          label={tr("单次输出上限")}
-          min={0}
-          max={MAX_OUTPUT_TOKENS}
-          step={250}
-          value={context.maxTokens}
-          hint={context.maxTokens === 0 ? tr("自动") : `${context.maxTokens.toLocaleString()} tokens`}
-          onChange={(maxTokens) => patchContext({ maxTokens })}
-        />
-        <Slider label={tr("单任务用量上限")} min={0} max={1000000} step={10000}
+        <AdvancedOptions section="context" label={tr("高级设置 · 上下文与输出")}
+          summary={tr("上下文 {budget} · 输出 {output}", {
+            budget: context.contextBudget ? context.contextBudget.toLocaleString() : tr("由模型决定"),
+            output: context.maxTokens ? context.maxTokens.toLocaleString() : tr("自动"),
+          })}>
+          <BudgetControl value={context.contextBudget} onChange={(contextBudget) => patchContext({ contextBudget })} />
+          <Slider
+            label={tr("单次输出上限")}
+            min={0}
+            max={MAX_OUTPUT_TOKENS}
+            step={250}
+            value={context.maxTokens}
+            hint={context.maxTokens === 0 ? tr("自动") : `${context.maxTokens.toLocaleString()} tokens`}
+            onChange={(maxTokens) => patchContext({ maxTokens })}
+          />
+        </AdvancedOptions>
+        <Slider label={tr("单任务用量上限")} min={0} max={Math.max(1000000, settings.agentTokenLimit)} step={1000}
           value={settings.agentTokenLimit} hint={settings.agentTokenLimit ? settings.agentTokenLimit.toLocaleString() + " tokens" : tr("不限")}
           onChange={agentTokenLimit => update({ agentTokenLimit })} />
-        <Slider label={tr("单任务预估费用上限")} min={0} max={20} step={0.1}
+        <Slider label={tr("单任务预估费用上限")} min={0} max={Math.max(20, settings.agentCostLimit)} step={0.01}
           value={settings.agentCostLimit} hint={settings.agentCostLimit ? "¥" + settings.agentCostLimit.toFixed(2) : tr("不限")}
           onChange={agentCostLimit => update({ agentCostLimit })} />
         <p className="text-[11px] leading-5 text-ink-3">{tr("写作助手每次调用前核对累计用量和预估费用。达到上限会停止并保留候选。估算可能与账单不同，设为 0 可关闭对应限制。")}</p>

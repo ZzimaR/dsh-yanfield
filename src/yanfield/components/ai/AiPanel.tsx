@@ -55,6 +55,8 @@ import { isChapterOperation, type AgentRequest, type AgentRun } from "@/lib/ai/a
 import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { broadcastRun, requestAutoReview } from "@/lib/ai/agent/client";
 import { ModelPicker } from "./ModelPicker";
+import { WritingPreferences } from "./WritingPreferences"
+import { NotebookPen } from "lucide-react"
 import { WelcomePanel } from "./WelcomePanel";
 import { MAX_SESSION_TABS, useAiChat } from "./use-ai-chat";
 import type { AgentRequestContext, MentionRef, PanelMode, PendingAction, UIMessage } from "./types";
@@ -192,6 +194,7 @@ export function AiPanel({
   const bridge = useEditorBridge();
   const { toast } = useToast();
   const tr = useT();
+  const [preferencesOpen, setPreferencesOpen] = React.useState(false)
   const displayedChapterNumber = chapterPosition(bridge?.chapterIds ?? [], chapterId);
   const isMobile = useMediaQuery("(max-width: 767px)");
 
@@ -236,14 +239,18 @@ export function AiPanel({
     wasStreaming.current = chat.streaming;
   }, [chat.streaming, statsApi.refresh]);
 
-  // 上下文配置：设置加载完成后同步一次默认值，之后由用户开关控制
+  // Follow new defaults in the open editor, keeping explicit per-task overrides.
   const [contextConfig, setContextConfig] = React.useState<ContextConfig>(() => createContextConfig(null));
-  const settingsSyncedRef = React.useRef(false);
+  const previousDefaults = React.useRef(createContextConfig(null))
   React.useEffect(() => {
-    if (settings && !settingsSyncedRef.current) {
-      settingsSyncedRef.current = true;
-      setContextConfig(createContextConfig(settings));
-    }
+    if (!settings) return
+    const before = previousDefaults.current
+    const next = createContextConfig(settings)
+    previousDefaults.current = next
+    setContextConfig(current => {
+      const overrides = Object.entries(current).filter(([key, value]) => value !== before[key as keyof ContextConfig])
+      return { ...next, ...Object.fromEntries(overrides) }
+    })
   }, [settings]);
   const getContextSelection = React.useCallback(
     () => bridge?.getSelectionText().trim() ?? "",
@@ -383,13 +390,24 @@ export function AiPanel({
 
   /** 点击技能卡片：把示例指令填入当前草稿并聚焦输入框（由作者确认后发送） */
   const handlePickSkill = React.useCallback(
-    (prompt: string) => {
-      setDrafts((prev) => ({ ...prev, [activeKey]: prompt }));
+    (prompt: string, attachChapter: boolean) => {
+      if (attachChapter && chapterId) {
+        setMentionMap(previous => {
+          const items = previous[activeKey] ?? []
+          if (items.some(item => item.type === "chapter" && item.id === chapterId)) return previous
+          return { ...previous, [activeKey]: [...items, { type: "chapter", id: chapterId, label: chapterTitle || tr("未命名章节") }] }
+        })
+      }
+      setDrafts((prev) => {
+        const current = prev[activeKey] ?? draft
+        if (current.split("\n").includes(prompt)) return prev
+        return { ...prev, [activeKey]: current.trim() ? current + "\n" + prompt : prompt }
+      })
       // 从「技能」mode 里选完技能后回到「对话」，避免输入框一直停在技能列表
       setMode("chat");
       setFocusSignal((value) => value + 1);
     },
-    [activeKey],
+    [activeKey, draft, chapterId, chapterTitle, tr],
   );
 
   /** 「编辑人设」：打开设置里的「智能体」分组。 */
@@ -877,20 +895,11 @@ export function AiPanel({
             ) : null}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            {noProvider ? (
-              <Link
-                href="/settings"
-                onClick={(event) => {
-                  event.preventDefault();
-                  openSettingsDialog("providers");
-                }}
-                title={tr("还没有可用的 AI 模型，去设置添加 Provider 或启用离线演示")}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gold/30 bg-gold-soft px-2 py-0.5 text-[10.5px] text-gold transition-opacity duration-150 hover:opacity-80"
-              >
-                <CircleAlert className="size-3" />
-                {tr("未配置模型")}
-              </Link>
-            ) : null}
+            {settings && <Tooltip label={tr("写作偏好")} side="bottom" align="end">
+              <IconButton label={tr("写作偏好")} onClick={() => setPreferencesOpen(true)}>
+                <NotebookPen className="size-4" />
+              </IconButton>
+            </Tooltip>}
             <Tooltip label={tr("历史会话")} side="bottom" align="end">
               <IconButton label={tr("历史会话")} onClick={() => setHistoryOpen(true)}>
                 <MessagesSquare className="size-4" />
@@ -912,12 +921,11 @@ export function AiPanel({
           </div>
         </div>
 
-        {/* 会话 Tab 条 */}
         {noProvider ? (
-          <div className="flex items-start gap-1.5 border-t border-gold/20 bg-gold-soft/60 px-3 py-1.5 text-[11px] leading-relaxed text-gold dark:bg-gold-soft/40">
-            <CircleAlert className="mt-0.5 size-3 shrink-0" />
-            <span className="min-w-0 flex-1">
-              {tr("还没有可用的 AI 模型，发送会失败；请到设置添加 Provider，或启用离线演示模式。")}
+          <div data-yf-model-notice className="mx-3 mb-2 flex items-start gap-2 rounded-md border border-gold/20 bg-gold-soft/60 px-2.5 py-2 text-[11px] leading-relaxed text-gold dark:bg-gold-soft/40">
+            <CircleAlert aria-hidden className="mt-0.5 size-3 shrink-0" />
+            <span className="min-w-0 flex-1 break-words">
+              {tr("请在设置中添加模型，或启用离线演示模式。")}
             </span>
             <Link
               href="/settings"
@@ -925,14 +933,14 @@ export function AiPanel({
                 event.preventDefault();
                 openSettingsDialog("providers");
               }}
-              className="shrink-0 underline underline-offset-2 transition-opacity duration-150 hover:opacity-80"
+              className="shrink-0 whitespace-nowrap rounded-sm underline underline-offset-2 transition-opacity duration-150 hover:opacity-80 focus-visible:outline-accent"
             >
               {tr("去设置")}
             </Link>
           </div>
         ) : null}
-        <div className="flex items-center gap-1 px-2 pb-1.5">
-          <div className="scroll-hide flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div data-yf-session-row className="flex min-w-0 items-center gap-1 px-3 pb-2">
+          <div className="scroll-hide flex min-w-0 items-center gap-1 overflow-x-auto py-0.5">
             {chat.tabs.map((tab) => {
               const active = tab.key === chat.activeKey;
               const tabAgent = resolveAgent(tab.agentId, settings);
@@ -944,9 +952,10 @@ export function AiPanel({
                   role="button"
                   tabIndex={0}
                   aria-pressed={active}
+                  title={label}
                   onClick={() => chat.selectTab(tab.key)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
                       chat.selectTab(tab.key);
                     }
@@ -975,17 +984,18 @@ export function AiPanel({
                 </div>
               );
             })}
-            <Tooltip label={chat.tabs.length >= MAX_SESSION_TABS ? tr("最多同时打开 3 个会话") : tr("新建会话")}>
-              <IconButton
-                label={tr("新建会话")}
-                size="sm"
-                onClick={handleNewTab}
-                disabled={chat.tabs.length >= MAX_SESSION_TABS}
-              >
-                <Plus className="size-3.5" />
-              </IconButton>
-            </Tooltip>
           </div>
+          <Tooltip label={chat.tabs.length >= MAX_SESSION_TABS ? tr("最多同时打开 3 个会话") : tr("新建会话")}>
+            <IconButton
+              label={tr("新建会话")}
+              size="sm"
+              onClick={handleNewTab}
+              disabled={chat.tabs.length >= MAX_SESSION_TABS}
+              className="shrink-0"
+            >
+              <Plus className="size-3.5" />
+            </IconButton>
+          </Tooltip>
         </div>
       </header>
 
@@ -1038,6 +1048,8 @@ export function AiPanel({
       >
         {chat.activeTab.messages.length === 0 ? (
           <WelcomePanel
+            hasText={!!chapterId && !!bridge?.hasProse?.()}
+            chapters={bridge?.chapterIds?.length ?? 0}
             agent={activeAgent}
             model={target}
             onPickSkill={handlePickSkill}
@@ -1111,7 +1123,7 @@ export function AiPanel({
       </div>}
       </div>
       {/* 上下文用量 + 输入区 */}
-      <div className="shrink-0">
+      <div data-yf-assistant-input className="shrink-0">
         {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}
           description={tr("当前输入和引用将替换为审稿修订请求。")}
           onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}
@@ -1252,6 +1264,8 @@ export function AiPanel({
         onDeleted={handleSessionDeleted}
       />
 
+      {preferencesOpen && settings && <WritingPreferences key={novelId} novelId={novelId}
+        settings={settings} onClose={() => setPreferencesOpen(false)} />}
       <ContextDrawer
         open={contextOpen}
         onClose={() => setContextOpen(false)}

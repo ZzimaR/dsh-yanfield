@@ -49,6 +49,7 @@ interface EditorHeaderProps {
   onSave: () => void;
   canSave: boolean;
   onAudit: () => void
+  onResetLayout: () => void
   onBookSearch: () => void
   onOpenHistory?: () => void;
   /** 返回按钮的去向，例如「返回概览」 */
@@ -89,6 +90,7 @@ export function EditorHeader({
   canSave,
   onAudit,
   onBookSearch,
+  onResetLayout,
   onOpenHistory,
   backLabel,
   onToggleLeft,
@@ -110,6 +112,7 @@ export function EditorHeader({
     ...(onOpenHistory ? [{ label: tr("章节版本历史"), icon: <History className="size-3.5" />, onSelect: onOpenHistory }] : []),
     { label: tr("作品概览"), icon: <BookOpen className="size-3.5" />, onSelect: onOverview },
     { separator: true },
+    { label: tr("恢复默认面板布局"), icon: <PanelLeft className="size-3.5" />, onSelect: onResetLayout },
     { label: tr("设置"), icon: <Settings2 className="size-3.5" />, onSelect: () => openSettingsDialog() },
   ];
 

@@ -49,6 +49,7 @@ export interface ChapterInsertion {
   placement: "before" | "after";
 }
 export interface DraftCheck {
+  lengthBounds?: { minimum?: number; maximum?: number }
   generated: number
   minimum?: number
   maximum?: number
@@ -59,6 +60,7 @@ export interface DraftCheck {
 }
 
 export interface AgentChange {
+  syncOnApply?: boolean
   check?: DraftCheck
   drafts?: { content: string; check?: DraftCheck }[]
   id: string;
@@ -119,6 +121,7 @@ export interface FailedItem {
   mode?: string
 }
 export interface AgentRun {
+  writerModel?: string
   audit?: import("./audit-types").AuditReport
   citations?: import("@/lib/editor/passage").Passage[]
   searchScope?: { throughChapter: number; totalChapters: number }

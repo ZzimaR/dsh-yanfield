@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronRight, Folder, FolderOpen, GripVertical, MapPin, MapPinned, Package, Plus, ScrollText, Search, User } from "lucide-react";
+import { BookOpen, X, ChevronRight, Folder, FolderOpen, GripVertical, MapPin, MapPinned, Package, Plus, ScrollText, Search, User } from "lucide-react";
 import { Button, Dropdown, EmptyState, Input, Skeleton, useToast } from "@/components/ui/kit";
 import { apiPost, useApi, useDataChanged } from "@/lib/client/api";
 import { orderCodexEntries, type CodexGroup, type CodexOrder } from "@/lib/editor/codex-order";
@@ -25,6 +25,8 @@ import { ForeshadowEditor } from "@/components/cards/ForeshadowEditor";
 import { LocationEditor } from "@/components/cards/LocationEditor";
 
 interface CodexPanelProps {
+  lookup?: { text: string }
+  onFindProse: (title: string) => void
   novelId: string;
 }
 
@@ -97,7 +99,7 @@ function entryMatches(entry: CodexEntry, keyword: string): boolean {
  * 左栏「设定」：角色 / 世界观 / 伏笔 的分组速查。
  * 点击条目直接打开编辑器，写作时不用先离开章节。
  */
-export function CodexPanel({ novelId }: CodexPanelProps) {
+export function CodexPanel({ novelId, lookup, onFindProse }: CodexPanelProps) {
   const tr = useT();
   const { toast } = useToast();
   const orderApi = useApi<CodexOrder>(`/api/codex-order?novelId=${encodeURIComponent(novelId)}`);
@@ -135,6 +137,11 @@ export function CodexPanel({ novelId }: CodexPanelProps) {
 
   const [query, setQuery] = React.useState("");
   const [activeGroup, setActiveGroup] = React.useState("all");
+  React.useEffect(() => {
+    if (!lookup) return
+    setActiveGroup("all")
+    setQuery(lookup.text)
+  }, [lookup])
   const [collapsed, setCollapsed] = React.useState<Set<string>>(()=>new Set());
   /** 设定大类里的地点、世界观、物品可以整组收起。 */
   const [closedGroups, setClosedGroups] = React.useState<Set<string>>(() => new Set());
@@ -316,15 +323,18 @@ export function CodexPanel({ novelId }: CodexPanelProps) {
       {/* 头部：搜索 + 一个「新建」入口，分类交给下面一行筛 */}
       <div className="shrink-0 space-y-2 border-b border-line px-2.5 py-2">
         <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1">
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={tr("搜索设定")}
               aria-label={tr("搜索设定")}
               prefix={<Search className="size-3.5" aria-hidden />}
-              className="h-8 text-[12px]"
+              className="h-8 pr-7 text-[12px]"
             />
+            {query && <button type="button" aria-label={tr("清空设定搜索")} title={tr("清空设定搜索")}
+              className="absolute right-1 top-1 grid size-6 place-items-center rounded text-ink-3 hover:bg-surface-2 hover:text-ink"
+              onClick={() => setQuery("")}><X className="size-3.5" aria-hidden /></button>}
           </div>
           <Dropdown
             trigger={
@@ -489,6 +499,12 @@ export function CodexPanel({ novelId }: CodexPanelProps) {
                           {entryBlurb(entry) ? <span className="mt-0.5 block truncate pl-[22px] text-[11px] leading-5 text-ink-3">
                             {entryBlurb(entry)}
                           </span> : null}
+                        </button>
+                        <button type="button" aria-label={tr("在正文中查找「{title}」", { title })}
+                          title={tr("在正文中查找「{title}」", { title })}
+                          className="mt-1 grid size-6 shrink-0 place-items-center rounded text-ink-3 hover:bg-accent-soft hover:text-accent focus-visible:outline-accent"
+                          onClick={() => onFindProse(title)}>
+                          <BookOpen className="size-3.5" aria-hidden />
                         </button>
                         {sortable ? <button type="button" draggable
                           aria-label={tr("调整“{title}”的顺序", { title })}

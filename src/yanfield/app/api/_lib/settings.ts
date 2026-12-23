@@ -31,6 +31,8 @@ const SIMPLE_FIELDS: FieldSpec = {
   motionEnabled: "bool",
   dailyWordGoal: "num",
   agentTokenLimit: "num",
+  globalMemory: "str",
+  syncAfterWriting: "bool",
   agentCostLimit: "num",
 };
 
@@ -179,6 +181,14 @@ function mergePricing(current: AiPricing, raw: unknown): AiPricing {
 
 export function buildSettingsPatch(current: AppSettings, body: Json): Partial<AppSettings> {
   const patch = pickFields<AppSettings>(body, SIMPLE_FIELDS);
+  if (patch.globalMemory !== undefined && patch.globalMemory.length > 3000) throw new ApiError("记忆最多 3000 个字符", 400)
+  if (body.writerModel === null) patch.writerModel = null
+  else if (body.writerModel !== undefined) {
+    const slot = body.writerModel
+    if (!isObject(slot) || typeof slot.providerId !== "string" || !slot.providerId.trim() ||
+        typeof slot.model !== "string" || !slot.model.trim()) throw new ApiError("请选择有效的写手模型", 400)
+    patch.writerModel = { providerId: slot.providerId, model: slot.model }
+  }
   if (patch.editorFontSize !== undefined) patch.editorFontSize = clampInt(patch.editorFontSize, 12, 36);
   if (patch.editorLineHeight !== undefined) {
     patch.editorLineHeight = Math.min(3, Math.max(1.2, Math.round(patch.editorLineHeight * 100) / 100));

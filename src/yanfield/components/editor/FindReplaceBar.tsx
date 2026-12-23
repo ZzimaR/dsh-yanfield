@@ -208,6 +208,7 @@ export function FindReplaceBar({ editor, open, focusRequest = 0, onClose, classN
 
   return (
     <div
+      data-yf-find=""
       role="dialog"
       aria-label={tr("查找与替换")}
       className={cn(
