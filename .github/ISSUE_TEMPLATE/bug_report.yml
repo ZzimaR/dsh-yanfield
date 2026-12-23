@@ -1,29 +1,31 @@
-name: 🐛 Bug report
-description: Report a reproducible problem so we can find it faster
+name: 🐛 问题反馈 / Bug report
+description: 报告可复现的问题。 / Report a reproducible problem.
 title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Please include environment, reproduction steps, and the full error text. "It broke" is hard to act on.
-        Remove API keys, manuscript text, and personal paths before submitting.
+        可用中文或英文填写。请尽量用示例作品复现，并在提交前移除密钥、私人书稿、账号信息和本机路径。
+        You can fill out this form in Chinese or English. Use a sample book when possible, and remove API keys, private manuscripts, account details, and local paths before submitting.
+
+        安全问题请[私下报告](https://github.com/ZzimaR/dsh-yanfield/security/advisories/new)。 / [Report security issues privately](https://github.com/ZzimaR/dsh-yanfield/security/advisories/new).
 
   - type: textarea
     id: summary
     attributes:
-      label: What happened
-      description: "One or two sentences: what went wrong, and what were you trying to do?"
-      placeholder: The title field in the New book dialog has no visible border, so it is unclear that it can be typed into.
+      label: 问题概述 / Summary
+      description: 简要说明你在做什么，以及哪一步出了问题。 / Briefly describe what you were doing and where it went wrong.
+      placeholder: 深色主题下看不清书名输入框。 / The book title field is hard to see in dark mode.
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-      description: Start from opening DSH and go step by step. Note how often it happens if it is intermittent.
-      value: |
+      label: 复现步骤 / Steps to reproduce
+      description: 从打开 DSH 开始逐步说明。如果问题偶尔出现，请说明频率。 / List the steps from opening DSH. If the issue is intermittent, say how often it happens.
+      placeholder: |
         1.
         2.
         3.
@@ -33,24 +35,24 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
-      placeholder: The field should have a 1px border that stays visible in dark mode.
+      label: 期望结果 / Expected behavior
+      placeholder: 深色主题下也能看清书名输入框的边界。 / The book title field should have a visible border in dark mode.
     validations:
       required: true
 
   - type: textarea
     id: actual
     attributes:
-      label: Actual behavior
-      description: What actually happened. Paste the full error text rather than half a line from a screenshot.
+      label: 实际结果 / Actual behavior
+      description: 如果涉及书稿，请说明是否已保存，以及重新打开后看到的内容。 / If it affects a manuscript, say whether it was saved and what you saw after reopening it.
     validations:
       required: true
 
   - type: textarea
     id: error
     attributes:
-      label: Error text / logs
-      description: Red error in the panel, DSH console output, or logs under `%USERPROFILE%\.dsh\profiles\<profile>\`.
+      label: 报错或日志 / Error text or logs
+      description: 如有报错，请粘贴面板或 DSH 控制台的完整错误文本，并移除敏感信息。 / If available, paste the full error from the panel or DSH console and remove sensitive details.
       render: text
     validations:
       required: false
@@ -58,33 +60,33 @@ body:
   - type: dropdown
     id: platform
     attributes:
-      label: Installation
+      label: 使用方式 / Installation
       options:
-        - DSH Desktop app (DeepSeek Harness)
-        - DSH Web (`dsh web`)
-        - yanfield-dev profile (local source link)
-        - Not sure
+        - DSH 桌面应用 / DSH desktop app
+        - DSH 网页版 / DSH web (dsh web)
+        - 本地源码开发环境 / Local source setup (yanfield-dev)
+        - 不确定 / Not sure
     validations:
       required: true
 
   - type: dropdown
     id: os
     attributes:
-      label: Operating system
+      label: 操作系统 / Operating system
       options:
         - Windows 11
         - Windows 10
         - macOS
         - Linux
-        - Other
+        - 其他 / Other
     validations:
       required: true
 
   - type: input
     id: dsh-version
     attributes:
-      label: DSH version
-      description: Settings → About, or the version on the start page.
+      label: DSH 版本 / DSH version
+      description: 可在「设置 → 关于」或启动页查看。 / See Settings → About or the start page.
       placeholder: 0.3.x
     validations:
       required: true
@@ -92,31 +94,31 @@ body:
   - type: input
     id: plugin-version
     attributes:
-      label: Yanfield version / build time
-      description: Yanfield → Settings → About → the "Build" line, or `version` in `package.json`.
-      placeholder: "2026-11-12T11:59:00Z"
+      label: 砚田版本或构建时间 / Yanfield version or build time
+      description: 可在「砚田 → 设置 → 关于」或插件列表中查看。 / See Yanfield → Settings → About or the plugin list.
+      placeholder: "0.3.1"
     validations:
       required: true
 
   - type: dropdown
     id: model-route
     attributes:
-      label: Model route (required for AI issues)
-      description: Settings → Model services, on the DeepSeek Harness card.
+      label: 模型服务 / Model service
+      description: 可在「设置 → 模型服务」查看。 / See Settings → Model services.
       options:
-        - DeepSeek account sign-in (uses the account already signed in to DSH)
-        - Official DeepSeek API key
-        - Custom DSH model (including local models)
-        - Offline demo mode
-        - Not configured / not sure
-        - Not AI-related
+        - DeepSeek 账号登录 / DeepSeek account sign-in
+        - DeepSeek 官方 API Key / Official DeepSeek API key
+        - DSH 自定义模型（含本地模型） / Custom DSH model (including local models)
+        - 离线演示 / Offline demo mode
+        - 未配置或不确定 / Not configured or unsure
+        - 与 AI 无关 / Not AI-related
     validations:
       required: true
 
   - type: input
     id: model
     attributes:
-      label: Model
+      label: 模型名称 / Model name
       placeholder: deepseek-flash / deepseek-v4-pro
     validations:
       required: false
@@ -124,26 +126,26 @@ body:
   - type: textarea
     id: screenshots
     attributes:
-      label: Screenshots / recording (optional)
-      description: Drag images in. Make sure the interface and the error are readable.
+      label: 截图或录屏 / Screenshots or recordings
+      description: 可直接拖入文件。请确保画面清楚且没有私人内容。 / Drag files here. Keep the interface readable and remove private content.
     validations:
       required: false
 
   - type: checkboxes
     id: tried
     attributes:
-      label: What you already tried
+      label: 已尝试的操作 / What you tried
       options:
-        - label: Quit DSH completely and reopened it (not just a page refresh)
-        - label: Reinstalled the latest build (`node scripts/reinstall.mjs`)
-        - label: Checked docs/en/faq.md and searched existing issues
-        - label: Tried another model, or reproduced in a blank novel
-        - label: None of the above
+        - label: 完全退出并重新打开 DSH / Quit and reopened DSH
+        - label: 重新安装最新版本 / Reinstalled the latest version
+        - label: 查阅常见问题和已有 Issue / Checked the FAQ and existing issues
+        - label: 更换模型或用空白作品复现 / Tried another model or reproduced it in a blank book
+        - label: 以上都没试过 / None of the above
 
   - type: checkboxes
     id: privacy
     attributes:
-      label: Privacy check
+      label: 隐私检查 / Privacy check
       options:
-        - label: I removed API keys, manuscript text, and personal paths
+        - label: 我已从正文、日志和附件中移除密钥、私人书稿、账号信息和本机路径。 / I removed API keys, private manuscripts, account details, and local paths from the report, logs, and attachments.
           required: true

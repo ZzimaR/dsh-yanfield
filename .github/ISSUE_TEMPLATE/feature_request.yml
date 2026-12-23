@@ -1,79 +1,80 @@
-name: ✨ Feature request
-description: Suggest a feature, improvement, or product idea
+name: ✨ 功能建议 / Feature request
+description: 分享写作中遇到的困难和想要的改进。 / Tell us what gets in the way of your writing and what would help.
 title: "[Feature] "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Start with the step where you get stuck, then describe the interaction you want. That is easier to evaluate than "add a button".
+        可用中文或英文填写。欢迎先查阅[功能手册](https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/features.md)和已有 Issue。如需举例，请使用虚构片段。
+        You can fill out this form in Chinese or English. Check the [feature guide](https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/features.md) and existing issues first. Use fictional excerpts in examples.
 
   - type: textarea
     id: problem
     attributes:
-      label: Problem to solve
-      description: Which writing workflow feels awkward? How do you work around it today?
-      placeholder: In book two the character relationships shift a lot, and AI continuation still writes states that no longer exist.
+      label: 想解决的问题 / Problem to solve
+      description: 写作过程中哪一步遇到了困难？ / What were you trying to do when you ran into difficulty?
+      placeholder: 第二卷的人物关系已经变了，续写时 AI 仍沿用第一卷的设定。 / Character relationships change in volume two, but AI continuation still uses the relationships from volume one.
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: Your idea
-      description: How should Yanfield behave? Describe the interaction; it does not have to be a technical design.
+      label: 希望怎样改进 / Proposed improvement
+      description: 说说你想在哪里进行什么操作，以及希望看到什么结果。 / Describe where you would take an action and what result you would expect.
+      placeholder: 在人物卡上按章节查看关系变化。 / View relationship changes by chapter on a character card.
     validations:
       required: true
 
   - type: textarea
     id: workaround
     attributes:
-      label: Current workaround
-      description: Manual context, another tool, or just living with it — all help us judge priority.
+      label: 目前的处理方式 / Current workaround
+      description: 可以描述手动步骤、用到的其他工具，或仍未解决的地方。 / Describe any manual steps, other tools you use, or where you are still stuck.
     validations:
       required: false
 
   - type: dropdown
     id: area
     attributes:
-      label: Area
+      label: 涉及的功能 / Feature area
       multiple: true
       options:
-        - Writing desk (prose editing / review / formatting)
-        - Story and chapter outlines
-        - Characters / world / foreshadowing / archives
-        - AI assistant (chat / revisions / task cards)
-        - Library and overview
-        - Settings (models / prompts / appearance / data)
-        - Import and export
-        - Installation, builds, and compatibility
-        - Documentation
-        - Other
+        - 写作台（正文编辑、审阅、排版） / Writing desk (editing, review, formatting)
+        - 总纲、卷纲和章纲 / Story, volume, and chapter outlines
+        - 角色、世界观、伏笔和故事档案 / Characters, worldbuilding, foreshadowing, and story archives
+        - AI 助手（对话、改稿、任务卡） / AI assistant (chat, revisions, task cards)
+        - 书架和作品概览 / Library and book overview
+        - 设置（模型、提示词、外观、数据） / Settings (models, prompts, appearance, data)
+        - 导入和导出 / Import and export
+        - 安装、构建和兼容性 / Installation, builds, and compatibility
+        - 文档 / Documentation
+        - 其他 / Other
     validations:
       required: true
 
   - type: textarea
     id: ai-cost
     attributes:
-      label: Does this affect AI cost?
-      description: If the idea adds model calls, roughly how many, and is it worth it?
-      placeholder: Diff locally before review, and call the model once after confirmation.
+      label: AI 用量和费用 / AI usage and cost
+      description: 如果需要额外调用模型，你愿意在哪些场景使用？ / If this would add model calls, when would you want to use it?
     validations:
       required: false
 
   - type: dropdown
     id: pr
     attributes:
-      label: Would you submit a PR?
+      label: 你愿意提交 PR 吗？ / Would you submit a PR?
       options:
-        - Yes (I will outline the approach following docs/en/development.md first)
-        - Feedback only
-        - Not sure
+        - 愿意提交 PR / Yes
+        - 只想提供建议 / Feedback only
+        - 暂不确定 / Not sure
     validations:
       required: true
 
   - type: markdown
     attributes:
       value: |
-        > New dependencies, storage changes, and AI protocol changes should be discussed in an issue first, so a PR does not go to waste.
-        > See the [feature guide](https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/features.md) before filing.
+        涉及新增依赖、存储方式或 AI 协议变更时，请先在 Issue 中讨论。详见[开发指南](https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/development.md)。
+        Discuss new dependencies, storage changes, and AI protocol changes in an issue first. See the [development guide](https://github.com/ZzimaR/dsh-yanfield/blob/main/docs/en/development.md).
