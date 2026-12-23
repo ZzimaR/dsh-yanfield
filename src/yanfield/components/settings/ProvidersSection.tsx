@@ -1,5 +1,6 @@
 "use client";
 
+import { AdvancedOptions } from "./AdvancedOptions"
 import * as React from "react";
 import { ChevronDown, Pencil, Plus, RefreshCw, Server, Trash, TriangleAlert, Zap } from "lucide-react";
 import {
@@ -155,6 +156,8 @@ export function ProvidersSection({ settings, update }: ProvidersSectionProps) {
   const modelProviders = items.filter(
     (provider) => provider.models.length > 0 && ((provider.enabled && provider.available !== false) || provider.id === defaultSelection?.providerId),
   );
+  const writer = modelProviders.find(p => p.id === settings?.writerModel?.providerId && p.enabled && p.available !== false)
+    ?.models.find(m => m.id === settings?.writerModel?.model)
   const currentProvider = items.find((provider) => provider.id === defaultSelection?.providerId);
   const currentModel = currentProvider?.models.find((model) => model.id === defaultSelection?.model);
   const currentContextWindow = currentModel?.contextWindow;
@@ -230,24 +233,27 @@ export function ProvidersSection({ settings, update }: ProvidersSectionProps) {
                 aria-hidden
               />
             </div>
-            <label className="mt-3 block text-xs text-ink-2">
-              {tr("写手模型")}
-              <select className="mt-1 block w-full min-w-0 rounded-md border border-line bg-surface p-2 text-ink"
-                value={settings?.writerModel ? settings.writerModel.providerId + MODEL_SEP + settings.writerModel.model : ""}
-                onChange={event => {
-                  const value = event.target.value
-                  const at = value.indexOf(MODEL_SEP)
-                  update({ writerModel: at < 0 ? null : { providerId: value.slice(0, at), model: value.slice(at + MODEL_SEP.length) } })
-                }}>
-                <option value="">{tr("跟随默认模型")}</option>
-                {settings?.writerModel && !modelProviders.some(p => p.id === settings.writerModel?.providerId && p.models.some(m => m.id === settings.writerModel?.model)) &&
-                  <option disabled value={settings.writerModel.providerId + MODEL_SEP + settings.writerModel.model}>{tr("写手模型不可用")}</option>}
-                {modelProviders.filter(p => p.kind !== "demo").map(p =>
-                  <optgroup key={p.id} label={tr(p.name)} disabled={!p.enabled || p.available === false}>
-                    {p.models.map(m => <option key={m.id} value={p.id + MODEL_SEP + m.id}>{m.label}</option>)}
-                  </optgroup>)}
-              </select>
-            </label>
+            <AdvancedOptions section="writer" label={tr("高级设置 · 写手模型")}
+              summary={settings?.writerModel ? writer?.label ?? tr("写手模型不可用") : tr("跟随默认模型")}>
+              <label className="mt-3 block text-xs text-ink-2">
+                {tr("写手模型")}
+                <select className="mt-1 block w-full min-w-0 rounded-md border border-line bg-surface p-2 text-ink"
+                  value={settings?.writerModel ? settings.writerModel.providerId + MODEL_SEP + settings.writerModel.model : ""}
+                  onChange={event => {
+                    const value = event.target.value
+                    const at = value.indexOf(MODEL_SEP)
+                    update({ writerModel: at < 0 ? null : { providerId: value.slice(0, at), model: value.slice(at + MODEL_SEP.length) } })
+                  }}>
+                  <option value="">{tr("跟随默认模型")}</option>
+                  {settings?.writerModel && !modelProviders.some(p => p.id === settings.writerModel?.providerId && p.models.some(m => m.id === settings.writerModel?.model)) &&
+                    <option disabled value={settings.writerModel.providerId + MODEL_SEP + settings.writerModel.model}>{tr("写手模型不可用")}</option>}
+                  {modelProviders.filter(p => p.kind !== "demo").map(p =>
+                    <optgroup key={p.id} label={tr(p.name)} disabled={!p.enabled || p.available === false}>
+                      {p.models.map(m => <option key={m.id} value={p.id + MODEL_SEP + m.id}>{m.label}</option>)}
+                    </optgroup>)}
+                </select>
+              </label>
+            </AdvancedOptions>
             <p className="mt-1.5 text-[10.5px] leading-5 text-ink-3">
               {currentProvider && currentModel
                 ? `${tr("当前：{provider} · {model}", { provider: tr(currentProvider.name), model: currentModel.label })}${

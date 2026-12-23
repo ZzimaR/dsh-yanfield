@@ -5,6 +5,12 @@ import type { TranslateValue } from "../core"
  * key 是中文原文；英文缺失时回退到 key。
  */
 export const settings: Record<string, TranslateValue> = {
+  "高级设置 · 写手模型": "Advanced \u00b7 Writing model",
+  "高级设置 · 上下文与输出": "Advanced \u00b7 Context and output",
+  "高级设置 · 页边距与行宽": "Advanced \u00b7 Margins and line width",
+  "上下文 {budget} · 输出 {output}": "Context {budget} \u00b7 Output {output}",
+  "边距 {x} × {y} · 行宽 {width}": "Margins {x} \u00d7 {y} \u00b7 Width {width}",
+
   "大": "Large",
   "特大": "Extra large",
   "专属编辑": "Personal editor",

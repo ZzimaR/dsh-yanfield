@@ -34,6 +34,7 @@ export interface ChapterEditorPosition {
 }
 
 interface EditorCanvasProps {
+  onFindCodex: (text: string) => void
   readOnly: boolean;
   chapterId: string | null;
   chapterPositions?: Map<string, ChapterEditorPosition>;
@@ -510,7 +511,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
         />
       ) : null}
 
-      <SelectionToolbar editor={editor} selection={selection} onAskAi={onAskAi} />
+      <SelectionToolbar onFindCodex={props.onFindCodex} editor={editor} selection={selection} onAskAi={onAskAi} />
     </div>
   );
 }

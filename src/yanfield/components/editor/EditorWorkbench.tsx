@@ -35,6 +35,7 @@ import { ChapterHistory } from "./ChapterHistory";
 import { AuditNavigation, useAuditNavigation } from "@/components/ai/AuditReport"
 import { AuditDialog } from "./AuditDialog"
 import type { OutlineTarget } from "@/lib/editor/passage"
+import type { BookHit } from "@/lib/editor/passage"
 import { BookSearch, type SearchPosition } from "./BookSearch"
 import { usePassageNavigation } from "./usePassageNavigation"
 import { CommandPalette } from "./CommandPalette";
@@ -83,8 +84,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   const [tab, setTab] = useLocalStorageState<EditorLeftTab>(`yanfield:editor:tab:${novelId}`, "toc");
   const [leftOpen, setLeftOpen] = useLocalStorageState<boolean>("yanfield:editor:left-open", true);
-  const [rightOpen, setRightOpen] = useLocalStorageState<boolean>("yanfield:editor:right-open", true);
+  const [savedRight, setSavedRight] = useLocalStorageState<boolean>("yanfield:editor:right-open", true);
   const [immersive, setImmersive] = useLocalStorageState<boolean>("yanfield:editor:immersive", false);
+  const [focusRight, setFocusRight] = React.useState(false)
+  const rightOpen = immersive ? focusRight : savedRight
+  const setRightOpen = immersive ? setFocusRight : setSavedRight
   /** 记住上次打开的章节（换作品时用新 key，互不干扰） */
   const [chapterId, setChapterId] = useLocalStorageState<string | null>(
     `yanfield:editor:chapter:${novelId}`,
@@ -136,6 +140,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const [auditOpen, setAuditOpen] = React.useState(false)
   const [outlineTarget, setOutlineTarget] = React.useState<OutlineTarget>()
   const [searchPosition, setSearchPosition] = React.useState<SearchPosition>()
+  const [codexLookup, setCodexLookup] = React.useState<{ text: string }>()
+  const [proseLookup, setProseLookup] = React.useState<{ text: string; index: number }>()
   const [searchOpen, setSearchOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false);
 
@@ -457,12 +463,16 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     editor?.commands.setContent(saved.content || "<p></p>", { emitUpdate: false });
   }, [adoptSaved, actions, editor, hasUnsavedNow]);
   const passage = usePassageNavigation(editor, chapterId, selectChapter, flush, closeRightDrawer)
-  const openSearch = React.useCallback(async () => {
+  const openSearch = React.useCallback(async (resume = false) => {
     try {
       await flush()
+      if (!resume && proseLookup) {
+        setProseLookup(undefined)
+        setSearchPosition(undefined)
+      }
       setSearchOpen(true)
     } catch { toast({ title: tr("保存失败"), tone: "error" }) }
-  }, [flush, tr, toast])
+  }, [flush, tr, toast, proseLookup])
   const bridge = React.useMemo(() => rawBridge ? {
     ...rawBridge, openPassage: passage.openPassage, chapterIds, getChapterId:()=>chapterId, flush,
     setReadOnly,
@@ -642,8 +652,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   /* ---------------- 三栏 / 沉浸 ---------------- */
 
-  const leftPanel = useResizePanel(288, { min: 240, max: 320, side: "left" });
-  const rightPanel = useResizePanel(384, { min: 320, max: 480, side: "right" });
+  const leftPanel = useResizePanel(288, { min: 240, max: Math.min(320, Math.floor(panelWidth * 0.28)), side: "left" });
+  const rightPanel = useResizePanel(384, { min: 320, max: Math.min(480, Math.floor(panelWidth * 0.38)), side: "right" });
 
   /** 左栏：桌面折叠/展开内联栏；窄屏切换抽屉 */
   const toggleLeft = React.useCallback(() => {
@@ -656,15 +666,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
     else setOpenDrawer(current => current === "right" ? null : "right");
   }, [isWide, setRightOpen]);
   const toggleImmersive = React.useCallback(() => {
-    setImmersive((prev) => {
-      const next = !prev;
-      if (next) {
-        setRightOpen(false);
-        setOpenDrawer(null);
-      }
-      return next;
-    });
-  }, [setImmersive, setRightOpen]);
+    setFocusRight(false)
+    setOpenDrawer(null)
+    setImmersive(prev => !prev)
+  }, [setImmersive])
   const exitImmersive = React.useCallback(() => setImmersive(false), [setImmersive]);
 
   /** AI 面板在当前断点下是否可见 */
@@ -824,7 +829,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       window.removeEventListener("yanfield:editor-panel", openPanel);
       window.removeEventListener("yanfield:hand-off", openAi);
     };
-  }, [isWide, openLeftTab]);
+  }, [isWide, openLeftTab, setRightOpen]);
 
   /* ---------------- 渲染 ---------------- */
 
@@ -847,6 +852,25 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const leftInlineVisible = isDesktop && leftOpen && !immersive;
   const showRightInline = isWide && rightOpen;
 
+  // Keep normal search mounted so a card lookup does not replace its filters or page.
+  const searchProps = {
+    novelId, chapters, volumes: tree?.volumes ?? [], onMinimize: setSearchPosition,
+    onClose: () => setSearchOpen(false),
+    onOpen: (hit: BookHit) => {
+      setSearchOpen(false)
+      if (hit.source) return void passage.openPassage(hit.source)
+      if (hit.outline) {
+        setOutlineTarget(hit.outline)
+        return openLeftTab("outline")
+      }
+      if (hit.kind === "archive") {
+        if (hit.chapterId) void selectChapter(hit.chapterId).then(ok => { if (ok) openLeftTab("archives") })
+        else openLeftTab("archives")
+        return
+      }
+      window.dispatchEvent(new CustomEvent("yanfield:agent-navigate", { detail: { novelId, kind: hit.kind, id: hit.id } }))
+    },
+  }
   /** 打开目录（桌面展开内联栏 / 窄屏打开抽屉），并切到目录页签 */
   const openToc = () => { setImmersive(false); openLeftTab("toc"); };
 
@@ -891,7 +915,15 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             onSave={saveChapter}
             canSave={Boolean(activeDraft) && !activeRecovery}
             onAudit={() => setAuditOpen(true)}
-            onBookSearch={openSearch}
+            onBookSearch={() => void openSearch()}
+            onResetLayout={() => {
+              leftPanel.reset()
+              rightPanel.reset()
+              setLeftOpen(true)
+              setSavedRight(true)
+              setOpenDrawer(null)
+              toast({ title: tr("已恢复默认面板布局") })
+            }}
             onOpenHistory={chapterId && activeDraft && !activeRecovery && !reviewTarget ? () => setHistoryChapterId(chapterId) : undefined}
             backLabel={back.label}
             onToggleLeft={toggleLeft}
@@ -909,7 +941,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
         <div className="relative flex min-h-0 flex-1">
           <aside
-            style={{ width: Math.min(leftPanel.width, panelWidth * 0.28) }}
+            style={{ width: leftPanel.width }}
             className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
             aria-label={tr("目录、章纲、设定与档案")}
           >
@@ -920,8 +952,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
               role="separator"
               aria-orientation="vertical"
               aria-label={tr("拖拽调整左栏宽度")}
-              onPointerDown={leftPanel.onPointerDown}
-              className="w-1 shrink-0 cursor-col-resize border-r border-line bg-surface-2/40 transition-colors duration-150 hover:bg-accent-soft"
+              {...leftPanel.handle} title={tr("拖动调宽，双击恢复默认宽度")}
+              className="w-1 shrink-0 touch-none cursor-col-resize focus-visible:bg-accent border-r border-line bg-surface-2/40 transition-colors duration-150 hover:bg-accent-soft"
             />
           ) : null}
 
@@ -932,7 +964,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 {tr("返回检查报告")}
                 <span className="tabular-nums">{audit.finding} / {audit.count} ↑</span>
               </Button>}
-              {searchPosition && <Button size="sm" variant="secondary" className="mr-auto min-w-0 max-w-full text-accent" onClick={openSearch}>
+              {searchPosition && <Button size="sm" variant="secondary" className="mr-auto min-w-0 max-w-full text-accent" onClick={() => void openSearch(true)}>
                 <span className="truncate">{tr("搜索结果 · {query}", { query: searchPosition.query })}</span>
                 <span className="shrink-0 tabular-nums">{searchPosition.index} / {searchPosition.total} ↑</span>
               </Button>}
@@ -986,6 +1018,11 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
               </div>
             ) : chapter && activeDraft ? (
               <EditorCanvas
+                onFindCodex={text => {
+                  setImmersive(false)
+                  setCodexLookup({ text })
+                  openLeftTab("codex")
+                }}
                 key={chapter.id}
                 chapterId={chapter.id}
                 chapterPositions={chapterPositions.current}
@@ -1061,13 +1098,13 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
           </main>
 
           {/* 右栏：AI 协作（仅 ≥1024 内联，窄屏走抽屉） */}
-          {showRightInline ? <div role="separator" aria-orientation="vertical" aria-label={tr("拖拽调整右栏宽度")} onPointerDown={rightPanel.onPointerDown} className="w-1 shrink-0 cursor-col-resize border-l border-line bg-surface-2/40 hover:bg-accent-soft" /> : null}
+          {showRightInline ? <div role="separator" aria-orientation="vertical" aria-label={tr("拖拽调整右栏宽度")} {...rightPanel.handle} title={tr("拖动调宽，双击恢复默认宽度")} className="w-1 shrink-0 touch-none cursor-col-resize focus-visible:bg-accent border-l border-line bg-surface-2/40 hover:bg-accent-soft" /> : null}
           {!isWide && rightDrawerPresent ? <button type="button" {...rightDrawerMotion} aria-label={tr("关闭助手遮罩")} className="yf-backdrop-motion absolute inset-0 z-40 bg-black/30" onClick={closeRightDrawer} /> : null}
           {/* Keep one panel mounted across collapse, immersion and responsive layouts. */}
           <aside
             ref={rightDrawerRef}
             {...(!isWide ? rightDrawerMotion : {})}
-            style={{ width: isWide ? Math.min(rightPanel.width, panelWidth * 0.38) : 440, maxWidth: "100%" }}
+            style={{ width: isWide ? rightPanel.width : 440, maxWidth: "100%" }}
             className={cn("min-h-0 min-w-0 shrink-0 overflow-hidden bg-surface", isWide ? (showRightInline ? "flex" : "hidden") : (rightDrawerPresent ? "yf-drawer-motion absolute inset-y-0 right-0 z-50 flex shadow-float" : "hidden"))}
             aria-label={tr("AI 协作面板")}
             role={!isWide&&drawerRightOpen?"dialog":undefined}
@@ -1082,6 +1119,18 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         </Sheet>
         {leftPanelMount ? createPortal(
           <LeftPanel
+            codexLookup={codexLookup}
+            onFindProse={async title => {
+              try {
+                await flush()
+                closeLeftDrawer()
+                setSearchPosition(undefined)
+                setProseLookup(prev => ({ text: title.trim().slice(0, 160), index: (prev?.index ?? 0) + 1 }))
+                setSearchOpen(true)
+              } catch {
+                toast({ title: tr("保存失败"), tone: "error" })
+              }
+            }}
             outlineTarget={outlineTarget}
             onOutlineOpened={() => setOutlineTarget(undefined)}
             novelId={novelId}
@@ -1116,21 +1165,9 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         />}
         {auditOpen && <AuditDialog novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []} current={chapterId}
           price={settings?.aiPricing} onClose={() => setAuditOpen(false)} />}
-        <BookSearch key={novelId} onMinimize={setSearchPosition} open={searchOpen} novelId={novelId} chapters={chapters} volumes={tree?.volumes ?? []}
-          onClose={() => setSearchOpen(false)} onOpen={hit => {
-            setSearchOpen(false)
-            if (hit.source) return void passage.openPassage(hit.source)
-            if (hit.outline) {
-              setOutlineTarget(hit.outline)
-              return openLeftTab("outline")
-            }
-            if (hit.kind === "archive") {
-              if (hit.chapterId) void selectChapter(hit.chapterId).then(ok => { if (ok) openLeftTab("archives") })
-              else openLeftTab("archives")
-              return
-            }
-            window.dispatchEvent(new CustomEvent("yanfield:agent-navigate", { detail: { novelId, kind: hit.kind, id: hit.id } }))
-          }} />
+        <BookSearch key={novelId} {...searchProps} open={searchOpen && !proseLookup} />
+        {proseLookup && <BookSearch key={novelId + ":" + proseLookup.index} {...searchProps}
+          initialProseQuery={proseLookup.text} open={searchOpen} />}
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}

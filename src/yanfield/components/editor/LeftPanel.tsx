@@ -19,6 +19,8 @@ function isEditorLeftTab(value: unknown): value is EditorLeftTab {
 }
 
 interface LeftPanelProps extends OutlineNavigation {
+  codexLookup?: { text: string }
+  onFindProse: (title: string) => void
   novelId: string;
   tree: NovelTree | null;
   loading: boolean;
@@ -41,6 +43,7 @@ export const LeftPanel = React.memo(function LeftPanel({
   onTabChange,
   actions,
   onSelectChapter,
+  codexLookup, onFindProse,
   outlineTarget, onOutlineOpened,
 }: LeftPanelProps) {
   const tr = useT();
@@ -117,7 +120,7 @@ export const LeftPanel = React.memo(function LeftPanel({
         ) : null}
         {visited.has("codex") ? (
           <div className={tab === "codex" ? "h-full min-h-0" : "hidden"}>
-            <CodexPanel novelId={novelId} />
+            <CodexPanel novelId={novelId} lookup={codexLookup} onFindProse={onFindProse} />
           </div>
         ) : null}
         {visited.has("archives") ? (

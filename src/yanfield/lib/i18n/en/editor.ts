@@ -2,6 +2,13 @@ import type { TranslateValue } from "../core"
 
 /** editor copy: writing desk chrome, chapter tree, outline, codex, archives, review. */
 export const editor: Record<string, TranslateValue> = {
+  "恢复默认面板布局": "Reset panel layout",
+  "已恢复默认面板布局": "Panel layout reset",
+  "拖动调宽，双击恢复默认宽度": "Drag to resize or double-click to reset",
+  "查找相关设定": "Find in codex",
+  "在正文中查找「{title}」": "Find \u201c{title}\u201d in manuscript",
+  "清空设定搜索": "Clear codex search",
+
   "创建第一章": "Create first chapter",
   "起个章名，就可以开始写了。": "Give your chapter a title to start writing.",
   "将加入「{volume}」，章号自动生成。": "Your chapter will be added to \u201c{volume}\u201d and numbered automatically.",

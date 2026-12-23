@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bold, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
+import { BookOpen, Bold, Copy, Highlighter, Italic, Sparkles } from "lucide-react";
 import type { Editor } from "@tiptap/react";
 import { onAnchorScroll } from "@/lib/ui/anchor-position";
 import { cn } from "@/lib/ui/cn";
@@ -11,6 +11,7 @@ import { useT } from "@/lib/i18n";
 interface SelectionToolbarProps {
   editor: Editor | null;
   selection: SelectionInfo;
+  onFindCodex: (text: string) => void
   onAskAi: () => void;
 }
 
@@ -28,7 +29,7 @@ const ACTION_CLASS =
  * 选中文字时浮出的迷你工具条：加粗 / 斜体 / 高亮 / 复制 / 问 AI。
  * 用 mousedown + preventDefault 保住选区，避免点击工具条时选区丢失。
  */
-export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolbarProps) {
+export function SelectionToolbar({ editor, selection, onAskAi, onFindCodex }: SelectionToolbarProps) {
   const tr = useT();
   const [position, setPosition] = React.useState<ToolbarPosition | null>(null);
 
@@ -123,6 +124,13 @@ export function SelectionToolbar({ editor, selection, onAskAi }: SelectionToolba
       >
         <Copy className="size-3.5" aria-hidden />
       </button>
+      {selection.text.trim() && selection.text.trim().length <= 160 && <button
+        type="button" className={ACTION_CLASS}
+        title={tr("查找相关设定")} aria-label={tr("查找相关设定")}
+        onMouseDown={event => event.preventDefault()}
+        onClick={() => { setPosition(null); onFindCodex(selection.text.trim()) }}>
+        <BookOpen className="size-3.5" aria-hidden />
+      </button>}
       <button
         type="button"
         className={cn(ACTION_CLASS, "text-accent")}

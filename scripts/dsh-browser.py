@@ -96,6 +96,11 @@ def check(browser, url, locale, width):
     def click(cn, en):
         role("button", cn, en).click()
 
+    def capture(label):
+        if os.environ.get("YANFIELD_QA_IMAGES"):
+            page.wait_for_timeout(350)
+            page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-{label}.png"))
+
     def shelf():
         click("砚田", "Yanfield")
         role("heading", "我的书架", "My library").wait_for()
@@ -115,6 +120,25 @@ def check(browser, url, locale, width):
                    ("编辑器", "Editor"), ("外观", "Appearance"), ("数据", "Data"), ("关于", "About")]:
         click(cn, en)
         assert role("button", cn, en).get_attribute("aria-current") == "page"
+        advanced = {
+            "Model services": ("高级设置 · 写手模型", "Advanced · Writing model", "writer"),
+            "AI & context": ("高级设置 · 上下文与输出", "Advanced · Context and output", "context"),
+            "Editor": ("高级设置 · 页边距与行宽", "Advanced · Margins and line width", "layout"),
+        }
+        if en in advanced:
+            label, english, section = advanced[en]
+            toggle = role("button", label, english)
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            toggle.scroll_into_view_if_needed()
+            capture(section + "-closed")
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            toggle.evaluate("el => el.scrollIntoView({block:'start'})")
+            capture(section + "-open")
+            click("数据", "Data")
+            click(cn, en)
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            toggle.click()
         if not zh and en in ("Appearance", "Agent"):
             settings = page.get_by_role("dialog").last
             expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
@@ -155,11 +179,6 @@ def check(browser, url, locale, width):
     dialog.get_by_role("textbox").last.fill("第一卷 归航")
     click("创建作品", "Create book")
     page.get_by_text(title, exact=True).first.wait_for()
-    def capture(label):
-        if os.environ.get("YANFIELD_QA_IMAGES"):
-            page.wait_for_timeout(350)
-            page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-{label}.png"))
-
     first = role("link", "创建第一章", "Create first chapter")
     first.wait_for()
     role("link", "写第一章", "Write chapter one").wait_for()
@@ -175,7 +194,12 @@ def check(browser, url, locale, width):
     capture("empty")
     start.click()
     dialog.get_by_role("textbox").first.fill("潮痕")
-    dialog.get_by_role("textbox").first.press("Enter")
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/yanfield/api/chapters" and r.request.method == "POST") as created:
+        dialog.get_by_role("textbox").first.press("Enter")
+    novel_id = created.value.json()["novelId"]
+    location = page.request.post(url.split("?")[0] + "yanfield/api/locations",
+                                 data={"novelId": novel_id, "name": "渡船", "kind": "town", "summary": "归航"})
+    assert location.ok
     prose = page.locator(".ProseMirror").first
     prose.click()
     sentence = "渡船靠岸时，信封上的潮痕已经漫过了落款。"
@@ -313,6 +337,59 @@ def check(browser, url, locale, width):
     page.set_viewport_size(viewport)
     page.keyboard.press("Escape")
     page.get_by_role("dialog").first.wait_for(state="hidden")
+    prose.click()
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Shift+ArrowRight")
+    lookup = role("button", "查找相关设定", "Find in codex")
+    lookup.wait_for()
+    capture("selection-link")
+    lookup.click()
+    codex = role("textbox", "搜索设定", "Search codex")
+    expect(codex).to_have_value("渡船")
+    locate = role("button", "在正文中查找「渡船」", "Find “渡船” in manuscript")
+    locate.wait_for()
+    capture("codex-link")
+    locate.click()
+    expect(search).to_have_value("渡船")
+    hit = page.locator("button").filter(has=page.locator("mark")).first
+    hit.wait_for()
+    expect(page.get_by_role("dialog").last.locator("mark")).to_have_count(1)
+    capture("prose-results")
+    hit.click()
+    expect(page.locator(".yf-find-active").first).to_have_text("渡船")
+    capture("prose-highlight")
+    click("返回阅读位置", "Back to reading")
+    page.keyboard.press("Control+Shift+f")
+    expect(search).to_have_value("潮痕")
+    expect(page.get_by_role("dialog").last).to_contain_text("全部资料类型" if zh else "All material types")
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").first.wait_for(state="hidden")
+    click("清空设定搜索", "Clear codex search")
+    expect(codex).to_have_value("")
+    expect(prose).to_have_text(sentence)
+    print(locale, width, "codex round trip and unchanged manuscript OK", flush=True)
+
+    left = role("separator", "拖拽调整左栏宽度", "Drag to resize the left panel")
+    right = role("separator", "拖拽调整右栏宽度", "Drag to resize the right panel")
+    if width >= 1400:
+        for grip, delta in [(left, -32), (right, -32)]:
+            box = grip.bounding_box()
+            page.mouse.move(box["x"] + 2, box["y"] + 120)
+            page.mouse.down()
+            page.mouse.move(box["x"] + delta + 2, box["y"] + 120, steps=4)
+            page.mouse.up()
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        right.press("ArrowLeft")
+        expect(right).to_have_attribute("aria-valuenow", "424")
+        right.press("ArrowRight")
+        page.set_viewport_size({"width": 860, "height": 900})
+        expect(right).to_be_hidden()
+        page.set_viewport_size({"width": width, "height": 900})
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        capture("resized")
     for cn, en in [("章纲", "Outline"), ("设定", "Codex"), ("档案", "Archives")]:
         role("tab", cn, en).click()
         assert role("tab", cn, en).get_attribute("aria-selected") == "true"
@@ -326,6 +403,23 @@ def check(browser, url, locale, width):
     if role("link", "打开编辑器", "Open editor").is_visible():
         role("link", "打开编辑器", "Open editor").click()
     page.get_by_text(sentence, exact=True).first.wait_for()
+    if width >= 1400:
+        expect(left).to_have_attribute("aria-valuenow", "256")
+        expect(right).to_have_attribute("aria-valuenow", "416")
+        capture("restored")
+        click("更多操作", "More actions")
+        reset = role("menuitem", "恢复默认面板布局", "Reset panel layout")
+        reset.wait_for()
+        capture("reset-menu")
+        reset.click()
+        expect(left).to_have_attribute("aria-valuenow", "288")
+        expect(right).to_have_attribute("aria-valuenow", "384")
+        capture("reset")
+        left.press("ArrowLeft")
+        expect(left).to_have_attribute("aria-valuenow", "280")
+        left.dblclick()
+        expect(left).to_have_attribute("aria-valuenow", "288")
+        print(locale, width, "resize, reload and reset OK", flush=True)
     assert not errors, errors
     print(locale, width, "settings, backup preview, search, version restore and reopen OK", flush=True)
     if zh:
@@ -334,6 +428,8 @@ def check(browser, url, locale, width):
         role("button", "沉浸模式", "Immersive mode").wait_for(state="hidden")
         page.keyboard.press("Escape")
         role("button", "沉浸模式", "Immersive mode").wait_for()
+        if width >= 1400:
+            expect(right).to_be_visible()
         click("新建卷", "New volume")
         dialog.get_by_role("textbox").first.fill("归港")
         dialog.get_by_role("textbox").first.press("Enter")

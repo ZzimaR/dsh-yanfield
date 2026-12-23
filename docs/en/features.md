@@ -2,6 +2,12 @@
 
 Everything the Yanfield plugin can do, by area. The interface follows the Harness language (English or Chinese); this guide uses the English labels.
 
+## Writing desk shortcuts
+
+- Drag a divider to resize a panel. Widths and visibility are remembered locally. Narrow windows temporarily limit widths. Focus the divider and use the arrow keys to adjust it, or double-click or press Enter to reset one width. **More actions → Reset panel layout** restores both widths and shows both panels when space permits. Leaving immersive mode restores the previous AI panel state.
+- Select a name or phrase of up to 160 characters and choose **Find in codex**. The codex filters entries, including character aliases. The book icon beside an entry searches the manuscript for its exact title, using the first 160 characters for longer titles. Open a result to highlight the passage and use **Back to reading** to return. No model is called.
+- In Settings, writing model, context and output, and margins and line width have separate **Advanced** sections. Each shows a summary and remembers its expanded state locally. Task spending limits stay visible.
+
 ## 1. Shelf
 
 - Novel cards: cover color (eight presets), status (draft / serializing / finished), genre, volume and chapter counts, word count, last updated.
