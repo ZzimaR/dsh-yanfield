@@ -16,7 +16,7 @@ import {
   type Row,
 } from "./db";
 import { chatTitleFromMessage, isDefaultChatTitle } from "./chat-title";
-import { builtinAiPricing } from "./ai/deepseek-pricing";
+import { officialDeepSeekPricing } from "./ai/provider";
 import { unifyModelSettings } from "./model-settings";
 import { normalizeProviderKind } from "./ai/provider-kind";
 import { countWords } from "./ui/cn";
@@ -911,7 +911,7 @@ function archiveFromRow(r: Row): StoryArchive {
   };
 }
 
-function chapterNumbers(novelId: ID): Map<ID, number> {
+export function chapterNumbers(novelId: ID): Map<ID, number> {
   const chapters = all<{ id: ID }>(`
     SELECT c.id
     FROM chapters c
@@ -1386,7 +1386,7 @@ export function getEffectiveAiPricing(settings: AppSettings = getSettings()): Ap
   // 只有 DeepSeek 官方服务与 harness 通道按 DeepSeek 官方价目计费。
   if (!provider || (provider.kind !== "deepseek" && provider.kind !== "harness")) return stored;
   const model = target.model || provider.models[0]?.id || "";
-  return builtinAiPricing(model) ?? stored;
+  return officialDeepSeekPricing(provider, model) ?? stored;
 }
 
 export function saveSettings(patchIn: Partial<AppSettings>): AppSettings {

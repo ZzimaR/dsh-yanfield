@@ -239,14 +239,18 @@ export function AiPanel({
     wasStreaming.current = chat.streaming;
   }, [chat.streaming, statsApi.refresh]);
 
-  // 上下文配置：设置加载完成后同步一次默认值，之后由用户开关控制
+  // Follow new defaults in the open editor, keeping explicit per-task overrides.
   const [contextConfig, setContextConfig] = React.useState<ContextConfig>(() => createContextConfig(null));
-  const settingsSyncedRef = React.useRef(false);
+  const previousDefaults = React.useRef(createContextConfig(null))
   React.useEffect(() => {
-    if (settings && !settingsSyncedRef.current) {
-      settingsSyncedRef.current = true;
-      setContextConfig(createContextConfig(settings));
-    }
+    if (!settings) return
+    const before = previousDefaults.current
+    const next = createContextConfig(settings)
+    previousDefaults.current = next
+    setContextConfig(current => {
+      const overrides = Object.entries(current).filter(([key, value]) => value !== before[key as keyof ContextConfig])
+      return { ...next, ...Object.fromEntries(overrides) }
+    })
   }, [settings]);
   const getContextSelection = React.useCallback(
     () => bridge?.getSelectionText().trim() ?? "",

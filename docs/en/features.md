@@ -2,6 +2,12 @@
 
 Everything the Yanfield plugin can do, by area. The interface follows the Harness language (English or Chinese); this guide uses the English labels.
 
+## AI usage and cost
+
+Open the usage details below a message for input, cache hits, cache misses, and output. When DeepSeek’s official API or Harness route provides the cache breakdown, Yanfield uses each request’s model and published rate period. A provider-reported charge keeps its original currency. For other routes, Yanfield can estimate from configured rates or show the cost as unknown. Account bills can include other clients, credits, discounts, and settlement adjustments.
+
+In **AI & context**, **Max output per call** includes reasoning tokens for thinking models. **Tokens per task** and **Estimated cost per task** check remaining budget before each assistant request. Input must be estimated before sending. The provider reports actual counts afterward. Set a limit to 0 to disable it. Separate archive extraction has its own charge.
+
 ## Writing desk shortcuts
 
 - Drag a divider to resize a panel. Widths and visibility are remembered locally. Narrow windows temporarily limit widths. Focus the divider and use the arrow keys to adjust it, or double-click or press Enter to reset one width. **More actions → Reset panel layout** restores both widths and shows both panels when space permits. Leaving immersive mode restores the previous AI panel state.

@@ -8,6 +8,12 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "公示价 {cost}": "Published rates {cost}",
+
+  "按 DeepSeek 公示价计算": "At DeepSeek published rates",
+  "按接口返回的用量和每次请求的模型、时段单价计算，实际扣款以账单为准。": "Calculated from provider-reported usage and the model and rate period for each request. See your bill for the final charge.",
+  "部分可核算费用": "Cost for calls with pricing",
+
   "已完成 {count} 步": {"one": "{count} step done", "other": "{count} steps done"},
   "正在整理回复": "Preparing a reply",
   "查看执行详情": "Show task details",

@@ -315,11 +315,11 @@ export function validateLinks(kind: EntityKind, patch: Fields, novelId: string, 
   if (kind === "foreshadow" && ("plantedChapterId" in patch || "payoffChapterId" in patch)) {
     const current = targetId ? repo.listForeshadows(novelId).find(item => item.id === targetId) : undefined
     const links = { ...current, ...patch }
-    const chapters = repo.listChapters(novelId, false)
+    const numbers = repo.chapterNumbers(novelId)
     const position = (value: unknown) => {
       if (value == null) return null
-      const index = chapters.findIndex(chapter => chapter.id === value)
-      if (index < 0) throw new ApiError("伏笔只能关联本书中已保存的章节", 400)
+      const index = numbers.get(String(value))
+      if (index === undefined) throw new ApiError("伏笔只能关联本书中已保存的章节", 400)
       return index
     }
     const start = position(links.plantedChapterId)

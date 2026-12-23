@@ -63,7 +63,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
   const selection=config.includeSelection?request.selection:undefined
   const model = target.provider.models.find(item => item.id === target.model)
   const window = model?.contextWindow ?? 0
-  const reserve = config.maxTokens || model?.maxOutputTokens || 8000
+  const reserve = Math.min(config.maxTokens || model?.maxOutputTokens || 8000, model?.maxOutputTokens || Infinity)
   const capacity = window > 0 ? Math.max(1, Math.floor(window * 0.9) - reserve) : 0
   const budget = capacity && config.contextBudget ? Math.min(capacity, config.contextBudget) : capacity || config.contextBudget
   const started = Date.now()

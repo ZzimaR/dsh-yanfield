@@ -139,6 +139,35 @@ def check(browser, url, locale, width):
             click(cn, en)
             expect(toggle).to_have_attribute("aria-expanded", "true")
             toggle.click()
+        if en == "Prompt presets":
+            click("内置", "Built-in")
+            role("button", "查看内置预设", "View built-in preset").click()
+            page.get_by_role("dialog").last.get_by_role("textbox").first.wait_for()
+            page.keyboard.press("Escape")
+        elif en == "Agent":
+            name = role("textbox", "名称", "Name")
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                name.fill("Review fixture")
+            assert saved.value.json()["agentOverrides"]["supervisor"]["name"] == "Review fixture"
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                name.fill("")
+        elif en == "Editor":
+            slider = role("slider", "字号", "Font size")
+            original = slider.input_value()
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                slider.press("ArrowRight")
+            assert int(original) < saved.value.json()["editorFontSize"]
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                slider.press("ArrowLeft")
+        elif en == "Appearance":
+            autosave = role("switch", "自动保存", "Auto-save")
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings") as saved:
+                autosave.click()
+            assert saved.value.json()["autoSave"] is False
+            with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
+                autosave.click()
+        elif en == "About":
+            expect(page.get_by_role("dialog").last).to_contain_text("v0.3.1")
         if not zh and en in ("Appearance", "Agent"):
             settings = page.get_by_role("dialog").last
             expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
@@ -452,15 +481,50 @@ def check(browser, url, locale, width):
     if not preferences.is_visible():
         page.keyboard.press("Alt+j")
     preferences.wait_for()
+    patch_settings = lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"
+    click("更多操作", "More actions")
+    role("menuitem", "设置", "Settings").click()
+    click("AI 与上下文", "AI & context")
+    context_options = role("button", "高级设置 · 上下文与输出", "Advanced · Context and output")
+    context_options.click()
+    output = role("slider", "单次输出上限", "Max output per call")
+    tokens = role("slider", "单任务用量上限", "Tokens per task")
+    cost = role("slider", "单任务预估费用上限", "Estimated cost per task")
+    with page.expect_response(patch_settings) as limit_response:
+        output.press("ArrowRight")
+        tokens.press("ArrowRight")
+        cost.press("ArrowRight")
+    limits = limit_response.value.json()
+    assert limits["defaultContext"]["maxTokens"] == 250
+    assert limits["agentTokenLimit"] == 1000
+    assert limits["agentCostLimit"] == 0.01
+    budget = role("combobox", "上下文预算", "Context budget")
+    budget.select_option("custom")
+    custom = role("spinbutton", "自定义上限（tokens）", "Custom limit (tokens)")
+    custom.fill("2000001")
+    expect(role("button", "应用", "Apply")).to_be_disabled()
+    custom.fill("24000")
+    with page.expect_response(patch_settings) as budget_response:
+        click("应用", "Apply")
+    assert budget_response.value.json()["defaultContext"]["contextBudget"] == 24000
+    capture("settings-limits")
+    click("关闭设置", "Close settings")
+    expect(role("button", "关闭设置", "Close settings")).to_be_hidden()
+
     preview = "船靠岸了。" if zh else "The ferry arrived."
     run = {}
 
     def progress(route):
         request = route.request.post_data_json
+        assert request["context"]["maxTokens"] == 250
+        assert request["context"]["contextBudget"] == 24000
         run.update(id="run_progress", novelId=request["novelId"], chapterId=request["chapterId"],
                    request=request["message"], status="running", summary="", error="", preview=preview,
                    changes=[], references=[], model="local", provider="Test", updatedAt="2026-01-01T00:00:00Z",
-                   usage=dict(promptTokens=0, completionTokens=0, totalTokens=0, latencyMs=0),
+                   usage=dict(promptTokens=300, completionTokens=50, totalTokens=350, latencyMs=1200,
+                              cachedInputTokens=100, cacheReportedInputTokens=300,
+                              reportedCost=dict(amount=0.000402, currency="CNY", complete=True,
+                                                source="deepseek-pricing")),
                    steps=[dict(id="a", tool="read", label="读取材料", status="complete", detail=""),
                           dict(id="b", tool="edit_prose", label="写作与修订", status="running", detail="")])
         action = dict(id=run["id"], type="agent-run", label="任务与改动", payload=dict(runId=run["id"]))
@@ -484,7 +548,20 @@ def check(browser, url, locale, width):
     expect(page.get_by_text(preview, exact=True)).to_have_count(0)
     expect(prose).to_have_text(sentence)
     assert not errors, errors
-    print(locale, width, "compact progress, draft preview and collapse OK", flush=True)
+    usage = role("button", "查看本次用量与费用", "View This run usage and cost")
+    usage.click()
+    detail = role("dialog", "本次用量明细", "This run usage details")
+    expect(detail).to_contain_text("¥0.000402")
+    expect(detail).to_contain_text("按 DeepSeek 公示价计算" if zh else "At DeepSeek published rates")
+    expect(detail).to_contain_text("300 tokens")
+    expect(detail).to_contain_text("100 tokens")
+    assert detail.evaluate("(el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight")
+    expect(detail).to_contain_text("200 tokens")
+    capture("usage-cost")
+    assert page.request.patch(url.split("?")[0] + "yanfield/api/settings",
+                              data={"agentTokenLimit": 0, "agentCostLimit": 0,
+                                    "defaultContext": {"maxTokens": 0, "contextBudget": 0}}).ok
+    print(locale, width, "compact progress and in-place settings updates OK", flush=True)
     page.close()
 
 

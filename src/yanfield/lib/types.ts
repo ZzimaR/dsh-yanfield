@@ -425,7 +425,8 @@ export interface AiUsage {
   estimatedTokens?: boolean;
   cachedInputTokens?: number;
   cacheReportedInputTokens?: number;
-  reportedCost?: {amount:number;currency:"USD"|"CNY";complete:boolean};
+  reportedCost?: {amount:number;currency:"USD"|"CNY";complete:boolean;source?:"deepseek-pricing"};
+  estimatedCostCny?: number | null;
 }
 
 export type AiStreamEvent =

@@ -32,6 +32,7 @@ let toolSequence = 0
 const scriptedReplies = []
 const outputLimits = []
 const requestedRoutes = []
+const requestCaps = []
 const legacyConnection = { requestRejection: () => null }
 let connection = legacyConnection
 const ctx = {
@@ -48,6 +49,7 @@ const ctx = {
       : [{ id: "deepseek-flash", label: "烟测模型", contextWindow: modelWindow }],
     async *stream({ provider, model, maxTokens, messages, tools }) {
       requestedRoutes.push({ provider, model })
+      requestCaps.push(maxTokens)
       const scripted = scriptedReplies.shift()
       if (scripted !== undefined) {
         const value = typeof scripted === "function" ? await scripted(messages, tools) : scripted
@@ -72,6 +74,7 @@ const ctx = {
               yield { type: "block-end", index, block: { type: "tool-call", id, name: call.name, arguments: argumentsText } }
             }
           }
+          if (value.usage) yield { type: "usage", usage: value.usage }
         } else if (value) yield { type: "text-delta", text: value }
         yield { type: "finish", reason: { kind: value?.finish ?? "stop", failure: value?.failure } }
         return
@@ -209,7 +212,8 @@ try {
   assert.equal((await api("PATCH", "/settings", { models: { chat: localSelection, prose: localSelection } })).status, 200)
   scriptedReplies.push("Local route")
   await runAgent(1000)
-  assert.deepEqual(requestedRoutes.at(-1), { provider: "lmstudio", model: "local-qwen" })
+  assert.equal(requestedRoutes.at(-1).provider, "lmstudio")
+  assert.equal(requestedRoutes.at(-1).model, "local-qwen")
   localRoute = false
   const requestsBeforeRemoval = requestedRoutes.length
   await runAgent(1000, "宿主没有注册当前路由")
@@ -220,7 +224,8 @@ try {
   assert.equal((await api("GET", "/providers")).data.items.find(item => item.id === local.id).available, true)
   scriptedReplies.push("Local route restored")
   await runAgent(1000)
-  assert.deepEqual(requestedRoutes.at(-1), { provider: "lmstudio", model: "local-qwen" })
+  assert.equal(requestedRoutes.at(-1).provider, "lmstudio")
+  assert.equal(requestedRoutes.at(-1).model, "local-qwen")
   const officialSelection = { providerId: harness.id, model: "deepseek-flash" }
   assert.equal((await api("PATCH", "/settings", { models: { chat: officialSelection, prose: officialSelection } })).status, 200)
   assert.equal((await api("GET", "/providers/harness")).data.current, "harness:deepseek-official")
@@ -239,6 +244,71 @@ try {
     inspectEvents?.(events)
     return events.findLast((event) => event.type === "agent").run
   }
+  const publicPrice = await api("GET", "/ai/pricing")
+  assert.equal(publicPrice.status, 200)
+  assert.deepEqual(publicPrice.data.rates.map(rate =>
+    [rate.cachedInputPerMillion, rate.inputPerMillion, rate.outputPerMillion]), [[0.04, 2, 8], [0.02, 1, 4]])
+  for (const patch of [
+    { agentTokenLimit: -1 }, { agentTokenLimit: 1.5 }, { agentCostLimit: -1 },
+    { agentCostLimit: 10001 }, { defaultContext: { maxTokens: 64001 } },
+  ]) assert.equal((await api("PATCH", "/settings", patch)).status, 400)
+  const metered = await agentRun("Check the manuscript", [
+    { reply, usage: { inputTokens: 200, cacheReadTokens: 100, outputTokens: 50, reasoningTokens: 30 } },
+  ])
+  assert.equal(metered.usage.promptTokens, 300)
+  assert.equal(metered.usage.completionTokens, 50)
+  assert.equal(metered.usage.cachedInputTokens, 100)
+  assert.equal(metered.usage.reportedCost.source, "deepseek-pricing")
+  assert.equal(metered.usage.reportedCost.complete, true)
+  assert([0.000402, 0.000804].includes(metered.usage.reportedCost.amount))
+  assert.equal(metered.usage.estimatedCostCny, metered.usage.reportedCost.amount)
+  const zeroCache = await agentRun("Reply", [
+    { reply, usage: { promptTokens: 300, cachedInputTokens: 0, completionTokens: 50, cost: 0.001, currency: "CNY" } },
+  ])
+  assert.equal(zeroCache.usage.promptTokens, 300)
+  assert.equal(zeroCache.usage.cachedInputTokens, 0)
+  assert.deepEqual(zeroCache.usage.reportedCost, { amount: 0.001, currency: "CNY", complete: true })
+  const tokenBudget = await api("PATCH", "/settings", { agentTokenLimit: 14000 })
+  assert.equal(tokenBudget.status, 200)
+  const atLimit = await agentRun("Read the book", [
+    { ...tool("search", {}), usage: { inputTokens: 13500, cacheReadTokens: 0, outputTokens: 499 } },
+  ], { context: { maxTokens: 9000 } })
+  assert.equal(atLimit.errorCode, "TASK_BUDGET")
+  assert.equal(atLimit.spending.calls, 1)
+  assert(requestCaps.at(-1) > 0 && requestCaps.at(-1) < 9000)
+  assert.equal((await api("PATCH", "/settings", { agentTokenLimit: 0, agentCostLimit: 0.025 })).status, 200)
+  const costBudget = await agentRun("Read the book", [
+    { ...tool("search", {}), usage: { inputTokens: 1300, cacheReadTokens: 0, outputTokens: 50, cost: 0.024999, currency: "CNY" } },
+  ], { context: { maxTokens: 9000 } })
+  assert.equal(costBudget.errorCode, "TASK_BUDGET")
+  assert.equal(costBudget.spending.calls, 1)
+  assert.equal(costBudget.usage.reportedCost.amount, 0.024999)
+  assert(requestCaps.at(-1) > 0 && requestCaps.at(-1) < 9000)
+  assert.equal((await api("PATCH", "/settings", { agentCostLimit: 0 })).status, 200)
+
+  const withoutCache = await agentRun("Reply", [{ reply, usage: { promptTokens: 300, completionTokens: 50 } }])
+  assert.equal(withoutCache.usage.reportedCost, undefined)
+  assert.equal(withoutCache.usage.estimatedTokens, false)
+
+  const initialVolume = (await api("POST", "/volumes", { novelId, title: "Volume A" })).data
+  const finalVolume = (await api("POST", "/volumes", { novelId, title: "Volume B" })).data
+  const chapterAt = async (volume, title) => (await api("POST", "/chapters", { novelId, title, volumeId: volume.id })).data
+  await chapterAt(initialVolume, "Opening")
+  const setupChapter = await chapterAt(initialVolume, "Clue")
+  const payoffChapter = await chapterAt(finalVolume, "Payoff")
+  const clue = (title, plantedChapterId, payoffChapterId) => tool("write", {
+    items: [{ kind: "foreshadow", fields: { title, plantedChapterId, payoffChapterId } }],
+  })
+  const crossVolume = await agentRun("Prepare the clue", [clue("Cross-volume clue", setupChapter.id, payoffChapter.id), reply])
+  assert.equal(crossVolume.changes.length, 1)
+  const reversed = await agentRun("Prepare the clue", [clue("Reverse clue", payoffChapter.id, setupChapter.id), reply])
+  assert.equal(reversed.changes.length, 0)
+  assert((await api("DELETE", "/volumes/" + initialVolume.id)).status < 300)
+  assert((await api("DELETE", "/volumes/" + finalVolume.id)).status < 300)
+  for (const item of (await api("GET", "/chapters?novelId=" + novelId)).data.items) {
+    if (["Opening", "Clue", "Payoff"].includes(item.title)) await api("DELETE", "/chapters/" + item.id)
+  }
+  console.log("[dsh-yanfield] cache-aware per-call usage and cross-volume clue order OK")
   const apply = (run, changes) => api("POST", `/ai/agent/${run.id}/apply`, { novelId, selections: changes.map(({ id }) => ({ id })) })
   const createPlace = async (name, parentId) =>
     (await api("POST", "/locations", { novelId, name, kind: "town", parentId })).data

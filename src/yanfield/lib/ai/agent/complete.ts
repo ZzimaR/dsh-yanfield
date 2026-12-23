@@ -1,4 +1,4 @@
-import { isOutputLimitError, streamCompletion, type AiMessage, type ProviderChunk } from "@/lib/ai/provider"
+import { isOutputLimitError, officialDeepSeekPricing, streamCompletion, type AiMessage, type ProviderChunk } from "@/lib/ai/provider"
 import { resolveTarget } from "@/lib/ai/engine"
 import { thinkingProfile } from "@/lib/ai/thinking"
 import { withLanguageDirective } from "@/lib/ai/prompts"
@@ -6,6 +6,7 @@ import { estimateTokens } from "@/lib/ui/cn"
 import type { ContextConfig } from "@/lib/types"
 import type { AgentRequest, AgentRun } from "./types"
 import { getEffectiveAiPricing, getSettings } from "@/lib/repo"
+import { estimateAiCost } from "@/lib/ai/cost"
 import { agentTools } from "./tools"
 
 export function messageTokens(message: AiMessage): number {
@@ -16,7 +17,6 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
   run: AgentRun, checkpoint: () => void, availableTools: typeof agentTools, toolTokens: number, signal?: AbortSignal, maxRequests = Infinity) {
   const settings = getSettings()
   let writer: ReturnType<typeof resolveTarget> | undefined
-  const defaultPrice = getEffectiveAiPricing(settings)
   const metrics = run.metrics = {
     requests: 0, peakInput: 0, toolCalls: 0, repeatedReads: 0,
     historyTokens: 0, compactedMessages: 0, toolSchemaTokens: toolTokens,
@@ -31,10 +31,9 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
     const target = options.prose && settings.writerModel ? (writer ??= resolveTarget("prose")) : defaultTarget
     if (options.prose) run.writerModel = target.model
     const sameModel = target.model === defaultTarget.model && target.provider.id === defaultTarget.provider.id
-    const price = sameModel ? defaultPrice : getEffectiveAiPricing({
-      ...settings, models: { ...settings.models, chat: { providerId: target.provider.id, model: target.model } },
-      aiPricing: { inputPerMillion: 0, outputPerMillion: 0, cachedInputPerMillion: 0 },
-    })
+    const price = (sameModel ? getEffectiveAiPricing(settings) : officialDeepSeekPricing(target.provider, target.model))
+      ?? { inputPerMillion: 0, outputPerMillion: 0 }
+    const budgetPrice = officialDeepSeekPricing(target.provider, target.model) ?? price
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
     const input = messages.map(message => message.role === "system" ? {
@@ -48,11 +47,11 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
     const prompt = input.reduce((sum, message) => sum + messageTokens(message), 0) + (tools ? toolTokens : 0)
     let remaining = settings.agentTokenLimit ? settings.agentTokenLimit - spent.tokens - prompt : Infinity
     if (settings.agentCostLimit) {
-      if (!(price.inputPerMillion > 0 && price.outputPerMillion > 0)) {
+      if (!(budgetPrice.inputPerMillion > 0 && budgetPrice.outputPerMillion > 0)) {
         throw new TaskBudgetError("无法估算当前模型费用，请设置单价或关闭费用限制。")
       }
-      const balance = (settings.agentCostLimit - spent.cny) * 1e6 - prompt * price.inputPerMillion
-      remaining = Math.min(remaining, Math.floor(balance / price.outputPerMillion))
+      const balance = (settings.agentCostLimit - spent.cny) * 1e6 - prompt * budgetPrice.inputPerMillion
+      remaining = Math.min(remaining, Math.floor(balance / budgetPrice.outputPerMillion))
     }
     if (remaining < 1) throw new TaskBudgetError("预算不足以继续调用模型，已保留本轮成果。")
     const requested = config.maxTokens || undefined
@@ -62,7 +61,7 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       if (remaining < 1) throw new TaskBudgetError("写手模型上下文不足，请减少引用或更换模型")
     }
     const modelLimit = modelInfo?.maxOutputTokens
-    if (target !== defaultTarget && modelLimit) remaining = Math.min(remaining, modelLimit)
+    if (modelLimit && (requested || Number.isFinite(remaining))) remaining = Math.min(remaining, modelLimit)
     const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested
     const call = new AbortController()
     const callSignal = signal ? AbortSignal.any([signal, call.signal]) : call.signal
@@ -88,15 +87,23 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       const outputUsed = usage?.completionTokens ?? outputTokens
       spent.calls++
       spent.tokens += inputUsed + outputUsed
-      const cached = Math.min(inputUsed, usage?.cachedInputTokens ?? 0)
-      spent.cny += usage?.cost?.currency === "CNY" ? usage.cost.amount :
-        ((inputUsed - cached) * price.inputPerMillion + cached * (price.cachedInputPerMillion ?? price.inputPerMillion) +
-          outputUsed * price.outputPerMillion) / 1e6
+      const callCost = usage?.cost?.currency === "CNY" ? usage.cost.amount :
+        estimateAiCost(inputUsed, outputUsed, {
+          ...budgetPrice, cachedInputPerMillion: budgetPrice.cachedInputPerMillion ?? budgetPrice.inputPerMillion,
+        }, usage)
+      spent.cny += callCost ?? 0
+      run.usage.estimatedCostCny = callCost === null || run.usage.estimatedCostCny === null ? null
+        : Math.round(((run.usage.estimatedCostCny ?? 0) + callCost) * 1e8) / 1e8
       metrics.requests++
       metrics.peakInput = Math.max(metrics.peakInput, inputUsed)
       if (usage?.cost && (!run.usage.reportedCost || run.usage.reportedCost.currency === usage.cost.currency)) {
         pricedCalls++
-        run.usage.reportedCost = { ...usage.cost, amount: (run.usage.reportedCost?.amount ?? 0) + usage.cost.amount, complete: false }
+        run.usage.reportedCost = {
+          ...usage.cost,
+          source: run.usage.reportedCost?.source ?? usage.cost.source,
+          amount: Math.round(((run.usage.reportedCost?.amount ?? 0) + usage.cost.amount) * 1e8) / 1e8,
+          complete: false,
+        }
       }
       if (run.usage.reportedCost) run.usage.reportedCost.complete = pricedCalls === metrics.requests
       run.usage.estimatedTokens = Boolean(run.usage.estimatedTokens || !usage)

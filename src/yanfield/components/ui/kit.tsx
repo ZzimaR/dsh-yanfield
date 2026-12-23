@@ -139,7 +139,8 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 export function Input({ label, hint, error, prefix, className, id, ...rest }: InputProps) {
-  const inputId = id ?? rest.name ?? undefined;
+  const fallbackId = React.useId()
+  const inputId = id ?? rest.name ?? (label ? fallbackId : undefined);
   return (
     <div className="w-full">
       <FieldLabel id={inputId} label={label} hint={hint} error={error} />
@@ -162,7 +163,8 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 
 export function Textarea({ label, hint, error, className, id, ...rest }: TextareaProps) {
-  const inputId = id ?? rest.name ?? undefined;
+  const fallbackId = React.useId()
+  const inputId = id ?? rest.name ?? (label ? fallbackId : undefined);
   return (
     <div className="w-full">
       <FieldLabel id={inputId} label={label} hint={hint} error={error} />
@@ -300,7 +302,7 @@ export function Select({
         type="button"
         name={name}
         disabled={disabled}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-required={required || undefined}
@@ -402,7 +404,7 @@ export function Switch({ checked, onChange, label, hint, disabled, "aria-label":
       <button
         type="button"
         role="switch"
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
@@ -442,7 +444,7 @@ export interface SliderProps {
 
 export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, hint, disabled }: SliderProps) {
   return (
-    <div className="w-full">
+    <label className="block w-full">
       {(label || hint) && (
         <div className="mb-1.5 flex items-baseline justify-between gap-3">
           <span className="text-[13px] font-medium text-ink-2">{label}</span>
@@ -451,6 +453,7 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, h
       )}
       <input
         type="range"
+        aria-label={typeof label === "string" ? label : undefined}
         value={value}
         min={min}
         max={max}
@@ -459,7 +462,7 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, label, h
         onChange={(e) => onChange(Number(e.target.value))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-line accent-accent [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent [&::-webkit-slider-thumb]:shadow-xs"
       />
-    </div>
+    </label>
   );
 }
 
