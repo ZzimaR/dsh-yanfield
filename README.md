@@ -1,14 +1,20 @@
 <div align="center">
 
-<img src="icon.svg" alt="砚田" width="64">
+<a href="icon.svg"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/icon.svg" alt="砚田" width="64"></a>
 
 # 砚田 Yanfield
+
+[![npm 版本](https://img.shields.io/npm/v/dsh-yanfield?style=flat-square&color=16796b)](https://www.npmjs.com/package/dsh-yanfield)
+[![npm 累计下载量](https://img.shields.io/npm/dt/dsh-yanfield?style=flat-square&label=downloads&color=367bb5)](https://www.npmjs.com/package/dsh-yanfield)
+[![GitHub Stars](https://img.shields.io/github/stars/ZzimaR/dsh-yanfield?style=flat-square&logo=github&label=Stars&color=b47b23)](https://github.com/ZzimaR/dsh-yanfield/stargazers)
+[![最低 DSH 版本](https://img.shields.io/badge/DSH-%E2%89%A5%200.2.1--rc.5-526b89?style=flat-square)](#安装)
+[![许可协议](https://img.shields.io/badge/license-PolyForm%20NC-577969?style=flat-square)](LICENSE)
 
 **在 DeepSeek Harness 里写长篇小说。左边翻设定，中间写正文，右边和助手一起改稿。**
 
 [English](README.en.md) · [安装](#安装) · [功能手册](docs/features.md) · [常见问题](docs/faq.md) · [反馈](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-<a href="docs/screenshots/tide-mark.gif"><img src="docs/screenshots/tide-mark.gif" width="780" alt="写作助手在第九章《存根》里展开思考，查阅人物卡、码头设定和两章正文，生成待审阅的续文。末尾展示 9 步执行记录。"></a>
+<a href="docs/screenshots/tide-mark.gif"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/tide-mark.gif" width="780" alt="写作助手在第九章《存根》里展开思考，查阅人物卡、码头设定和两章正文，生成待审阅的续文。末尾展示 9 步执行记录。"></a>
 
 <sub>DeepSeek API 实录 · 已开启思考 · 约 46 秒 · <a href="docs/screenshots/review-light.png">静态审阅图</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">完整导览</a></sub>
 
@@ -44,13 +50,13 @@
 在 **更多操作 → 一致性检查** 中选择章节范围和检查项目，确认预计费用后点 **开始检查**。完成后点 **查看报告**，展开 **原文依据**，即可对照各章的写法。检查本身不会修改书稿。
 
 <p align="center">
-  <a href="docs/screenshots/consistency-report.png"><img src="docs/screenshots/consistency-report.png" width="680" alt="一致性报告与原文依据"></a>
+  <a href="docs/screenshots/consistency-report.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/consistency-report.png" width="680" alt="一致性报告与原文依据"></a>
 </p>
 
 点击引文，正文会高亮对应段落。点 **返回检查报告**，继续查看刚才那条意见。伏笔可以标记为 **有意安排**，需要修改时点 **准备修订请求**，确认要求后再发送。关闭报告后，可以从 **一致性检查 → 最近报告** 重新打开。
 
 <p align="center">
-  <a href="docs/screenshots/report-source.png"><img src="docs/screenshots/report-source.png" width="720" alt="正文高亮与返回检查报告入口"></a>
+  <a href="docs/screenshots/report-source.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/report-source.png" width="720" alt="正文高亮与返回检查报告入口"></a>
 </p>
 
 #### 搜索全书并返回上次命中
@@ -61,11 +67,11 @@
 <summary>查看全书搜索与正文定位截图</summary>
 
 <p align="center">
-  <a href="docs/screenshots/book-search.png"><img src="docs/screenshots/book-search.png" width="660" alt="全书搜索结果"></a>
+  <a href="docs/screenshots/book-search.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/book-search.png" width="660" alt="全书搜索结果"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/search-position.png"><img src="docs/screenshots/search-position.png" width="660" alt="从正文返回选中的搜索结果"></a>
+  <a href="docs/screenshots/search-position.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/search-position.png" width="660" alt="从正文返回选中的搜索结果"></a>
 </p>
 
 </details>
