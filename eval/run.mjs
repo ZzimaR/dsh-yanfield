@@ -179,6 +179,8 @@ async function evaluate() {
     }
     return
   }
+  const reviewDrafts = creative && process.argv.includes("--review-drafts")
+  if (reviewDrafts) assert.equal((await api("PATCH", "/settings", { reviewDrafts })).reviewDrafts, true)
   for (const [book, prompts] of Object.entries(tasks)) {
     const [heading, ...sections] = (await readFile(path.join(root, "eval", book + ".md"), "utf8")).split(/^## /m)
     for (const [i, prompt] of (creative ? [continuations[book]] : prompts).entries()) {
@@ -203,6 +205,7 @@ async function evaluate() {
       const saved = await snapshot()
       assert.deepEqual(saved.map(c => c.slice(0, 2)), original.map(c => c.slice(0, 2)))
       logs.push({
+        ...(creative ? { prompt, titles: chapters.map(c => c.title), reviewDrafts } : {}),
         model, book, task: creative ? "continue" : i ? "review" : "edit", status: run.status, incomplete: run.incomplete, summary: run.summary,
         errors: run.steps.filter(s => s.status === "error" || s.status === "partial").map(s => s.detail),
         targets: pending.map(c => ({ kind: c.kind, title: c.title, new: !c.targetId })),

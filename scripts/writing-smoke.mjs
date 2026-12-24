@@ -159,6 +159,24 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   })
   await archivedState(second, "Compass lent to Mira")
   await archivedState(chapters[3], "Compass shattered")
+  for (const depth of [0, 1]) {
+    const handoff = await agentRun("Continue", [
+      read(chapters[2]),
+      messages => {
+        const receipt = JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
+        assert.equal(receipt.background?.length ?? 0, depth)
+        return tool("edit_prose", { mode: "append", id: chapters[2].id, instruction: "Continue" })
+      },
+      messages => {
+        const prompt = JSON.stringify(messages)
+        assert.equal(prompt.includes("Scene 2 begins."), depth === 1)
+        assert.doesNotMatch(prompt, /Scene [14] begins/)
+        return "They waited."
+      }, "Ready",
+    ], { ...context, chapterId: chapters[2].id, context: { includeChapterSummaries: depth } })
+    assert.equal(handoff.status, "ready", handoff.error)
+    assert.equal(handoff.reading.length, 1)
+  }
   const memory = await agentRun("Continue Visible's journey", [
     read(chapters[4]), read(chapters[2]), read(chapters[2]),
     tool("edit_prose", { mode: "append", id: chapters[2].id, instruction: "Follow Visible" }),

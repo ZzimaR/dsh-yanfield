@@ -76,7 +76,28 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const index = order.indexOf(id ?? "")
     const preceding = order[index - 1]
     const previous = preceding ? pendingProse(preceding) ?? drafts.find(c => c.id === preceding) : undefined
-    return { index, previous, later: index < 0 ? [] : order.slice(index + 1) }
+    const precedingSaved = order.slice(0, Math.max(0, index)).filter(id => chapterPositions.has(id)).length
+    return { index, previous, precedingSaved, later: index < 0 ? [] : order.slice(index + 1) }
+  }
+
+  // Context only. This never counts as a page read or verified quotation.
+  function background(end = (chapterIndex ?? 1) - 1) {
+    if (config.outlineOnly) return []
+    end = Math.min(end, chapterIndex ?? end)
+    const count = Math.min(end, config.includeChapterSummaries)
+    const result: { chapter: number; summary?: string; excerpt?: string }[] = []
+    let remaining = 2400
+    for (let i = end - 1; i >= end - count && remaining > 0; i--) {
+      const { chapter, index } = chapters[i]
+      if (materials.has("chapter:" + chapter.id) || chapterDraft(chapter.id)) continue
+      const limit = Math.min(remaining, 480)
+      const summary = config.chapterSummaryMode === "summary" && chapter.summary?.trim()
+      const text = summary ? summary.slice(0, limit) : stripHtml(repo.getChapter(chapter.id)?.content ?? "").slice(-limit)
+      if (!text) continue
+      result.unshift(summary ? { chapter: index, summary: text } : { chapter: index, excerpt: text })
+      remaining -= text.length
+    }
+    return result
   }
 
   function chapterDraft(id: string): Fields | undefined {
@@ -418,7 +439,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

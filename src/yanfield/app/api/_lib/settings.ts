@@ -33,6 +33,7 @@ const SIMPLE_FIELDS: FieldSpec = {
   agentTokenLimit: "num",
   globalMemory: "str",
   syncAfterWriting: "bool",
+  reviewDrafts: "bool",
   agentCostLimit: "num",
 };
 

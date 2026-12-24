@@ -244,6 +244,13 @@ export async function* runTools(input: {
             step.detail = result.chapterId ? "已读取该章故事档案" : "已读取故事档案"
           }
         }
+        if (args.kind === "chapter" && args.id === run.chapterId && result.contentOffset === 0 &&
+            !request.selection && !request.chapterOperation && (policy.mode === "auto" || policy.mode === "draft")) {
+          const background = workspace.background()
+          if (background.length && fitsReceipt({ ...result, background }, CHAPTER_RECEIPT_LIMIT, pageLimit)) {
+            result.background = background
+          }
+        }
         return repeatedDraftRead ? { ...result, repeatedDraftRead: true } : result
       }
       if (call.name === "write") {
@@ -253,7 +260,7 @@ export async function* runTools(input: {
           const itemTitle = titleOf(value)
           const { kind, id } = (value && typeof value === "object" ? value : {}) as Fields
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
-          const identity = String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase()
+          const identity = (String(targetId ?? "").trim() || itemTitle).normalize("NFKC").trim().toLowerCase()
           const knownKind = typeof kind === "string" && writableKinds.has(kind)
           const itemKey = `write:${knownKind ? kind : ""}:${identity || index + 1}`
           const targetItem = { kind: kind as FailedItem["kind"], targetId: typeof targetId === "string" ? targetId : undefined, title: itemTitle }
@@ -464,7 +471,11 @@ export async function* runTools(input: {
         completedDrafts.delete(change.id)
         if (result.usedManuscriptTail) step.usedManuscriptTail = true
         step.targets = [target(change)]
-        step.detail = "候选已准备，等待确认"
+        step.detail = result.reviewStatus === "repaired" ? "已局部修订，初稿可在历史候选中查看"
+          : result.reviewStatus === "checked" ? "已复核新稿，等待确认"
+          : result.reviewStatus === "rejected" ? "复核建议未通过校验，已保留初稿"
+          : result.reviewStatus === "skipped" ? "未完成复核，已保留初稿"
+          : "候选已准备，等待确认"
         recovered(key)
         recovered("edit_prose:arguments")
         recovered(`edit_prose:${change.id}`)

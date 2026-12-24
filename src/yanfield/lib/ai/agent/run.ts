@@ -197,6 +197,8 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         !config.outlineOnly && !selection && !request.retryFailed && !request.chapterOperation && !request.revision)
       const context = {
         preferences: hasMemory ? memory : undefined,
+        styleGuide: !config.outlineOnly && config.includeStyleGuide && novel.styleGuide
+          ? novel.styleGuide.slice(0, 1200) : undefined,
         taskMode: policy.mode,
         syncAfterWriting: syncAfterWriting || undefined,
         plan: run.plan,
@@ -209,8 +211,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
-      const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system, request.locale) -
-        messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
+      const availableTokens = () => budget ? budget - toolTokens - messageTokens(system, request.locale) -
+        messageTokens({ role: "user", content: JSON.stringify(context) }, request.locale) - 1000 : Infinity
+      if (context.styleGuide && availableTokens() < 0) {
+        context.styleGuide = undefined
+        run.shortenedContext = true
+      }
+      const available = Math.max(0, availableTokens())
       // Only prime an explicit current-chapter read. Keep excerpts inside the
       // normal workspace visibility, pagination, evidence and context budget.
       let chapterRead: Fields | undefined
@@ -243,7 +250,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         system,
         { role: "user", content: JSON.stringify({ ...conversation.payload, ...context, chapterRead }) },
       ]
-      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal)
+      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal, !!preferences.reviewDrafts)
       const organized = new Set<string>()
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }

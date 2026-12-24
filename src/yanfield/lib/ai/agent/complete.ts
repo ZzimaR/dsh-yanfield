@@ -29,7 +29,7 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
   let pricedCalls = 0
   const locale = request.locale ?? "zh"
   return async function* complete(messages: AiMessage[], options: {
-    prose?: boolean; tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
+    prose?: boolean; tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number; reviewDraft?: boolean
   } = {}): AsyncGenerator<ProviderChunk> {
     if (metrics.requests >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
     const target = options.prose && settings.writerModel ? (writer ??= resolveTarget("prose")) : defaultTarget
@@ -40,7 +40,10 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
     const input = messages.map(message => message.role === "system" ? { ...message, content: modelContent(message, locale) } : message)
-    const thinkingLevel = options.shortWrite && thinking.options.some(option => option.value === "low")
+    // Reasoning shares the output limit with the JSON edits. Keep this
+    // bounded validation call separate from the author's writing effort.
+    const thinkingLevel = options.reviewDraft && thinking.capability?.canDisable ? "off"
+      : options.shortWrite && target.thinkingLevel !== "off" && thinking.options.some(option => option.value === "low")
       ? "low" : target.thinkingLevel
     const tools = options.tools ? availableTools : undefined
     let usage: Extract<ProviderChunk, { type: "usage" }> | undefined
@@ -61,6 +64,7 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       remaining = Math.min(remaining, modelInfo.contextWindow - prompt)
       if (remaining < 1) throw new TaskBudgetError("写手模型上下文不足，请减少引用或更换模型")
     }
+    if (options.reviewDraft) remaining = Math.min(remaining, 4096)
     const modelLimit = modelInfo?.maxOutputTokens
     if (modelLimit && (requested || Number.isFinite(remaining))) remaining = Math.min(remaining, modelLimit)
     const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested

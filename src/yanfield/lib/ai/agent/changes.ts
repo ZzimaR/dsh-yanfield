@@ -39,6 +39,7 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
   }
   validateLinks(kind, fields, run.novelId, actualId)
   const cited = "evidence" in input ? input.evidence?.map(citation => {
+    if (citation.basis && citation.basis !== "fact") throw new Error("仅保存有直接依据的事实，请移除推断或未知内容")
     const source = workspace.observed.get(`chapter:${citation.sourceId}`)
     if (!Object.hasOwn(fields, citation.field)) throw new Error("引文对应的字段不在本次改动中")
     if (!source || !workspace.readContains(citation.sourceId, citation.quote)) {

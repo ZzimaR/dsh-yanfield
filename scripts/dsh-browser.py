@@ -296,34 +296,49 @@ def check(browser, url, locale, width):
     prefs = role("dialog", "写作偏好", "Writing preferences")
     fields = prefs.locator("textarea")
     expect(fields.nth(1)).to_be_enabled()
+    book_rule = "本书只用第一人称。" if zh else "Use first person in this book."
+    style_rule = "少用形容词。" if zh else "Keep this rule."
     fields.nth(0).fill("Prefer dialogue.")
-    fields.nth(1).fill("Only for this book.")
-    fields.nth(2).fill("Keep this rule.")
+    fields.nth(1).fill(book_rule)
+    fields.nth(2).fill(style_rule)
     page.keyboard.press("Escape")
     click("继续编辑", "Keep editing")
-    expect(fields.nth(2)).to_have_value("Keep this rule.")
+    expect(fields.nth(2)).to_have_value(style_rule)
     prefs.locator("summary").click()
-    fields.nth(3).fill("The lantern went out.\n“Who is there?”")
+    sample = "灯灭了。\n“谁在外面？”\n我摸到门闩，手上沾了油。\n“是我。”" if zh else "The lantern went out.\n“Who is there?”"
+    fields.nth(3).fill(sample)
     click("追加到文风指南", "Append to style guide")
     guide = fields.nth(2).input_value()
-    assert guide.startswith("Keep this rule.") and "lantern" not in guide and "%" in guide
-    assert not prefs.get_by_role("checkbox").is_checked()
+    assert guide.startswith(style_rule) and sample.splitlines()[0] not in guide and "%" in guide
+    toggles = prefs.get_by_role("checkbox")
+    expect(toggles).to_have_count(2)
+    expect(toggles.nth(0)).not_to_be_checked()
+    if zh:
+        expect(toggles.nth(1)).not_to_be_checked()
+        toggles.nth(1).check()
+    else:
+        # Same profile as the first book. This is a global preference.
+        expect(toggles.nth(1)).to_be_checked()
+        toggles.nth(1).uncheck()
+    assert ("独立对白段" if zh else "dialogue alone") in guide
     assert prefs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     if os.environ.get("YANFIELD_QA_IMAGES"):
-        page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
+        prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).focus()
+        page.screenshot(animations="disabled", path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
     prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).click()
     prefs.wait_for(state="hidden")
     preferences.click()
     expect(fields.nth(0)).to_have_value("Prefer dialogue.")
-    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(1)).to_have_value(book_rule)
     expect(fields.nth(2)).to_have_value(guide)
+    assert toggles.nth(1).is_checked() == zh
     expect(fields.nth(3)).to_have_value("")
     fields.nth(1).fill("Discard this change.")
     page.keyboard.press("Escape")
     click("放弃修改", "Discard changes")
     prefs.wait_for(state="hidden")
     preferences.click()
-    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(1)).to_have_value(book_rule)
     page.keyboard.press("Escape")
     prefs.wait_for(state="hidden")
     drawer = role("dialog", "AI 协作面板", "AI collaboration panel")

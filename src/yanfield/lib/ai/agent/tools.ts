@@ -8,7 +8,8 @@ const id = z.string().min(1)
 const evidence = z.array(z.strictObject({
   field: id,
   sourceId: id.describe("Chapter or prose candidate ID from read. For newly staged prose, use its changeId."),
-  quote: z.string().trim().min(2).max(800).describe("Verbatim plain-text excerpt supporting this field."),
+  quote: z.string().trim().min(2).max(800).describe("Exact support for this field."),
+  basis: z.enum(["fact", "inference", "unknown"]).optional(),
 })).min(1).max(30).optional()
 function patch<K extends typeof cardKinds[number]>(kind: K) {
   return z.strictObject({
@@ -51,10 +52,12 @@ export const readSchema = z.strictObject({
 })
 export const writeSchema = z.strictObject({ items: z.array(z.unknown()).min(1).max(20) })
 const proseTarget = {
-  instruction: z.string().min(1).describe("Brief for this chapter only: starting situation, intended change and stopping point. In patch mode, summarize the exact edits."),
-  organizeNotes: z.boolean().optional().describe("Extract notes from the new prose when the author requests it or when syncAfterWriting permits it and the draft warrants it. Omit if the author excludes organization."),
-  reviseDependentNotes: z.boolean().optional().describe("Carry forward dependent candidates only when explicitly requested."),
+  instruction: z.string().min(1).describe("Scene handoff: current state, change, stopping point. For patch summarize edits."),
+  organizeNotes: z.boolean().optional().describe("Organize notes only if requested or permitted by syncAfterWriting."),
+  reviseDependentNotes: z.boolean().optional().describe("Carry dependent drafts only on request."),
 }
+const anchors = z.array(z.string().trim().min(2).max(180)).max(6).optional().catch(undefined)
+  .describe("Short exact lines from read establishing scene state or voice.")
 const words = z.number().int().min(1).max(MAX_CHAPTER_WORDS).optional()
   .describe("Approximate target only. For a range send both minimumWords and maximumWords instead.")
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")
@@ -66,7 +69,7 @@ const inlineEdits = z.array(z.strictObject({
   placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph."),
 })).min(1).max(30)
 export const selectionSchema = z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage })
-export const appendSchema = z.strictObject({ ...proseTarget, mode: z.literal("append"), id, words, minimumWords, maximumWords, outputLanguage })
+export const appendSchema = z.strictObject({ ...proseTarget, mode: z.literal("append"), id, anchors, words, minimumWords, maximumWords, outputLanguage })
 export const proseSchema = z.discriminatedUnion("mode", [
   z.strictObject({
     ...proseTarget, mode: z.literal("patch"), id, outputLanguage,
@@ -75,7 +78,7 @@ export const proseSchema = z.discriminatedUnion("mode", [
   selectionSchema,
   appendSchema,
   z.strictObject({
-    ...proseTarget, mode: z.literal("rewrite"), words, minimumWords, maximumWords, outputLanguage,
+    ...proseTarget, mode: z.literal("rewrite"), anchors, words, minimumWords, maximumWords, outputLanguage,
     id: id.optional().describe("Chapter or explicitly referenced draft ID. Omit only for a new chapter."),
     title: z.string().trim().min(1).max(200).optional(),
     volumeId: id.nullable().optional().describe("Target volume ID. Required for end placement if the book has volumes."),

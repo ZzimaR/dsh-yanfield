@@ -676,6 +676,8 @@ try {
       (_, tools) => {
         const { properties } = tools.find(t => t.name === "edit_prose").parameters
         assert.equal(properties.mode.const, "append")
+        assert.equal(tools.some(tool => tool.name === "organize_chapters"), false)
+        assert.equal(tools.some(tool => tool.name === "write"), taskMode === "auto")
         assert.equal(properties.edits, undefined)
         assert.equal(!!properties.organizeNotes, taskMode === "auto")
         return tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue" })
@@ -706,6 +708,7 @@ try {
   {
     const prefs = await api("GET", "/settings")
     assert.equal(!!prefs.data.syncAfterWriting, false)
+    assert.equal(!!prefs.data.reviewDrafts, false)
     assert.equal(prefs.data.writerModel ?? null, null)
     assert.equal((await api("PATCH", "/settings", { writerModel: {} })).status, 400)
     assert.equal((await api("PATCH", "/settings", { globalMemory: "A".repeat(3001) })).status, 400)
@@ -734,14 +737,16 @@ try {
         const [source] = JSON.parse(messages.at(-1).content[0].text).sources
         assert.equal(requestedRoutes.at(-1).model, officialSelection.model)
         return JSON.stringify({
-          cards: [{ kind: "foreshadow", fields: { title: "Storm", description: "Rain" },
-            evidence: [{ field: "description", sourceId: source.id, quote: passage }] }],
+          cards: [{ kind: "foreshadow", fields: { title: "Storm", description: "Rain", notes: "The roof will collapse." },
+            evidence: [{ field: "description", sourceId: source.id, quote: passage, basis: "fact" },
+              { field: "notes", sourceId: source.id, quote: passage, basis: "inference" }] }],
           plotPoints: [{ text: "Rain arrives", quote: passage }, { text: "Invented", quote: "Thunder." }],
         })
       },
     ], { chapterId: firstBlank.id, context: { includeForeshadows: true } })
     const [draft, clue, plan] = synchronized.changes
     assert.equal(draft.syncOnApply, true)
+    assert.equal(clue.after.notes, undefined)
     assert.deepEqual(plan.after.plotPoints, ["Rain arrives"])
     assert.equal((await apply(synchronized, [plan])).status, 409)
     assert.equal((await apply(synchronized, [clue])).status, 409)
@@ -753,6 +758,69 @@ try {
     assert.equal(proseOnly.changes[0].syncOnApply, false)
     await api("PATCH", bookPath, { bookMemory: "" })
     await api("PATCH", "/settings", { globalMemory: "", writerModel: null, syncAfterWriting: false })
+    await api("PATCH", bookPath, { styleGuide: "Measured cadences." })
+    await api("PATCH", "/settings", { reviewDrafts: true })
+    const witness = "The gate was welded shut."
+    const past = (await api("POST", "/chapters", { novelId, title: "Witness", content: "<p>" + witness + "</p>" })).data
+    const now = (await api("POST", "/chapters", { novelId, title: "Return", content: "<p>She waited.</p>" })).data
+    const correction = { evidence: witness, original: "opened the gate", replacement: "touched the gate" }
+    const first = "She opened the gate.\nNobody answered."
+    const sample = await agentRun("Continue. End with Nobody answered.", [
+      messages => {
+        assert.match(JSON.stringify(messages), /Measured cadences/)
+        return tool("read", { kind: "chapter", id: past.id })
+      },
+      appendDraft(now.id, { minimumWords: 5, maximumWords: 8, anchors: [witness, "Unseen claim"] }),
+      "Too short.",
+      messages => {
+        assert.match(JSON.stringify(messages), /sceneEvidence/)
+        assert.match(JSON.stringify(messages), /welded shut/)
+        assert.doesNotMatch(JSON.stringify(messages), /Unseen claim/)
+        return first
+      },
+      (messages, tools) => {
+        assert.ok(!tools?.length)
+        const input = JSON.parse(messages.at(-1).content[0].text)
+        assert.equal(input.draft, first)
+        assert.deepEqual(input.excerpts, ["She waited.", witness])
+        return JSON.stringify({ fixes: [correction] })
+      }, reply,
+    ], { chapterId: now.id })
+    assert.equal(sample.status, "ready", sample.error)
+    assert.equal(sample.metrics.requests, 6)
+    assert.equal(sample.changes[0].after.content, "<p>She waited.</p><p>She touched the gate.</p><p>Nobody answered.</p>")
+    assert.equal(sample.changes[0].drafts[0].check.generated, 6)
+    assert.match(sample.changes[0].drafts[0].content, /opened the gate/)
+    assert.equal((await api("GET", "/chapters/" + now.id)).data.content, "<p>She waited.</p>")
+    const fix = { ...correction, evidence: "She waited." }
+    for (const output of ["bad JSON", { fixes: [] }, { fixes: [correction] },
+      { fixes: [fix, fix] }, { fixes: [{ ...fix, replacement: "one\ntwo" }] },
+      { fixes: [{ ...fix, replacement: "went to unlock the gate outside" }] },
+      { fixes: [{ ...fix, original: "Nobody answered.", replacement: "They replied." }] }]) {
+      const kept = await agentRun("Continue. End with Nobody answered.", [
+        appendDraft(now.id, { minimumWords: 5, maximumWords: 8 }), first, JSON.stringify(output), reply,
+      ], { chapterId: now.id, context: { includeChapterSummaries: 0 } })
+      assert.equal(kept.status, "ready", kept.error)
+      assert.match(kept.changes[0].after.content, /opened the gate/)
+      assert.match(kept.changes[0].after.content, /Nobody answered/)
+      assert.equal(kept.changes[0].drafts, undefined)
+    }
+    const quoted = await agentRun('Continue. Keep "the gate".', [
+      appendDraft(now.id, { anchors: Array(7).fill(witness) }), first,
+      JSON.stringify({ fixes: [{ ...fix, replacement: "tried the lock" }] }), reply,
+    ], { chapterId: now.id })
+    assert.equal(quoted.status, "ready")
+    assert.match(quoted.changes[0].after.content, /opened the gate/)
+    assert.match(quoted.steps.at(-1).detail, /未通过校验/)
+    const batch = await agentRun("Draft two chapters", [
+      appendDraft(firstBlank.id), "One scene.", '{"fixes":[]}', tool("read", { kind: "chapter", id: secondBlank.id }),
+      appendDraft(secondBlank.id), "Another scene.", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(batch.changes.length, 2)
+    assert.equal(batch.metrics.requests, 7)
+    await api("PATCH", "/settings", { reviewDrafts: false })
+    await api("PATCH", bookPath, { styleGuide: "" })
+    for (const chapter of [past, now]) await api("DELETE", "/chapters/" + chapter.id)
     const recovered = await agentRun("Continue", [
       tool("edit_prose", { mode: "append", instruction: "Continue", id: repeated.id, edits: [] }),
       messages => {
@@ -877,6 +945,22 @@ try {
     assert.equal(retryDraft.incomplete, undefined)
     assert.deepEqual(retryDraft.changes[0].check.lengthBounds, { minimum: 3, maximum: 5 })
     assert.equal(retryDraft.changes[0].check.generated, 4)
+    const note = { kind: "foreshadow", fields: { title: "Beacon", description: "A light" } }
+    const correctedNote = await agentRun("Create a clue", [
+      tool("write", { items: [{ ...note, id: "" }] }),
+      tool("write", { items: [note] }), reply,
+    ], { chapterId: chapter.id })
+    assert.equal(correctedNote.steps[0].status, "error")
+    assert.equal(correctedNote.changes.length, 1)
+    assert.equal(correctedNote.incomplete, undefined)
+    const inference = await agentRun("Record a clue", [
+      tool("read", { kind: "chapter", id: chapter.id }),
+      tool("write", { items: [{ kind: "foreshadow", fields: { title: "Theory", description: "Everyone survived" },
+        evidence: [{ field: "description", quote: "Before", sourceId: chapter.id, basis: "inference" }] }] }),
+      reply,
+    ], { chapterId: chapter.id })
+    assert.equal(inference.changes.length, 0)
+    assert.match(inference.steps[1].issues[0].message, /推断/)
     const ungrounded = await agentRun("Describe what they have in common", [
       tool("read", { kind: "chapter", id: chapter.id, limit: 4 }),
       tool("write", { items: [{ kind: "foreshadow", fields: { title: "Unsupported", description: "All survived" },

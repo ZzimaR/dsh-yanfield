@@ -387,6 +387,7 @@ export const server: Record<string, TranslateValue> = {
   "部分资料未通过原文和重复项校验。": "Some notes could not be verified against the source text or existing notes.",
   "此项已多次失败，请核对后再继续": "This item failed repeatedly. Check it before continuing.",
   "该设定还有子设定，请先移走或删除子设定": "This setting has child entries. Move or delete the child entries first.",
+  "仅保存有直接依据的事实，请移除推断或未知内容": "Remove inferences and unknowns. Save only directly supported facts.",
   "引文对应的字段不在本次改动中": "The cited field is missing from this change.",
   "引文未在已读范围内匹配。请先读取对应章节或候选，逐字复制引文并保留标点。": "The quote was not found in the passages read. Read the chapter or draft first and copy the exact wording and punctuation.",
   "引用来源已变化，请重新读取后再引用": "The source has changed. Read it again before citing it.",

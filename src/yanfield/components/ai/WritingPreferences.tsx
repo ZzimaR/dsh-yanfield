@@ -18,6 +18,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
   const [global, setGlobal] = React.useState(settings.globalMemory ?? "")
   const [book, setBook] = React.useState("")
   const [guide, setGuide] = React.useState("")
+  const [review, setReview] = React.useState(!!settings.reviewDrafts)
   const [sync, setSync] = React.useState(!!settings.syncAfterWriting)
   const [sample, setSample] = React.useState("")
   const [discard, setDiscard] = React.useState(false)
@@ -39,6 +40,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
   if (original && guide !== original.styleGuide) bookPatch.styleGuide = guide
   const globalPatch: Partial<AppSettings> = {}
   if (global !== (settings.globalMemory ?? "")) globalPatch.globalMemory = global
+  if (review !== !!settings.reviewDrafts) globalPatch.reviewDrafts = review
   if (sync !== !!settings.syncAfterWriting) globalPatch.syncAfterWriting = sync
   const bookChanged = Object.keys(bookPatch).length > 0
   const globalChanged = Object.keys(globalPatch).length > 0
@@ -66,7 +68,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
     }
   }
   const stats = React.useMemo(() => styleSample(sample), [sample])
-  const rhythm = stats && tr("参考节奏：平均每句 {sentence} 字、每段 {paragraph} 字，短句约 {short}%，引号内文字约 {dialogue}%，问句约 {questions}%。随情节自然变化。", stats)
+  const rhythm = stats && tr("参考节奏：平均每句 {sentence} 字、每段 {paragraph} 字，短句约 {short}%，引号内文字约 {dialogue}%，问句约 {questions}%。句长中间一半为 {lower}–{upper} 字，独立对白段约 {standalone}%。随情节自然变化。", stats)
   const area = "mt-1 block w-full resize-y rounded-md border border-line bg-surface p-2 text-sm text-ink"
   function requestClose() {
     if (busy) return
@@ -102,6 +104,10 @@ export function WritingPreferences({ novelId, settings, onClose }: {
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={sync} onChange={e => setSync(e.target.checked)} />
           <span>{tr("适用于所有作品。智能协作续写或起草时可按需整理资料，应用相关正文后提取档案。额外模型调用会计费。")}</span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={review} onChange={e => setReview(e.target.checked)} />
+          <span>{tr("写后复核（所有作品）。检查新稿中的矛盾并尝试局部修订，每轮最多多调用一次写手模型，会产生费用。")}</span>
         </label>
         {error && <p role="alert" className="text-danger">{error}</p>}
       </div>
