@@ -167,7 +167,7 @@ def check(browser, url, locale, width):
             with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
                 autosave.click()
         elif en == "About":
-            expect(page.get_by_role("dialog").last).to_contain_text("v0.3.1")
+            expect(page.get_by_role("dialog").last).to_contain_text("v" + json.loads((ROOT / "package.json").read_text(encoding="utf8"))["version"])
         if not zh and en in ("Appearance", "Agent"):
             settings = page.get_by_role("dialog").last
             expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
@@ -236,6 +236,26 @@ def check(browser, url, locale, width):
     page.keyboard.press("Control+s")
     page.wait_for_timeout(1300)
 
+    # Typography changes must survive closing the popover and leave prose untouched.
+    page.get_by_text("作品已创建" if zh else "Book created", exact=True).first.wait_for(state="hidden")
+    click("正文排版", "Typography")
+    typography = role("dialog", "正文排版", "Typography")
+    expect(typography).to_be_visible()
+    slider = typography.get_by_role("slider").first
+    original_size = int(slider.input_value())
+    slider.press("ArrowRight")
+    expect(slider).to_have_value(str(original_size + 1))
+    if width >= 1400:
+        box = typography.bounding_box()
+        assert box["x"] + box["width"] <= prose.bounding_box()["x"]
+    capture("typography")
+    click("还原本次调整", "Reset changes")
+    expect(slider).to_have_value(str(original_size))
+    page.keyboard.press("Escape")
+    expect(typography).to_be_hidden()
+    expect(prose).to_have_text(sentence)
+    capture("writing-desk")
+
     prose.click()
     page.keyboard.press("Control+Home")
     page.keyboard.press("Shift+ArrowRight")
@@ -252,8 +272,14 @@ def check(browser, url, locale, width):
     composer = page.locator(".ai-surface textarea").first
     shortcut = role("button", "接着写", "Continue writing")
     shortcut.wait_for()
+    shortcut.click()
+    remove_task = role("button", "移除任务", "Remove task")
+    expect(remove_task).to_be_visible()
+    role("button", "移除引用：潮痕", "Remove reference: 潮痕").click()
+    expect(remove_task).to_have_count(0)
     composer.fill("Keep my draft.")
     shortcut.click()
+    expect(remove_task).to_have_count(0)
     combined = composer.input_value()
     assert combined.startswith("Keep my draft.\n") and combined.splitlines()[-1].strip()
     shortcut.click()
@@ -372,6 +398,9 @@ def check(browser, url, locale, width):
     page.set_viewport_size(viewport)
     page.keyboard.press("Escape")
     page.get_by_role("dialog").first.wait_for(state="hidden")
+    if not role("tab", "目录", "Contents").is_visible() and preferences.is_visible():
+        click("关闭 AI 面板", "Close AI Panel")
+        expect(preferences).to_be_hidden()
     prose.click()
     page.keyboard.press("Control+Home")
     page.keyboard.press("Shift+ArrowRight")
@@ -420,6 +449,14 @@ def check(browser, url, locale, width):
         expect(right).to_have_attribute("aria-valuenow", "424")
         right.press("ArrowRight")
         page.set_viewport_size({"width": 860, "height": 900})
+        # The host may collapse its own sidebar here. Test the plugin's available width.
+        page.wait_for_timeout(450)
+        if prose.evaluate("el => el.getRootNode().host.clientWidth") >= 760:
+            expect(right).to_be_visible()
+            expect(left).to_be_hidden()
+            assert prose.bounding_box()["x"] + prose.bounding_box()["width"] <= right.bounding_box()["x"]
+            capture("two-column")
+        page.set_viewport_size({"width": 700, "height": 900})
         expect(right).to_be_hidden()
         page.set_viewport_size({"width": width, "height": 900})
         expect(right).to_have_attribute("aria-valuenow", "416")
@@ -597,6 +634,88 @@ def check(browser, url, locale, width):
                               data={"agentTokenLimit": 0, "agentCostLimit": 0,
                                     "defaultContext": {"maxTokens": 0, "contextBudget": 0}}).ok
     print(locale, width, "compact progress and in-place settings updates OK", flush=True)
+
+    # Reuse the isolated stream fixture to review edits without calling a model.
+    page.keyboard.press("Escape")
+    expect(detail).to_be_hidden()
+    chapter_url = url.split("?")[0] + "yanfield/api/chapters/" + run["chapterId"]
+    chapter = page.request.get(chapter_url).json()
+    revised = chapter["content"].replace("潮痕", "水印") + "<p>岸边的灯灭了。</p>"
+    change = dict(id="revision", kind="chapter", state="pending", targetId=chapter["id"],
+                  title=chapter["title"], before=chapter, after=dict(content=revised))
+    run.update(status="ready", preview="", changes=[change])
+    run["steps"][-1]["status"] = "complete"
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
+    click("在正文中审阅改动", "Review changes in text")
+    review = page.get_by_test_id("agent-inline-review")
+    expect(review).to_be_visible()
+    expect(review.locator("ins")).to_have_text(["水印", "岸边的灯灭了。"])
+    expect(review.locator("del")).to_have_text(["潮痕"])
+
+    def rgb(token):
+        return "rgb(%d, %d, %d)" % tuple(bytes.fromhex(token.lstrip("#")))
+
+    for theme in ["light", "dark"]:
+        page.wait_for_timeout(300)
+        colors = review.locator("ins, del").evaluate_all("""elements => elements.map(el => {
+            const style = getComputedStyle(el)
+            const token = name => style.getPropertyValue(name).trim()
+            return [el.tagName, style.color, style.backgroundColor, style.textDecorationLine,
+                    token("--jade"), token("--jade-soft"), token("--danger")]
+        })""")
+        for tag, color, background, decoration, jade, jade_soft, danger in colors:
+            if tag == "INS":
+                assert color == rgb(jade) and background == rgb(jade_soft)
+                assert "line-through" not in decoration
+            else:
+                assert color == rgb(danger) and "line-through" in decoration
+        capture("review-" + theme)
+        click("切换主题", "Switch theme")
+    click("返回正文编辑", "Back to editing")
+    expect(prose).to_have_text(sentence)
+    assert page.request.get(chapter_url).json()["content"] == chapter["content"]
+    assert not errors, errors
+    print(locale, width, "jade insertions, red deletions and unchanged manuscript OK", flush=True)
+
+    run.update(status="complete", changes=[], summary="> " + sentence.replace("潮痕", "水印"),
+               unverifiedQuotes=True, citations=[dict(chapterId=chapter["id"], title=chapter["title"],
+               updatedAt=chapter["updatedAt"], occurrence=0, quote=sentence, before="", after="")])
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
+    warning = page.get_by_text("部分引文未能逐字核对，请以正文为准。" if zh else
+                               "Some quotes could not be matched exactly. Check the manuscript for the original wording.", exact=True)
+    expect(warning).to_be_visible()
+    warning.scroll_into_view_if_needed()
+    capture("quote-check")
+    assert not errors, errors
+    print(locale, width, "quotation warning OK", flush=True)
+
+    # Hold the first save while the author adjusts the font again and leaves.
+    pending_saves = []
+    def hold_first_save(route):
+        if route.request.method == "PATCH" and "editorFontSize" in route.request.post_data_json and not pending_saves:
+            pending_saves.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/yanfield/api/settings", hold_first_save)
+    click("正文排版", "Typography")
+    size = role("slider", "字号", "Font size")
+    original = int(size.input_value())
+    with page.expect_request(lambda r: r.method == "PATCH" and "editorFontSize" in (r.post_data_json or {})):
+        size.press("ArrowRight")
+    size.press("ArrowRight")
+    page.keyboard.press("Escape")
+    click("返回概览", "Back to overview")
+    expect(prose).to_be_hidden()
+    with page.expect_response(lambda r: patch_settings(r) and r.request.post_data_json.get("editorFontSize") == original + 2):
+        pending_saves[0].continue_()
+    assert page.request.get(url.split("?")[0] + "yanfield/api/settings").json()["editorFontSize"] == original + 2
+    assert not errors, errors
+    print(locale, width, "queued typography saved on exit OK", flush=True)
     page.close()
 
 

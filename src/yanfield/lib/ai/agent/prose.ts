@@ -99,15 +99,21 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       throw new Error("每次最多生成 10 章正文，请先审阅已有候选")
     }
     const limits = mode === "append" || mode === "rewrite" ? input : undefined
-    if (limits?.minimumWords && limits.maximumWords && limits.minimumWords > limits.maximumWords) {
+    // Revising an addition in the same task keeps its original hard limits.
+    const priorAppendBase = draft && appendBases.get(draft.id)
+    const priorBounds = priorAppendBase !== undefined ? draft?.check?.lengthBounds : undefined
+    const bounds = {
+      minimum: priorBounds?.minimum ?? limits?.minimumWords,
+      maximum: priorBounds?.maximum ?? limits?.maximumWords,
+    }
+    if (bounds.minimum && bounds.maximum && bounds.minimum > bounds.maximum) {
       throw new Error("最低字数不能超过最高字数")
     }
-    const goal = lengthGoal(limits?.words, limits?.minimumWords, limits?.maximumWords)
+    const goal = lengthGoal(limits?.words, bounds.minimum, bounds.maximum)
     const { minimum: minimumWords, maximum: maximumWords, aim: targetWords } = goal
     const words = targetWords ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : minimumWords ?? 2000)
     const sourceHtml=String(source?.content??"")
     const selectedEdit = mode==="selection" ? prepareProseEdit(sourceHtml,proseSelection!,request.selectionReference) : undefined
-    const priorAppendBase = draft && appendBases.get(draft.id)
     const appendBase = mode === "append" ? priorAppendBase ?? sourceHtml : ""
     const appendDraft = mode === "append" && priorAppendBase !== undefined ? sourceHtml.slice(appendBase.length) : undefined
     const manuscript=stripHtml(sourceHtml)
@@ -181,7 +187,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       }, revision)
       const temperature = preset ? preset.temperature : undefined
       let writer = buildWriter()
-      const overBudget = () => budget > 0 && writer.reduce((sum, message) => sum + messageTokens(message), 0) > budget
+      const overBudget = () => budget > 0 && writer.reduce((sum, message) => sum + messageTokens(message, request.locale), 0) > budget
       for (const key of ["continuity", "earlierRequests"]) {
         if (overBudget() && references.delete(key)) {
           run.shortenedContext = true
@@ -305,18 +311,11 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       rememberDraft(change, old)
     }
     if (priorAppendBase !== undefined) generated = countWords(content.slice(priorAppendBase.length))
-    const previousCheck = change.check
     change.check = checkDraft(String(change.before?.content ?? ""), content, request.message,
       config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords, generated, minimumWords)
     if (maximumWords) change.check.maximum = maximumWords
-    const bounds = limits ? { minimum: limits.minimumWords, maximum: limits.maximumWords }
-      : priorAppendBase !== undefined ? previousCheck?.lengthBounds : undefined
-    if (bounds?.minimum !== undefined || bounds?.maximum !== undefined) {
-      change.check.lengthBounds = bounds
-      change.check.minimum ??= bounds.minimum
-      change.check.maximum ??= bounds.maximum
-    }
-    const lengthViolation = generated < (bounds?.minimum ?? 0) || generated > (bounds?.maximum ?? Infinity)
+    if (bounds.minimum !== undefined || bounds.maximum !== undefined) change.check.lengthBounds = bounds
+    const lengthViolation = generated < (bounds.minimum ?? 0) || generated > (bounds.maximum ?? Infinity)
     if (previousDraft && content !== sourceHtml && !stripHtml(sourceHtml).trim()) {
       change.check.repeatedOpening = repeatedOpening(String(previousDraft.after.content), content)
     }

@@ -40,6 +40,10 @@ Three columns:
 - **Middle**: prose editor (Tiptap). Toolbar has undo/redo, heading levels, bold / italic / underline / strike, quote, lists, divider, a formatting toolbar and an AI menu.
 - **Right**: AI assistant panel (section 6).
 
+Open **Aa** to adjust font, size, line height, letter spacing, and paragraph spacing. Changes save automatically for all books and leave the manuscript untouched. **Reset changes** restores the settings you had when you opened the panel. On shorter toolbars, look under **More formatting** for lists and quotes.
+
+When three columns would crowd the manuscript, the contents panel becomes a drawer. Press Alt+1 to open it. Closing the assistant or widening the window restores the previous layout. On smaller screens the assistant also opens in a drawer.
+
 Writing features:
 
 - Autosave with an adjustable delay (1.2 seconds by default) and manual save. The header shows the save status. If the chapter changes in another window, the writing desk keeps your draft and pauses saving. Copy the text you want to keep, then choose **Use saved version** and merge your edits.
@@ -81,7 +85,7 @@ Writing features:
 
 The assistant shows the current action and completed step count, or a live word count while drafting. Click the progress row to show or hide the checklist, tool steps, sources, and live draft. Open **Activity log** after completion. Chapter reviews and consistency checks keep their own progress displays.
 
-Continue writing and Check pacing add a removable reference to the current chapter. You can also add it with @. When the context budget allows, the initial request includes the first page of the referenced current chapter. The assistant can read additional pages as needed. Selections, outline-only tasks, retries, and follow-up edits read within the task scope.
+Continue writing and Check pacing add a removable reference to the current chapter. In an empty composer, **Continue writing** selects an append task in collaboration or drafting mode. Remove the task to ask a general question. If you already have a draft, this shortcut only adds the prompt. For ordinary requests that reference the current chapter with @, the first page is included when the context budget allows. The assistant can read additional pages as needed. Selections, outline-only tasks, retries, and follow-up edits read within the task scope.
 
 Open **Writing preferences** at the top of the assistant. A new book offers brainstorming, planning, and opening prompts. For existing prose, try **Continue writing** or **Check clues**. These shortcuts append to your draft without replacing your instructions. Clicking the same shortcut twice adds it only once. Review the draft before sending. Closing Writing preferences with unsaved changes prompts you to confirm.
 
@@ -103,7 +107,7 @@ Try “When does the ferry leave? Quote two earlier passages” or “The bus no
 
 ### Find passages and check continuity
 
-Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. The **Verify quotes** step flags excerpts that do not exactly match the text read and links to the exact passages it finds. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
+Use the magnifying glass on wide screens, **More actions → Search book**, or Ctrl / ⌘ + Shift + F. Filter by material type, volume, or chapter range. Prose matches are literal and case-sensitive. Click an outline match to open the corresponding book, volume, or chapter outline. Click a prose match to highlight it, then choose **Back to reading** to resume writing. After a lookup, inspect the assistant’s reading coverage and click a verified quotation to open the source. The **Verify quotes** step flags excerpts that do not exactly match the text read and links to the exact passages it finds. After this check, a notice appears below the reply if a block quote in the final answer could not be matched to a source passage. Search again if the chapter has changed. A match confirms the wording. You still need to judge the interpretation.
 
 Click the search term and result number above the prose to return to the selected match with the same filters and scroll position. Click **Refresh** after editing the manuscript.
 
@@ -179,7 +183,7 @@ Review flow:
 1. Prose proposals show a word delta such as `319 → 338 words (+19)`. Note proposals start as clickable names. Open one to see field differences and source passages, or to apply or discard that item. Linked fields such as **Parent place** show the linked item's name. Use the checkboxes next to the names to select notes to apply together. Open **Activity log** to see tools and materials read.
 2. The prose area opens the review at the first change. Deletions appear crossed out in red, and insertions are highlighted in green. Use **Go to change** for a single change, or **Previous change** and **Next change** to move between changes.
 3. **Keep all** saves the entire revision immediately. **Revert all** discards it.
-4. To review paragraph by paragraph, select **Keep** or **Revert**, then click **Confirm review**. Undecided paragraphs keep their original text. After closing a pending review, you can reopen it from the proposal card in the conversation.
+4. To review paragraph by paragraph, select **Keep** or **Revert**, then click **Confirm review**. Undecided paragraphs keep their original text. After closing a pending review, you can reopen it from the proposal card in the conversation. During this editor session, **Accept** also respects your paragraph choices. A reviewed chapter with no kept changes is skipped. Confirm your choices before reloading or leaving the editor.
 5. After applying you can **Undo this round** or open the **change history**.
 
 When prose is selected, a revision replaces only the selected text in the current chapter. You can also quote a unique passage to request a local edit and keep the surrounding text and formatting. Automatically suggested note changes start unchecked, with a quotation for each suggested field. If the quotation is already in the saved chapter, you can apply the note on its own. If the quotation appears only in the draft, keep the cited passage first or apply the prose and note together. You can request separate edits to personality, speech style, and long-term goals.

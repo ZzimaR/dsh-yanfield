@@ -73,6 +73,7 @@ interface EditorCanvasProps {
   onExitImmersive: () => void;
   onSave: () => void;
   /** 正文顶部的 AI 快捷任务条插槽（由上层注入，保持本组件与 AI 解耦） */
+  typography?: React.ReactNode
   aiBar?: React.ReactNode;
   review?: {run:AgentRun;changeId:string}|null;
   onReviewTarget?: (target: ReviewTarget) => void;
@@ -201,7 +202,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
   const extensions = React.useMemo(
     () => [
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
-      Placeholder.configure({ placeholder: tr("在这里落笔……写成段落，别写成 PPT。") }),
+      Placeholder.configure({ placeholder: tr("写下第一段…") }),
       Highlight.configure({ multicolor: false }),
       FindHighlight,
       InactiveSelection,
@@ -251,6 +252,18 @@ export function EditorCanvas(props: EditorCanvasProps) {
     };
   }, [editor, chapterId]);
 
+  // Review navigation shares the viewport, but must not replace the reading position.
+  const prosePosition = React.useRef<number | null>(null)
+  React.useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+    if (pendingReview) prosePosition.current = viewport.scrollTop
+    else if (prosePosition.current !== null) {
+      viewport.scrollTop = prosePosition.current
+      prosePosition.current = null
+    }
+  }, [pendingReview])
+
   // EditorWorkbench mounts a fresh editor per chapter so history cannot cross chapters.
   React.useLayoutEffect(() => {
     if (!editor || !chapterId) return;
@@ -265,7 +278,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
     emitSelection({ ...EMPTY_SELECTION, chapterId });
     return () => {
       if (editor.isDestroyed || !scroller) return;
-      chapterPositions?.set(chapterId, { head: editor.state.selection.head, scrollTop: scroller.scrollTop });
+      chapterPositions?.set(chapterId, { head: editor.state.selection.head, scrollTop: prosePosition.current ?? scroller.scrollTop });
     };
   }, [editor, chapterId, chapterPositions]);
 
@@ -316,7 +329,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
         const targetOffset = rect.height * TYPEWRITER_TARGET_RATIO;
         const delta = caretOffset - targetOffset;
         if (Math.abs(delta) < 24) return;
-        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const reduceMotion = container.closest('[data-motion="off"]') || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         container.scrollTo({ top: container.scrollTop + delta, behavior: reduceMotion ? "auto" : "smooth" });
       } catch {
         /* coordsAtPos 在极端光标位置可能抛错，忽略即可，不影响写作 */
@@ -458,7 +471,7 @@ export function EditorCanvas(props: EditorCanvasProps) {
           )}
 
           {/* AI 任务收进格式工具栏的一个下拉入口。 */}
-          {!immersive ? <FormatToolbar editor={editor} className="sticky top-0 z-20 mb-6 border-b border-line/70 bg-paper py-2">{aiBar}</FormatToolbar> : null}
+          {!immersive ? <FormatToolbar editor={editor} typography={props.typography} className="sticky top-0 z-20 mb-6 border-b border-line/70 bg-paper py-2">{aiBar}</FormatToolbar> : null}
           </> : null}
 
           {editor ? (

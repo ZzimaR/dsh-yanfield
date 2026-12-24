@@ -286,6 +286,7 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
     },
   ], { ...context, context: { contextBudget: 12000 } })
   assert.equal(paged.status, "complete")
+  assert.ok(paged.metrics.peakInput <= 12000)
 
   const db = new DatabaseSync(dbPath)
   try {

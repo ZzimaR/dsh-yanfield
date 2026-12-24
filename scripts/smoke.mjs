@@ -360,6 +360,7 @@ try {
     assert.deepEqual(events.filter(event => event.type === "agent-thinking").map(event => event.phase), ["start", "delta"])
   })
   assert.equal(interruptedThought.status, "aborted")
+  assert.equal(interruptedThought.errorCode, "MODEL_ABORTED")
   assert.deepEqual(interruptedThought.thoughts.map(thought => thought.text), ["Partial thought"])
   assert.deepEqual(interruptedThought.changes, [])
 
@@ -670,6 +671,33 @@ try {
   ], { chapterId: repeated.id })
   assert.deepEqual(appendShort.changes[0].after, { content: repeatedHtml + "<p>Then she went home.</p>" })
   assert.equal(appendShort.changes[0].targetId, repeated.id)
+  for (const taskMode of ["auto", "draft"]) {
+    const preset = await agentRun("Keep going", [
+      (_, tools) => {
+        const { properties } = tools.find(t => t.name === "edit_prose").parameters
+        assert.equal(properties.mode.const, "append")
+        assert.equal(properties.edits, undefined)
+        assert.equal(!!properties.organizeNotes, taskMode === "auto")
+        return tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue" })
+      },
+      "The train arrived.", reply,
+    ], { chapterId: repeated.id, taskMode, writingPreset: "continue" })
+    assert.equal(preset.changes[0].after.content, repeatedHtml + "<p>The train arrived.</p>")
+  }
+  const correctedMode = await agentRun("Continue at the end", [
+    tool("read", { kind: "chapter", id: repeated.id }),
+    tool("edit_prose", { id: repeated.id, mode: "patch", instruction: "Continue",
+      edits: [{ original: "Untouched.", replacement: "Untouched.\nNew paragraph." }] }),
+    messages => {
+      assert.match(JSON.stringify(messages), /PATCH_STRUCTURE/)
+      return tool("edit_prose", { id: repeated.id, mode: "append", instruction: "Continue" })
+    },
+    "A new paragraph.", reply,
+  ], { chapterId: repeated.id })
+  assert.equal(correctedMode.steps[1].status, "error")
+  assert.equal(correctedMode.incomplete, undefined)
+  assert.equal(correctedMode.changes[0].after.content, repeatedHtml + "<p>A new paragraph.</p>")
+  assert.equal((await api("GET", "/chapters/" + repeated.id)).data.content, repeatedHtml)
   const firstBlank = (await api("POST", "/chapters", { novelId, title: "Draft One" })).data
   const secondBlank = (await api("POST", "/chapters", { novelId, title: "Draft Two" })).data
   const appendDraft = (id, options = {}) => tool("edit_prose", { id, mode: "append", instruction: "Draft the chapter.", ...options })
@@ -767,8 +795,8 @@ try {
       messages => {
         const receipt = messages.findLast(message => message.source.kind === "tool")
         assert.deepEqual(JSON.parse(receipt.content[0].text), {
-          ok: true,
-          matches: [{ quote: exact, chapters: [source.id] }, { quote: changedPunctuation, chapters: [] }],
+          ok: false,
+          matches: [{ quote: exact, chapters: [source.id], reference: "[Q1]" }, { quote: changedPunctuation, chapters: [] }],
         })
         return "> " + changedPunctuation
       },
@@ -776,11 +804,54 @@ try {
     assert.equal(verified.steps.find(step => step.tool === "verify_quotes").status, "partial")
     assert.equal(verified.status, "complete", verified.error || verified.summary)
     assert.equal(verified.summary, "> " + changedPunctuation)
+    assert.equal(verified.unverifiedQuotes, true)
+    const exactReply = await agentRun("Quote the passage", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: [exact, changedPunctuation] }),
+      "Quote\n  > " + exact,
+    ], { chapterId: source.id })
+    assert.equal(exactReply.unverifiedQuotes, undefined)
+    assert.equal(exactReply.citations[0].quote, exact)
     assert.deepEqual(verified.citations.map(item => [item.chapterId, item.quote]), [[source.id, exact]])
+    const byReference = await agentRun("Cite in reverse order", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: [changedPunctuation, exact] }),
+      tool("verify_quotes", { quotes: [exact, "the sign."] }),
+      { deltas: ["Notes [Q1]\n  > [Q", "2]\n\n> [", "Q1]"] },
+    ], { chapterId: source.id }, events => {
+      assert.equal(events.filter(e => e.type === "delta").map(e => e.text).join(""), "Notes [Q1]\n  > the sign.\n\n> " + exact)
+    })
+    assert.equal(byReference.summary, "Notes [Q1]\n  > the sign.\n\n> " + exact)
+    assert.equal(byReference.unverifiedQuotes, undefined)
+    const inline = await agentRun("Cite inline", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: [exact] }),
+      { deltas: ["- Example: > [", "Q1] (opening)\nUnknown: > [Q9]"] },
+    ], { chapterId: source.id })
+    assert.equal(inline.summary, "- Example: " + exact + " (opening)\nUnknown: > [Q9]")
+    assert.equal(inline.citations[0].quote, exact)
+    const mixedLines = await agentRun("Check lines", [
+      tool("read", { kind: "chapter", id: source.id }),
+      tool("verify_quotes", { quotes: ["I saw", "the sign."] }),
+      "> I saw\n> the sign.",
+    ], { chapterId: source.id })
+    assert.equal(mixedLines.unverifiedQuotes, true)
     await api("DELETE", "/chapters/" + source.id)
     const common = title => tool("write", { items: [{ kind: "foreshadow",
       fields: { title, plantedChapterId: chapter.id, description: "Unsupported guess" },
       evidence: [{ field: "description", quote: "Before", sourceId: chapter.id }] }] })
+    const invalidKind = tool("write", { items: [{ kind: "invalid", fields: { title: "Trial" } }] })
+    const retryClue = title => agentRun("Create a clue", [
+      tool("read", { kind: "chapter", id: chapter.id }), invalidKind,
+      tool("write", { items: [{ kind: "foreshadow", fields: { title, description: "Detail" },
+        evidence: [{ field: "description", quote: "Not in the chapter", sourceId: chapter.id }] }] }),
+      common(title), reply,
+    ], { chapterId: chapter.id })
+    const repaired = await retryClue("Trial")
+    assert.deepEqual(repaired.steps.map(step => step.status), ["complete", "error", "error", "complete"])
+    assert.equal(repaired.changes.length, 1)
+    assert.equal(repaired.incomplete, undefined)
+    assert.equal((await retryClue("Another")).incomplete, 1)
     const clues = await agentRun("新建一条伏笔来比较两件事，再建立一条伏笔记录后果", [
       tool("read", { kind: "chapter", id: chapter.id }), common("First"), common("Second"), reply,
     ], { chapterId: chapter.id })
@@ -798,6 +869,14 @@ try {
     assert.equal(longDraft.incomplete, 1)
     assert.equal(longDraft.changes[0].check.generated, 6)
     assert.match(longDraft.summary, /字数要求/)
+    const retryDraft = await agentRun("Append 3 to 5 words", [
+      appendDraft(firstBlank.id, { minimumWords: 3, maximumWords: 5 }), "One two.", "One two.",
+      tool("read", { kind: "chapter", id: firstBlank.id }),
+      appendDraft(firstBlank.id), "One two three four five six.", "One two three four.", reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(retryDraft.incomplete, undefined)
+    assert.deepEqual(retryDraft.changes[0].check.lengthBounds, { minimum: 3, maximum: 5 })
+    assert.equal(retryDraft.changes[0].check.generated, 4)
     const ungrounded = await agentRun("Describe what they have in common", [
       tool("read", { kind: "chapter", id: chapter.id, limit: 4 }),
       tool("write", { items: [{ kind: "foreshadow", fields: { title: "Unsupported", description: "All survived" },

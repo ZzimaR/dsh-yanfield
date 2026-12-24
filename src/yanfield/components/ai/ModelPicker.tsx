@@ -289,7 +289,7 @@ export function ModelPicker({
           aria-hidden
         />
         <span className="truncate" title={fullLabel}>{label}</span>
-        {thinkingSupported?<span className="shrink-0 text-[9px] text-ink-4">{tr("思考·{level}", { level: tr(THINKING_OPTIONS.find(o=>o.value===(thinking||"default"))?.label ?? "") })}</span>:null}
+        {thinkingSupported && thinking && thinking !== "default" ?<span className="shrink-0 text-[9px] text-ink-4">{tr("思考·{level}", { level: tr(THINKING_OPTIONS.find(o=>o.value===(thinking||"default"))?.label ?? "") })}</span>:null}
         <ChevronDown className="size-2.5 shrink-0 opacity-70" />
       </button>
 

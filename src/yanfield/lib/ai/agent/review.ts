@@ -59,7 +59,7 @@ export async function* reviewChapters(run: AgentRun, command: NonNullable<Return
       { role: "system", content: instructions + " " + task },
       { role: "user", content: JSON.stringify({ focus, material }) },
     ]
-    if (messages.reduce((sum, message) => sum + messageTokens(message), 256) > (budget || 16000)) throw new Error(tooLarge)
+    if (messages.reduce((sum, message) => sum + messageTokens(message, run.requestContext?.locale), 256) > (budget || 16000)) throw new Error(tooLarge)
     let text = ""
     for await (const chunk of complete(messages, { temperature: 0.2, structured })) {
       if (chunk.type === "delta") text += chunk.text

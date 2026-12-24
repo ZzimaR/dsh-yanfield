@@ -2,6 +2,12 @@ import type { TranslateValue } from "../core"
 
 /** editor copy: writing desk chrome, chapter tree, outline, codex, archives, review. */
 export const editor: Record<string, TranslateValue> = {
+  "正文排版": "Typography",
+  "还原本次调整": "Reset changes",
+  "宋体": "Serif",
+  "黑体": "Sans",
+  "更多格式": "More formatting",
+  "写下第一段…": "Write the first paragraph…",
   "恢复默认面板布局": "Reset panel layout",
   "已恢复默认面板布局": "Panel layout reset",
   "拖动调宽，双击恢复默认宽度": "Drag to resize or double-click to reset",

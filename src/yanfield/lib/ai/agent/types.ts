@@ -123,6 +123,7 @@ export interface FailedItem {
 export interface AgentRun {
   writerModel?: string
   audit?: import("./audit-types").AuditReport
+  unverifiedQuotes?: boolean
   citations?: import("@/lib/editor/passage").Passage[]
   searchScope?: { throughChapter: number; totalChapters: number }
   reading?: { chapterId: string; title: string; complete: boolean; ranges: [number, number][] }[]

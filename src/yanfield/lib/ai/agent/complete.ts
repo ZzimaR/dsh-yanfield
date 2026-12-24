@@ -9,8 +9,12 @@ import { getEffectiveAiPricing, getSettings } from "@/lib/repo"
 import { estimateAiCost } from "@/lib/ai/cost"
 import { agentTools } from "./tools"
 
-export function messageTokens(message: AiMessage): number {
-  return estimateTokens(message.content + (message.reasoning_content ?? "")) + 4 +
+function modelContent(message: AiMessage, locale: "zh" | "en") {
+  return message.role === "system" ? withLanguageDirective("", locale).trimStart() + "\n\n" + message.content : message.content
+}
+
+export function messageTokens(message: AiMessage, locale: "zh" | "en" = "zh"): number {
+  return estimateTokens(modelContent(message, locale) + (message.reasoning_content ?? "")) + 4 +
     (message.toolCalls?.reduce((total, call) => total + estimateTokens(call.name + call.input) + 8, 0) ?? 0)
 }
 export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
@@ -35,15 +39,13 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       ?? (sameModel ? getEffectiveAiPricing(settings) : { inputPerMillion: 0, outputPerMillion: 0 })
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
-    const input = messages.map(message => message.role === "system" ? {
-      ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
-    } : message)
+    const input = messages.map(message => message.role === "system" ? { ...message, content: modelContent(message, locale) } : message)
     const thinkingLevel = options.shortWrite && thinking.options.some(option => option.value === "low")
       ? "low" : target.thinkingLevel
     const tools = options.tools ? availableTools : undefined
     let usage: Extract<ProviderChunk, { type: "usage" }> | undefined
     let outputTokens = 0
-    const prompt = input.reduce((sum, message) => sum + messageTokens(message), 0) + (tools ? toolTokens : 0)
+    const prompt = messages.reduce((sum, message) => sum + messageTokens(message, locale), 0) + (tools ? toolTokens : 0)
     let remaining = settings.agentTokenLimit ? settings.agentTokenLimit - spent.tokens - prompt : Infinity
     if (settings.agentCostLimit) {
       if (!(budgetPrice.inputPerMillion > 0 && budgetPrice.outputPerMillion > 0)) {

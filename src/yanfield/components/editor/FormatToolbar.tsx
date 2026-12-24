@@ -9,13 +9,14 @@ import {
   List,
   ListOrdered,
   Minus,
+  MoreHorizontal,
   Quote,
   Redo2,
   Strikethrough,
   Underline,
   Undo2,
 } from "lucide-react";
-import { IconButton, Tooltip } from "@/components/ui/kit";
+import { Dropdown, IconButton, Tooltip } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 
@@ -23,6 +24,7 @@ interface FormatToolbarProps {
   /** 编辑器实例；未就绪时工具栏不渲染 */
   editor: Editor | null;
   className?: string;
+  typography?: React.ReactNode
   children?: React.ReactNode;
 }
 
@@ -88,17 +90,26 @@ const TEXT_BUTTON_CLASS = "size-auto h-7 min-w-7 w-auto px-1.5 text-[11px] font-
  * 点击后焦点回到正文，选区不丢失。段落样式用互斥的三个按钮（正文 / H2 / H3），
  * 与图标按钮共用 aria-label 中文 + Tooltip，方便键盘与读屏。
  */
-export function FormatToolbar({ editor, className, children }: FormatToolbarProps) {
+export function FormatToolbar({ editor, className, children, typography }: FormatToolbarProps) {
   const tr = useT();
   useEditorTick(editor);
 
   if (!editor) return null;
 
   const isParagraph = editor.isActive("paragraph");
+  const extra = [
+    { label: "删除线", Icon: Strikethrough, active: editor.isActive("strike"), onSelect: () => editor.chain().focus().toggleStrike().run() },
+    { label: "高亮", Icon: Highlighter, active: editor.isActive("highlight"), onSelect: () => editor.chain().focus().toggleHighlight().run() },
+    { label: "无序列表", Icon: List, active: editor.isActive("bulletList"), onSelect: () => editor.chain().focus().toggleBulletList().run() },
+    { label: "有序列表", Icon: ListOrdered, active: editor.isActive("orderedList"), onSelect: () => editor.chain().focus().toggleOrderedList().run() },
+    { label: "引用", Icon: Quote, active: editor.isActive("blockquote"), onSelect: () => editor.chain().focus().toggleBlockquote().run() },
+    { label: "分隔线", Icon: Minus, active: false, onSelect: () => editor.chain().focus().setHorizontalRule().run() },
+  ]
 
   return (
-    <div role="toolbar" aria-label={tr("格式工具栏")} className={cn("flex min-w-0 items-center gap-1", className)}>
+    <div role="toolbar" aria-label={tr("格式工具栏")} className={cn("@container flex min-w-0 items-center gap-1", className)}>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
+        {typography}
         <ToolbarButton label="撤销" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>
           <Undo2 className="size-3.5" />
         </ToolbarButton>
@@ -148,47 +159,15 @@ export function FormatToolbar({ editor, className, children }: FormatToolbarProp
         >
           <Underline className="size-3.5" />
         </ToolbarButton>
-        <ToolbarButton
-          label="删除线"
-          active={editor.isActive("strike")}
-          onClick={() => editor.chain().focus().toggleStrike().run()}
-        >
-          <Strikethrough className="size-3.5" />
-        </ToolbarButton>
-        <ToolbarButton
-          label="高亮"
-          active={editor.isActive("highlight")}
-          onClick={() => editor.chain().focus().toggleHighlight().run()}
-        >
-          <Highlighter className="size-3.5" />
-        </ToolbarButton>
-
-        <ToolbarDivider />
-
-        <ToolbarButton
-          label="无序列表"
-          active={editor.isActive("bulletList")}
-          onClick={() => editor.chain().focus().toggleBulletList().run()}
-        >
-          <List className="size-3.5" />
-        </ToolbarButton>
-        <ToolbarButton
-          label="有序列表"
-          active={editor.isActive("orderedList")}
-          onClick={() => editor.chain().focus().toggleOrderedList().run()}
-        >
-          <ListOrdered className="size-3.5" />
-        </ToolbarButton>
-        <ToolbarButton
-          label="引用"
-          active={editor.isActive("blockquote")}
-          onClick={() => editor.chain().focus().toggleBlockquote().run()}
-        >
-          <Quote className="size-3.5" />
-        </ToolbarButton>
-        <ToolbarButton label="分隔线" onClick={() => editor.chain().focus().setHorizontalRule().run()}>
-          <Minus className="size-3.5" />
-        </ToolbarButton>
+        <div className="hidden items-center gap-0.5 @[540px]:flex">
+          {extra.map(({ label, active, onSelect, Icon }) => (
+            <ToolbarButton key={label} label={label} active={active} onClick={onSelect}><Icon className="size-3.5" /></ToolbarButton>
+          ))}
+        </div>
+        <div className="inline-flex @[540px]:hidden">
+          <Dropdown width={164} trigger={<IconButton size="sm" label={tr("更多格式")}><MoreHorizontal className="size-4" /></IconButton>}
+            items={extra.map(({ label, Icon, onSelect }) => ({ label: tr(label), icon: <Icon className="size-3.5" />, onSelect }))} />
+        </div>
       </div>
       {children ? <div className="shrink-0">{children}</div> : null}
     </div>

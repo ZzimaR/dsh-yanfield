@@ -61,7 +61,7 @@ export class ProseEditError extends Error {
   constructor(readonly code: "PATCH_NOT_LOCATED" | "PATCH_STRUCTURE") {
     super(code === "PATCH_NOT_LOCATED"
       ? "局部修改没有匹配到唯一的原文"
-      : "修订未能保留原来的段落结构，请重试或缩小选区")
+      : "局部替换需保持原文分段。续写请用章末追加，插入新段请指定位置。")
   }
 }
 

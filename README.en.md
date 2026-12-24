@@ -16,6 +16,13 @@
 
 ## Recent updates
 
+### v0.3.2
+
+- **Typography** opens from **Aa** in the toolbar. Change font, size, line height, letter spacing, and paragraph spacing while writing. The contents panel moves into a drawer when space is limited.
+- **Paragraph review** shares your choices with the assistant’s batch action. The preview and word count update as you choose. Closing review returns you to your reading position.
+- **Writing Assistant** has a quieter start screen and compact review controls. Expand the full reply, note fields, or task details when you need them.
+- **Continue writing** appends to the chapter when used on its own. The assistant pages through long catalogs within the context budget and can insert verified passages directly.
+
 ### v0.3.1
 
 - **Writing desk** remembers panel layouts. Look up selected prose in the codex or find a codex entry in the manuscript. Collapse advanced settings to a summary.

@@ -8,6 +8,19 @@ import type { TranslateValue } from "../core"
  * English UI text; `{one, other}` values are selected by `params.count`.
  */
 export const ai: Record<string, TranslateValue> = {
+  "仅写入已保留的段落，其余沿用原文。": "Only kept changes will be applied. The rest stays as written.",
+  "选择要接受的改动": "Select changes to accept",
+  "已接受 {count} 项": { one: "{count} change accepted", other: "{count} changes accepted" },
+  "查看完整回复": "Show full reply",
+  "新会话": "New chat",
+  "从这章继续": "Pick up here",
+  "从哪里开始？": "Where to start?",
+  "切换智能体 · {name}": "Switch agent · {name}",
+  "仅接受已保留的段落": "Only kept changes will be applied",
+  "未保留段落，已跳过本章": "No changes kept. This chapter will be skipped.",
+  "删去「{text}」": "Remove “{text}”",
+  "{count} 项待确认": { one: "{count} change to review", other: "{count} changes to review" },
+  "接受 {count} 项": { one: "Accept {count} change", other: "Accept {count} changes" },
   "请在设置中添加模型，或启用离线演示模式。": "Add a model or enable offline demo mode in Settings.",
 
   "公示价 {cost}": "Published rates {cost}",
@@ -101,6 +114,8 @@ export const ai: Record<string, TranslateValue> = {
   "查看报告 · {count} 条意见": { one: "View report · {count} finding", other: "View report · {count} findings" },
   "处理检查项": "Finding status",
   "准备修订请求": "Prepare revision request",
+  "部分引文未能逐字核对，请以正文为准。": "Some quotes could not be matched exactly. Check the manuscript for the original wording.",
+  "原文片段 · 点击回到正文核对": "Source passages · Open in manuscript to compare",
   "已核对引文，分析与建议仍需判断": "Quotes verified against the source. Interpretations still need review.",
   "正文读取范围 · {count} 章": "Reading coverage · {count} chapter(s)",
   "已读全文": "Read in full",
@@ -425,7 +440,7 @@ export const ai: Record<string, TranslateValue> = {
   "未命名角色": "Untitled character",
   "未命名设定": "Untitled codex entry",
   "未命名章节": "Untitled chapter",
-  "未配置模型": "No model configured",
+  "未配置模型": "No model",
   "未启用": "Disabled",
   "未设置单价": "No price set",
   "未设置缓存单价": "No cached-input price set",

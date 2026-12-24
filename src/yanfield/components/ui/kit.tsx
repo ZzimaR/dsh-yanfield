@@ -9,7 +9,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/ui/cn";
-import { yanfieldPortal } from "@/lib/ui/portal";
+import { yanfieldPanelBounds, yanfieldPortal } from "@/lib/ui/portal";
 import { useYanfieldPanelBounds } from "@/lib/ui/hooks";
 import { followMenu } from "@/lib/ui/anchor-position";
 import { useOverlayMotion } from "@/lib/ui/overlay-motion";
@@ -906,33 +906,72 @@ export function Dropdown({
   align?: "start" | "end";
   width?: number;
 }) {
+  return <Popover trigger={trigger} align={align} width={width}>
+    {close => <>
+      {items.map((item, index) =>
+        "separator" in item ? (
+          <div key={`sep-${index}`} className="my-1 h-px bg-line" />
+        ) : (
+          <button
+            key={index}
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            onClick={() => {
+              close()
+              item.onSelect();
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors duration-150",
+              item.danger ? "text-danger hover:bg-danger/10" : "text-ink hover:bg-surface-2",
+              item.disabled && "cursor-not-allowed opacity-50",
+            )}
+          >
+            {item.icon ? <span className="shrink-0 text-ink-3">{item.icon}</span> : null}
+            <span className="flex-1 truncate">{item.label}</span>
+            {item.hint ? <span className="text-[11px] text-ink-4">{item.hint}</span> : null}
+          </button>
+        ),
+      )}
+    </>}
+  </Popover>
+}
+
+export function Popover({ trigger, align = "end", width, title, children }: {
+  trigger: React.ReactNode
+  align?: "start" | "end" | "before"
+  width: number
+  title?: string
+  children: (close: () => void) => React.ReactNode
+}) {
   const [open, setOpen] = React.useState(false);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const { present, ...motion } = useOverlayMotion(open, menuRef);
-  const [pos, setPos] = React.useState<{ top: number; left: number; openUp: boolean } | null>(null);
+  const [pos, setPos] = React.useState<{ top: number; left: number; openUp: boolean; width: number; maxHeight: number } | null>(null);
 
-  // 菜单用 portal 渲染到 body：避免被 header/滚动容器的 overflow 裁切，也避免 z-index 被父级层级压住
+  // 菜单在写作台的 portal 中渲染，避免被滚动容器裁切。
   React.useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const anchor = anchorRef.current;
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const menuHeight = menuRef.current?.offsetHeight ?? 0;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      let left = align === "end" ? rect.right - width : rect.left;
-      left = Math.min(Math.max(8, left), Math.max(8, vw - width - 8));
-      let top = rect.bottom + 6;
-      const openUp = menuHeight > 0 && top + menuHeight > vh - 8;
-      if (openUp) {
-        top = Math.max(8, rect.top - menuHeight - 6);
-      }
-      setPos({ top, left, openUp });
+      const panel = yanfieldPanelBounds() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+      const actualWidth = Math.min(width, panel.width - 16)
+      const x = align === "before" ? rect.left - actualWidth - 8 : align === "end" ? rect.right - actualWidth : rect.left
+      const left = Math.max(panel.left + 8, Math.min(x, panel.left + panel.width - actualWidth - 8))
+      const above = rect.top - panel.top - 14
+      const below = panel.top + panel.height - rect.bottom - 14
+      const menuHeight = (menuRef.current?.scrollHeight ?? 0) + 2
+      const openUp = below < menuHeight && above > below
+      const maxHeight = openUp ? above : below
+      const top = openUp ? rect.top - Math.min(menuHeight, maxHeight) - 6 : rect.bottom + 6
+      setPos({ top, left, openUp, width: actualWidth, maxHeight })
     };
     if (!anchorRef.current || !menuRef.current) return;
     const stopFollowing = followMenu(anchorRef.current, menuRef.current, place, () => setOpen(false));
+    menuRef.current.querySelector<HTMLElement>("[data-initial-focus]")?.focus({ preventScroll: true })
     const onPointerDown = (event: PointerEvent) => {
       // shadow DOM 下 event.target 会被重定向到 host，必须用 composedPath 判断
       if (isInsideComposedPath(event, [menuRef.current, anchorRef.current])) return;
@@ -950,7 +989,7 @@ export function Dropdown({
       stopFollowing();
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [open, align, width]);
+  }, [open, align, width, title]);
 
   return (
     <span ref={anchorRef} className="inline-flex">
@@ -963,35 +1002,12 @@ export function Dropdown({
               ref={menuRef}
               {...motion}
               data-yf-menu-side={pos?.openUp ? "above" : undefined}
-              className="yf-menu-motion fixed z-[80] overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-float"
-              style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
-              role="menu"
+              className="yf-menu-motion scroll-thin fixed z-[80] overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-float"
+              style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: pos?.width ?? width, maxHeight: pos?.maxHeight }}
+              role={title ? "dialog" : "menu"}
+              aria-label={title}
             >
-              {items.map((item, index) =>
-                "separator" in item ? (
-                  <div key={`sep-${index}`} className="my-1 h-px bg-line" />
-                ) : (
-                  <button
-                    key={index}
-                    type="button"
-                    role="menuitem"
-                    disabled={item.disabled}
-                    onClick={() => {
-                      setOpen(false);
-                      item.onSelect();
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors duration-150",
-                      item.danger ? "text-danger hover:bg-danger/10" : "text-ink hover:bg-surface-2",
-                      item.disabled && "cursor-not-allowed opacity-50",
-                    )}
-                  >
-                    {item.icon ? <span className="shrink-0 text-ink-3">{item.icon}</span> : null}
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {item.hint ? <span className="text-[11px] text-ink-4">{item.hint}</span> : null}
-                  </button>
-                ),
-              )}
+              {children(() => setOpen(false))}
             </div>,
             yanfieldPortal(),
           )

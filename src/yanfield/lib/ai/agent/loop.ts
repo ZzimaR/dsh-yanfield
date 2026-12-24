@@ -9,7 +9,7 @@ import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
 import { ProseEditError } from "./prose-edit"
 import { proposalReceipt } from "./receipt"
-import { CHAPTER_RECEIPT_LIMIT, TOOL_RECEIPT_LIMIT } from "./read-page"
+import { CHAPTER_RECEIPT_LIMIT, fitsReceipt, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
 import { stageChapterDirectoryAction } from "./chapter-directory"
@@ -17,11 +17,13 @@ import { stageChapterPair } from "./chapter-pair"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
 import { shiftTime } from "./clock"
-import { toolInfo, clockSchema, quotesSchema, deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
+import { cardKinds, outlineKinds, toolInfo, clockSchema, quotesSchema, deleteChapterSchema, deleteSchema, itemSchema, mergeChaptersSchema, moveChapterBlocksSchema, moveChapterSchema, organizeChaptersSchema, proseSchema, readSchema, renameChapterSchema, searchSchema, splitChapterSchema, writeSchema } from "./tools"
 import { ENTITY_LABEL, isChapterOperation, type AgentChange, type AgentRequest, type AgentRun, type AgentStep, type Fields } from "./types"
 import type { Workspace } from "./workspace"
 import type { ExecutionPolicy } from "./policy"
 
+const receiptLimit = TOOL_RECEIPT_LIMIT + 3000
+const writableKinds = new Set<string>([...cardKinds, ...outlineKinds])
 const REPLY_LANGUAGE_RULE =
   "Reply in the language of the author's instruction in current.request. Follow any explicit reply language in that full request. authorRequest is a reminder excerpt. Quoted titles, names, reference material, and tool results do not change the reply language. Preserve names as written."
 const CHANGE_REPLY_RULE =
@@ -89,8 +91,8 @@ export async function* runTools(input: {
     run.failedItems.push(item)
   }
   const permitted = (item: FailedItem) => !retryOnly || Boolean(run.failedItems?.some(old => sameItem(item, old)))
-  const resolved = (item: FailedItem) => {
-    if (run.failedItems) run.failedItems = run.failedItems.filter(old => !sameItem(item, old))
+  const resolved = (item: FailedItem, staged?: AgentChange) => {
+    if (run.failedItems) run.failedItems = run.failedItems.filter(old => !sameItem(item, old) && !(staged && matchesChange(old, staged)))
   }
   let pageLimit = Number.POSITIVE_INFINITY
   let callsMade = run.metrics?.toolCalls ?? 0
@@ -164,11 +166,18 @@ export async function* runTools(input: {
           step.status = verified ? "partial" : "error"
           step.detail = "有引文未在已读正文中精确匹配"
         }
-        return { ok: verified > 0, matches }
+        return { ok: verified === matches.length, matches }
       }
       if (call.name === "search") {
         const args = searchSchema.parse(raw)
         const result = workspace.search(args)
+        // A row limit alone cannot bound a directory with long titles or previews.
+        // Keep the total and resume at the first row not returned.
+        const rows = "items" in result ? result.items : "hits" in result ? result.hits : result.volumes
+        while (rows.length > 1 && !fitsReceipt({ ok: true, ...result }, receiptLimit, pageLimit)) {
+          rows.length = Math.ceil(rows.length / 2)
+          result.nextOffset = args.offset + rows.length
+        }
         if ("hits" in result && result.hits) {
           if (result.match === "content" || result.match === "chapters") {
             const ids = new Set(result.hits.map(hit => hit.id))
@@ -244,7 +253,9 @@ export async function* runTools(input: {
           const itemTitle = titleOf(value)
           const { kind, id } = (value && typeof value === "object" ? value : {}) as Fields
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
-          const itemKey = `write:${String(kind ?? "")}:${String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase() || index + 1}`
+          const identity = String(targetId ?? itemTitle).normalize("NFKC").trim().toLowerCase()
+          const knownKind = typeof kind === "string" && writableKinds.has(kind)
+          const itemKey = `write:${knownKind ? kind : ""}:${identity || index + 1}`
           const targetItem = { kind: kind as FailedItem["kind"], targetId: typeof targetId === "string" ? targetId : undefined, title: itemTitle }
           let sourceChapterId: string | undefined
           try {
@@ -256,13 +267,16 @@ export async function* runTools(input: {
             step.targets ??= []
             if (!step.targets.some(entry => entry.changeId === change.id)) step.targets.push(target(change))
             recovered(itemKey)
+            // An invalid kind has no typed target. Only clear that argument
+            // error after a successful write with the same ID or title.
+            if (identity) recovered("write::" + identity)
             resolved(targetItem)
             const { changeId, changedFields, possiblyRemoved } = proposalReceipt(change)
             return { index: index + 1, kind: item.kind, title: change.title, ok: true as const, changeId, changedFields, evidence: change.evidence?.map(({ field, sourceId }) => ({ field, sourceId })),
               ...(possiblyRemoved.length ? { possiblyRemoved: possiblyRemoved.slice(0, 3) } : {}) }
           } catch (error) {
             const issue = toolError(error)
-            if (permitted(targetItem) && ["character", "world", "foreshadow", "location", "outline", "volume-outline", "blueprint"].includes(String(kind))) rememberFailure(targetItem)
+            if (knownKind && permitted(targetItem)) rememberFailure(targetItem)
             if (sourceChapterId && issue.message === "请按 nextOffset 读完当前章正文，再生成章纲") {
               failures.set(itemKey, { tool: call.name, title: itemTitle, error: issue })
               return { index: index + 1, kind, title: itemTitle, ok: false as const, error: issue, retryable: true,
@@ -433,14 +447,17 @@ export async function* runTools(input: {
           return { ok: true, changeId: change.id, title, state: "pending", groupedWithChapterBatch: true }
         }
         const result = yield* edit(args)
-        resolved(item)
         if (result.unchanged) {
+          resolved(item)
           step.detail = "内容已符合要求，无需修改"
           recovered(key)
           recovered("edit_prose:arguments")
           return { ok: true, ...result }
         }
         const change = run.changes.find(change => change.id === result.changeId)!
+        // The model can correct its edit mode on retry. Match the staged chapter
+        // by the same identity used to avoid duplicate failures in rememberFailure.
+        resolved(item, change)
         if (args.mode === "append" || (args.mode === "rewrite" && !stripHtml(String(change.before?.content ?? "")))) {
           change.syncOnApply = Boolean(input.syncAfterWriting && args.organizeNotes)
         }
@@ -459,7 +476,7 @@ export async function* runTools(input: {
           result.notice = message
           if (args.mode === "append" || args.mode === "rewrite") {
             result.retry = { mode: args.mode, id: change.id, words: result.targetWords,
-              minimumWords: args.minimumWords, maximumWords: args.maximumWords }
+              minimumWords: change.check?.lengthBounds?.minimum, maximumWords: change.check?.lengthBounds?.maximum }
           }
         } else if ((args.mode === "append" || args.mode === "rewrite") && (args.words || !stripHtml(String(change.before?.content ?? "")))) {
           completedDrafts.set(change.id, result)
@@ -525,7 +542,7 @@ export async function* runTools(input: {
     compactReceipts()
     if (budget > 0) {
       const overhead = toolTokens + messageTokens(reminder)
-      while (messages.reduce((sum, message) => sum + messageTokens(message), overhead) > budget) {
+      while (messages.reduce((sum, message) => sum + messageTokens(message, request.locale), overhead) > budget) {
         // Remove an old tool exchange as a unit. Keep its reads near the most recent turn.
         const next = messages.findIndex((message, index) => index > initial && message.role === "assistant")
         if (next < 0) throw new Error("任务材料超过上下文预算，请提高预算或缩小任务范围")
@@ -535,6 +552,8 @@ export async function* runTools(input: {
       }
     }
     let text = ""
+    let emitted = 0
+    const quoting = run.steps.some(step => step.tool === "verify_quotes")
     let reasoning = ""
     let calls: NativeToolCall[] = []
     try {
@@ -542,7 +561,14 @@ export async function* runTools(input: {
         if (chunk.type === "agent-thinking") yield chunk
         if (chunk.type === "delta") {
           text += chunk.text
-          yield chunk
+          // Reference tokens may straddle chunks. Resolve complete lines before
+          // showing them, while ordinary writing still streams token by token.
+          if (quoting && !chunk.text.includes("\n")) continue
+          const end = quoting ? text.lastIndexOf("\n") + 1 : text.length
+          if (end > emitted) {
+            yield { ...chunk, text: workspace.resolveQuotes(text.slice(emitted, end)) }
+            emitted = end
+          }
         }
         if (chunk.type === "reasoning") reasoning += chunk.text
         if (chunk.type === "tool-calls") calls = chunk.calls
@@ -553,8 +579,9 @@ export async function* runTools(input: {
       messages.push({ role: "user", content: "上次模型输出被截断或工具参数不是有效 JSON，未执行那批调用。请分成较小的调用重试，每次先提交一至五项。" })
       continue
     }
+    if (emitted < text.length) yield { type: "delta", text: workspace.resolveQuotes(text.slice(emitted)) }
     outputRetry = false
-    const reply = text.trim()
+    const reply = workspace.resolveQuotes(text.trim())
     if (!calls.length) {
       const pending = run.changes.some(change => change.state === "pending")
       if (!reply && !pending && !failures.size) throw new Error("模型没有给出下一步操作")
@@ -582,7 +609,7 @@ export async function* runTools(input: {
       run.progress.push({ id: uid("progress"), text: reply, stepIndex: run.steps.length })
     }
     if (budget) {
-      const fixed = messages.slice(0, initial).reduce((sum, message) => sum + messageTokens(message),
+      const fixed = messages.slice(0, initial).reduce((sum, message) => sum + messageTokens(message, request.locale),
         toolTokens + messageTokens(reminder) + messageTokens(messages[messages.length - 1]))
       const allowance = Math.floor((budget - fixed) / calls.length) - 32
       pageLimit = Math.max(200, allowance)
@@ -601,8 +628,8 @@ export async function* runTools(input: {
       let result = yield* execute(call, step)
       if (result.alreadyPrepared || result.repeatedDraftRead) redundantCalls++
       if (step.status === "running") step.status = "complete"
-      const receiptLimit = call.name === "read" ? CHAPTER_RECEIPT_LIMIT : TOOL_RECEIPT_LIMIT + 3000
-      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > receiptLimit) {
+      const cap = call.name === "read" ? CHAPTER_RECEIPT_LIMIT : receiptLimit
+      if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > cap) {
         result = { ok: false, error: { code: "RESULT_TOO_LARGE", message: "目录结果过长，请减少 limit 或缩小检索范围。" } }
         step.status = "error"
         step.detail = "目录结果过长，请减少 limit 或缩小检索范围。"

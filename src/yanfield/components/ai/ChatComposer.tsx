@@ -425,19 +425,20 @@ export function ChatComposer({
           {onOpenAgent ? (
             <button
               type="button"
+              aria-label={agentName ? tr("切换智能体 · {name}", { name: agentName }) : tr("智能体")}
               onClick={onOpenAgent}
               disabled={disabled || streaming}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-3 transition-colors duration-150 hover:border-accent/30 hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
             >
               <UserCog className="size-3" />
-              {agentName ? tr("+ 智能体 · {name}", { name: agentName }) : tr("+ 智能体")}
+              <span className="truncate">{agentName || tr("智能体")}</span>
             </button>
           ) : null}
           {onStyleChange ? (
             <Dropdown
               width={210}
               trigger={
-                <span className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-3 transition-colors duration-150 hover:border-accent/30 hover:text-ink">
+                <span className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink">
                   <Palette className="size-3" />
                   {style ? tr("文风 · {style}", { style: tr(style) }) : tr("文风")}
                   <ChevronDown className="size-2.5" />
@@ -450,7 +451,7 @@ export function ChatComposer({
             <button
               type="button"
               onClick={onOpenContext}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-3 transition-colors duration-150 hover:border-accent/30 hover:text-ink"
+              className="inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <BookMarked className="size-3" />
               {tr("档案")}
@@ -481,7 +482,7 @@ export function ChatComposer({
         />
 
         <div className="mt-1 flex min-w-0 items-center gap-1">
-          {modelSlot ? <span className="min-w-0 max-w-[46%] shrink overflow-hidden">{modelSlot}</span> : null}
+          {modelSlot ? <span className="min-w-0 shrink overflow-hidden">{modelSlot}</span> : null}
           <IconButton label={tr("引用资料")} size="sm" onClick={insertAt} disabled={disabled || streaming}>
             <AtSign className="size-3.5" />
           </IconButton>

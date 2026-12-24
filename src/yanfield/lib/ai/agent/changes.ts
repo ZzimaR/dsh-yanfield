@@ -40,8 +40,12 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
   validateLinks(kind, fields, run.novelId, actualId)
   const cited = "evidence" in input ? input.evidence?.map(citation => {
     const source = workspace.observed.get(`chapter:${citation.sourceId}`)
-    if (!source || !workspace.readContains(citation.sourceId, citation.quote) || !Object.hasOwn(fields, citation.field) || !stripHtml(String(source.content ?? "")).includes(citation.quote)) {
-      throw new Error("引用必须来自已读取正文，并支持本次更新的字段")
+    if (!Object.hasOwn(fields, citation.field)) throw new Error("引文对应的字段不在本次改动中")
+    if (!source || !workspace.readContains(citation.sourceId, citation.quote)) {
+      throw new Error("引文未在已读范围内匹配。请先读取对应章节或候选，逐字复制引文并保留标点。")
+    }
+    if (!stripHtml(String(source.content ?? "")).includes(citation.quote)) {
+      throw new Error("引用来源已变化，请重新读取后再引用")
     }
     const candidate = workspace.candidate("chapter", citation.sourceId)
     if (candidate && !run.changes.includes(candidate)) throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
@@ -112,7 +116,7 @@ export async function organizeNotes(run: AgentRun, workspace: Workspace, request
   const parsed = await structured(materialResultSchema, async feedback => {
     signal?.throwIfAborted()
     const messages = feedback ? [...input, { role: "user" as const, content: feedback }] : input
-    if (budget > 0 && messages.reduce((sum, message) => sum + messageTokens(message), 0) > budget) {
+    if (budget > 0 && messages.reduce((sum, message) => sum + messageTokens(message, request.locale), 0) > budget) {
       throw new Error("资料整理材料超过预算，本轮正文已保留，可引用单章继续整理")
     }
     let raw = ""

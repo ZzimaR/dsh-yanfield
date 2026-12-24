@@ -1,5 +1,6 @@
 "use client";
 
+import { ParagraphSpacing, TypeSliders } from "./TypographyControls"
 import { AdvancedOptions } from "./AdvancedOptions"
 import { Eye, LayoutTemplate, RotateCcw, Type, Wand2 } from "lucide-react";
 import { Button, Card, Select, Slider, Switch, useToast } from "@/components/ui/kit";
@@ -110,8 +111,8 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
   if (!settings) return null;
 
   const layout = readEditorLayoutSettings(settings);
-  const { editorFontWeight: fontWeight, editorLetterSpacing: letterSpacing } = layout;
-  const { paragraphSpacing, pagePaddingX, pagePaddingY, maxContentWidth } = layout;
+  const { editorFontWeight: fontWeight } = layout;
+  const { pagePaddingX, pagePaddingY, maxContentWidth } = layout;
   const { showStatusBar, showInlineHints, motionEnabled } = layout;
 
   const patch = (next: EditorPatch) => patchEditorFields(update, next);
@@ -208,33 +209,7 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
               {tr("衬线更接近纸书阅读感，黑体在暗色与高分屏下更清晰；正文常用常规 400。")}
             </p>
             <div className="mt-4 space-y-4">
-              <Slider
-                label={tr("字号")}
-                min={14}
-                max={32}
-                step={1}
-                value={settings.editorFontSize}
-                hint={`${settings.editorFontSize}px`}
-                onChange={(value) => update({ editorFontSize: value })}
-              />
-              <Slider
-                label={tr("行高")}
-                min={1.2}
-                max={3}
-                step={0.05}
-                value={settings.editorLineHeight}
-                hint={settings.editorLineHeight.toFixed(2)}
-                onChange={(value) => update({ editorLineHeight: value })}
-              />
-              <Slider
-                label={tr("字间距")}
-                min={0}
-                max={0.1}
-                step={0.005}
-                value={letterSpacing}
-                hint={`${Number(letterSpacing.toFixed(3))}em`}
-                onChange={(value) => patch({ editorLetterSpacing: value })}
-              />
+              <TypeSliders settings={settings} update={update} />
             </div>
           </Card>
 
@@ -250,15 +225,7 @@ export function EditorSection({ settings, update }: EditorSectionProps) {
                 label={tr("段首缩进两字")}
                 hint={tr("中文小说习惯")}
               />
-              <Slider
-                label={tr("段落间距")}
-                min={0}
-                max={40}
-                step={2}
-                value={paragraphSpacing}
-                hint={`${paragraphSpacing}px`}
-                onChange={(value) => patch({ paragraphSpacing: value })}
-              />
+              <ParagraphSpacing settings={settings} update={update} />
               <AdvancedOptions section="layout" label={tr("高级设置 · 页边距与行宽")}
                 summary={tr("边距 {x} × {y} · 行宽 {width}", {
                   x: pagePaddingX, y: pagePaddingY, width: maxContentWidth || tr("自适应"),

@@ -1,13 +1,11 @@
 "use client";
 
-import { localizedAgentName } from "@/lib/ai/agent-display";
 import Link from "next/link";
 import { ArrowRight, CircleAlert } from "lucide-react";
-import type { AgentDef } from "@/lib/types";
+import { AGENTS, type AgentDef } from "@/lib/types";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { openSettingsDialog } from "@/components/settings/open";
-import { AGENT_TINT_CLASS, agentInitial } from "./utils";
 import type { ModelTargetInfo } from "./model-info";
 
 const START = [
@@ -16,7 +14,7 @@ const START = [
   { label: "起草首章", prompt: "先检查目录、章纲和已有设定，起草第一章，不覆盖已有正文。" },
 ]
 const EXAMPLES = [
-  { label: "接着写", attachChapter: true, prompt: "先读当前章，沿用叙述声音在末尾续写，保留原文。" },
+  { label: "接着写", preset: "continue" as const, attachChapter: true, prompt: "先读当前章，沿用叙述声音在末尾续写，保留原文。" },
   { label: "检查伏笔", prompt: "对照已读章节和伏笔卡，列出尚未回收的伏笔，附原文依据，暂不改稿。" },
   { label: "检查节奏", attachChapter: true, prompt: "阅读当前章，指出节奏问题并引用原句，不改正文。" },
   { label: "校对错别字", prompt: "只校对当前章的错别字，保留其他内容。" },
@@ -29,7 +27,7 @@ export interface WelcomePanelProps {
   agent: AgentDef;
   model: ModelTargetInfo | null;
   /** 把示例指令填入输入框。 */
-  onPickSkill: (prompt: string, attachChapter: boolean) => void;
+  onPickSkill: (prompt: string, attachChapter: boolean, preset?: "continue") => void;
   disabled?: boolean;
   className?: string;
 }
@@ -44,10 +42,10 @@ export function WelcomePanel({
   className,
 }: WelcomePanelProps) {
   const tr = useT();
-  const tint = AGENT_TINT_CLASS[agent.tint];
+  const customGreeting = agent.greeting !== AGENTS.find(item => item.id === agent.id)?.greeting
   const isDemo = model?.providerKind === "demo";
 
-  const examples: { label: string; prompt: string; attachChapter?: boolean }[] = hasText ? EXAMPLES : chapters ? [
+  const examples: { label: string; prompt: string; attachChapter?: boolean; preset?: "continue" }[] = hasText ? EXAMPLES : chapters ? [
     { label: "起草本章", prompt: "根据本章章纲与已有前情起草当前章，保留已有文字。" },
     EXAMPLES[EXAMPLES.length - 1], START[1],
   ] : START
@@ -78,35 +76,20 @@ export function WelcomePanel({
         </div>
       ) : null}
 
-      {/* 智能体问候 */}
-      <div className="flex flex-col items-center text-center">
-        <span
-          className={cn(
-            "flex size-11 items-center justify-center rounded-lg font-serif text-[20px]",
-            tint.avatar,
-          )}
-          aria-hidden
-        >
-          {agentInitial(agent)}
-        </span>
-        <h3 className="mt-2.5 font-serif text-[17px] text-ink">{localizedAgentName(agent)}</h3>
-        <p className="mt-2 max-w-[340px] whitespace-pre-wrap text-[12px] leading-relaxed text-ink-3">
-          {tr(agent.greeting)}
-        </p>
-      </div>
-
-      {/* 示例问题 */}
-      <div role="group" aria-label={tr("示例提问")} className="flex flex-wrap items-center justify-center gap-1.5">
-        {examples.map(({ label, prompt, attachChapter }) => (
+      <h3 className="whitespace-pre-wrap break-words font-serif text-[16px] leading-relaxed text-ink">
+        {customGreeting ? tr(agent.greeting) : tr(hasText ? "从这章继续" : "从哪里开始？")}
+      </h3>
+      <div role="group" aria-label={tr("示例提问")} className="flex flex-col items-start">
+        {examples.map(({ label, prompt, attachChapter, preset }) => (
           <button
             key={label}
             type="button"
             disabled={disabled}
             title={tr(prompt)}
-            onClick={() => onPickSkill(tr(prompt), Boolean(attachChapter))}
-            className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => onPickSkill(tr(prompt), Boolean(attachChapter), preset)}
+            className="group flex w-full items-center justify-between border-b border-line/60 py-2.5 text-left text-[13px] text-ink-2 transition-colors hover:text-accent focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {tr(label)}
+            {tr(label)}<ArrowRight aria-hidden className="size-3.5 text-ink-4 transition-transform group-hover:translate-x-0.5" />
           </button>
         ))}
       </div>

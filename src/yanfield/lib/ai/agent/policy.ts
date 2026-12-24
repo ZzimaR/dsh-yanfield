@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { agentTools, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
+import { agentTools, appendSchema, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
 import type { AgentRequest, EntityKind } from "./types"
 import type { TaskMode } from "./mode"
 
@@ -64,6 +64,11 @@ export function executionPolicy(request: AgentRequest) {
     if (role === "lookup") return [tool]
     if (restricted && name !== "write" && name !== "edit_prose") return []
     if (!restricted && request.chapterOperation && name !== request.chapterOperation) return []
+    // The editor preset already enforces this mode in proseEditor. Advertise
+    // only that branch, without widening any task's permissions.
+    if (name === "edit_prose" && request.writingPreset === "continue" && (mode === "auto" || mode === "draft")) {
+      return [describeTool(name, mode === "draft" ? appendSchema.omit({ organizeNotes: true, reviseDependentNotes: true }) : appendSchema)]
+    }
     if (!grant || role === "helper") return [tool]
     const schema = grant.schemas[name]
     return schema ? [describeTool(name, schema)] : []

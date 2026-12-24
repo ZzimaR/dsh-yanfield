@@ -48,8 +48,8 @@ export function useSettingsEditor(server: AppSettings | undefined, setServer: (v
   }, []);
 
   React.useEffect(() => {
-    setLocal((previous) => previous ?? server);
-  }, [server]);
+    if (!dirty && !saving && server) setLocal(server)
+  }, [server, dirty, saving])
 
   const flush = React.useCallback(async () => {
     if (timer.current) {
@@ -66,12 +66,15 @@ export function useSettingsEditor(server: AppSettings | undefined, setServer: (v
         pending.current = {};
         try {
           const updated = await apiPatch<AppSettings>("/api/settings", patch);
-          if (!mounted.current) return;
-          const queued = pending.current;
-          setLocal(mergeSettings(updated, queued));
-          setServer(updated);
-          setDirty(Object.keys(queued).length > 0);
-          setLastSavedAt(Date.now());
+          // Leaving the editor can flush another adjustment while this save
+          // is in flight. Drain that queue even if the controls have unmounted.
+          if (mounted.current) {
+            const queued = pending.current
+            setLocal(mergeSettings(updated, queued))
+            setServer(updated)
+            setDirty(Object.keys(queued).length > 0)
+            setLastSavedAt(Date.now())
+          }
           notifyDataChanged("settings");
         } catch (cause) {
           pending.current = mergePatches(patch, pending.current);

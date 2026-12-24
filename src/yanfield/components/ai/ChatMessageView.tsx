@@ -25,7 +25,7 @@ import { openSettingsDialog } from "@/components/settings/open";
 import { cn, formatRelativeTime } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import type { UIMessage } from "./types";
-import { ACTION_LABEL, agentInitial, isBodyAction } from "./utils";
+import { ACTION_LABEL, isBodyAction } from "./utils";
 import { formatAgentReply } from "@/lib/ai/agent/reply";
 import { AgentRunCard } from "./AgentRunCard";
 import { ThinkingPreview } from "./ThinkingPreview";
@@ -114,7 +114,6 @@ export const ChatMessageView = React.memo(function ChatMessageView({
     <div className={cn("group/msg w-full min-w-0", className)}>
       <div className="min-w-0">
         <div className="mb-2.5 flex items-center gap-2.5">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-lg border border-accent/15 bg-accent/6 font-serif text-[12px] text-accent" aria-hidden>{agentInitial(agent)}</span>
           <span className="font-serif text-[13px] font-medium tracking-wide text-ink">{localizedAgentName(agent)}</span>
           {message.model?<span className="ml-auto max-w-[58%] truncate text-[10px] text-ink-3" title={message.provider?`${message.provider} / ${message.model}`:message.model}>{message.model}</span>:null}
         </div>

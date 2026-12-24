@@ -209,7 +209,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
-      const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
+      const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system, request.locale) -
         messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
       // Only prime an explicit current-chapter read. Keep excerpts inside the
       // normal workspace visibility, pagination, evidence and context budget.
@@ -287,7 +287,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     if (error instanceof TaskBudgetError) run.errorCode = "TASK_BUDGET"
     const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError")
     run.status=aborted?"aborted":"error";
-    run.errorCode??=aborted?"AGENT_ABORTED":"AGENT_EXECUTION_FAILED";
+    run.errorCode ??= aborted ? (signal?.aborted ? "AGENT_ABORTED" : "MODEL_ABORTED") : "AGENT_EXECUTION_FAILED"
     if ((aborted && !run.answering) || run.summary === "正在理解任务") run.summary = ""
     run.error=aborted?(run.changes.some(change=>change.state==="pending")?"已停止，完成的候选已保留":"已停止"):error instanceof Error?error.message:"任务失败";
     run.steps.filter(s=>s.status==="running").forEach(s=>{s.status="error";s.detail=run.error;});
