@@ -18,11 +18,11 @@
 
 ### v0.3.2
 
-- Turn on **Review drafts** in Writing preferences to check a draft against source excerpts. The first draft stays selected. You can inspect the evidence and switch to the suggested version. This option is off by default and adds up to one paid model call per task.
-- **Typography** opens from **Aa** in the toolbar. Change font, size, line height, letter spacing, and paragraph spacing while writing. The contents panel moves into a drawer when space is limited.
-- **Paragraph review** shares your choices with the assistant’s batch action. The preview and word count update as you choose. Closing review returns you to your reading position.
-- **Writing Assistant** has a quieter start screen and compact review controls. Expand the full reply, note fields, or task details when you need them.
-- **Continue writing** appends to the chapter when used on its own. The assistant pages through long catalogs within the context budget and can insert verified passages directly.
+- **Typography** settings are now available in the editor. Select **Aa** on the toolbar to adjust the font, size, line height, letter spacing, and paragraph spacing. Changes save automatically.
+- **Continue writing** adds prose at the end of the current chapter when used on its own, keeping the original text intact. Depending on your settings, the assistant can refer to summaries or closing passages from earlier chapters.
+- **Paragraph review** and the assistant’s batch action share your selections. The preview and word count update as you choose. Closing review returns you to your reading position.
+- **Review drafts** checks new prose against source excerpts. Your first draft stays selected while you review the evidence and decide whether to use a suggestion. This option is off by default and adds up to one paid model call per task.
+- **Cross-chapter research** lets the assistant browse long chapter lists one page at a time. After it checks quotations, click a verified passage to return to the manuscript. A notice below the reply flags block quotes without an exact match.
 
 ### v0.3.1
 
