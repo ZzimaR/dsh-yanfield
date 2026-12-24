@@ -638,6 +638,7 @@ export interface AppSettings {
   globalMemory?: string
   writerModel?: ModelSetting["prose"] | null
   syncAfterWriting?: boolean
+  reviewDrafts?: boolean
   theme: "light" | "dark" | "system";
   /** 界面字号档位（正文字号见 editorFontSize） */
   uiFont: "standard" | "large" | "xlarge";

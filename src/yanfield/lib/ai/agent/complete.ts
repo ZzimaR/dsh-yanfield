@@ -9,8 +9,12 @@ import { getEffectiveAiPricing, getSettings } from "@/lib/repo"
 import { estimateAiCost } from "@/lib/ai/cost"
 import { agentTools } from "./tools"
 
-export function messageTokens(message: AiMessage): number {
-  return estimateTokens(message.content + (message.reasoning_content ?? "")) + 4 +
+function modelContent(message: AiMessage, locale: "zh" | "en") {
+  return message.role === "system" ? withLanguageDirective("", locale).trimStart() + "\n\n" + message.content : message.content
+}
+
+export function messageTokens(message: AiMessage, locale: "zh" | "en" = "zh"): number {
+  return estimateTokens(modelContent(message, locale) + (message.reasoning_content ?? "")) + 4 +
     (message.toolCalls?.reduce((total, call) => total + estimateTokens(call.name + call.input) + 8, 0) ?? 0)
 }
 export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>, config: ContextConfig, request: AgentRequest,
@@ -25,7 +29,7 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
   let pricedCalls = 0
   const locale = request.locale ?? "zh"
   return async function* complete(messages: AiMessage[], options: {
-    prose?: boolean; tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number
+    prose?: boolean; tools?: boolean; structured?: boolean; shortWrite?: boolean; temperature?: number; reviewDraft?: boolean
   } = {}): AsyncGenerator<ProviderChunk> {
     if (metrics.requests >= maxRequests) throw new TaskBudgetError("本轮已达到处理步数上限。")
     const target = options.prose && settings.writerModel ? (writer ??= resolveTarget("prose")) : defaultTarget
@@ -35,15 +39,16 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       ?? (sameModel ? getEffectiveAiPricing(settings) : { inputPerMillion: 0, outputPerMillion: 0 })
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
-    const input = messages.map(message => message.role === "system" ? {
-      ...message, content: withLanguageDirective("", locale).trimStart() + "\n\n" + message.content,
-    } : message)
-    const thinkingLevel = options.shortWrite && thinking.options.some(option => option.value === "low")
+    const input = messages.map(message => message.role === "system" ? { ...message, content: modelContent(message, locale) } : message)
+    // Reasoning shares the output limit with the JSON edits. Keep this
+    // bounded validation call separate from the author's writing effort.
+    const thinkingLevel = options.reviewDraft && thinking.capability?.canDisable ? "off"
+      : options.shortWrite && target.thinkingLevel !== "off" && thinking.options.some(option => option.value === "low")
       ? "low" : target.thinkingLevel
     const tools = options.tools ? availableTools : undefined
     let usage: Extract<ProviderChunk, { type: "usage" }> | undefined
     let outputTokens = 0
-    const prompt = input.reduce((sum, message) => sum + messageTokens(message), 0) + (tools ? toolTokens : 0)
+    const prompt = messages.reduce((sum, message) => sum + messageTokens(message, locale), 0) + (tools ? toolTokens : 0)
     let remaining = settings.agentTokenLimit ? settings.agentTokenLimit - spent.tokens - prompt : Infinity
     if (settings.agentCostLimit) {
       if (!(budgetPrice.inputPerMillion > 0 && budgetPrice.outputPerMillion > 0)) {
@@ -59,6 +64,7 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
       remaining = Math.min(remaining, modelInfo.contextWindow - prompt)
       if (remaining < 1) throw new TaskBudgetError("写手模型上下文不足，请减少引用或更换模型")
     }
+    if (options.reviewDraft) remaining = Math.min(remaining, 4096)
     const modelLimit = modelInfo?.maxOutputTokens
     if (modelLimit && (requested || Number.isFinite(remaining))) remaining = Math.min(remaining, modelLimit)
     const maxTokens = Number.isFinite(remaining) ? Math.min(remaining, requested || modelLimit || 8000) : requested

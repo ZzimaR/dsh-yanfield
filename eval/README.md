@@ -19,6 +19,16 @@ node eval/score.mjs .tmp-test/eval/after.json .tmp-test/eval/after-creative.json
 
 同环境对比时，先创建 `.tmp-test/eval/` 目录，再把基线构建的 `dist/host.js` 复制为 `.tmp-test/eval/before.mjs`，再构建候选版。给两个在线命令各加 `--baseline` 即可生成对应的 `.tmp-test/eval/before*.json`。评分命令可同时接收多份结果，任一项未通过会以非零状态退出。每轮会覆盖同名文件，需要多轮时先另存。结果包含原文、回复和候选，双书编辑与审稿评测还会记录正文编辑参数和失败详情，便于重放。请勿提交这些文件。编辑题只在临时数据库中确认对已有章节的候选，审稿和续写不确认改动。
 
+## 助手续写盲评
+
+用同一版评测脚本生成两份续写结果。候选版可在在线续写命令后加 `--review-drafts` 开启付费复核。下列命令只读取本地结果。
+
+```bash
+npm run eval:writing -- agent-blind panel .tmp-test/eval/before-creative.json .tmp-test/eval/after-creative.json
+```
+
+只把 `.tmp-test/eval/writing/panel/packet/` 交给评审。按要求、连贯性、人物和文笔各评 1–5 分，引用原句说明物件和钱款去向、叙述声音以及细节是否影响行动。填完 `ratings.json` 后运行 `npm run eval:writing -- reveal panel`。原稿、题目、模型不同或有未完成任务时，先单独报告差异或失败，不生成可比评分。
+
 ## 十万字任务
 
 将 [Project Gutenberg 第 23950 号文本](https://www.gutenberg.org/cache/epub/23950/pg23950.txt) 保存为 `.tmp-test/eval/sanguo.txt`，运行 `node eval/run.mjs --live --long`。程序导入前 30 回，在同一会话分三批审稿，随后追溯玉玺流转并起草《封泥》。逐步核对原稿快照、笔记数量、状态和候选。请打开 `.tmp-test/eval/after-long.json`，对照第六、十五、十七、二十一回逐字检查引文，另审续写的情节和篇幅。长篇结果不计入 24 项。

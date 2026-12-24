@@ -62,7 +62,11 @@ export interface DraftCheck {
 export interface AgentChange {
   syncOnApply?: boolean
   check?: DraftCheck
-  drafts?: { content: string; check?: DraftCheck }[]
+  drafts?: {
+    content: string
+    check?: DraftCheck
+    review?: { conflict: string; evidence: string }[]
+  }[]
   id: string;
   kind: EntityKind;
   /** Omitted for create/update. Chapter deletion also records its directory position. */
@@ -123,6 +127,7 @@ export interface FailedItem {
 export interface AgentRun {
   writerModel?: string
   audit?: import("./audit-types").AuditReport
+  unverifiedQuotes?: boolean
   citations?: import("@/lib/editor/passage").Passage[]
   searchScope?: { throughChapter: number; totalChapters: number }
   reading?: { chapterId: string; title: string; complete: boolean; ranges: [number, number][] }[]

@@ -9,7 +9,7 @@ const bundle = await build({
   },
   bundle: true, platform: "browser", format: "esm", write: false,
 })
-const { archiveCoverage, reviewUnits, retainReviewChoices, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
+const { archiveCoverage, reviewUnits, retainReviewChoices, selectedReviewBlocks, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
   await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"))
 
 const coverage = archiveCoverage([{ id: "a" }, { id: "b" }], [
@@ -32,6 +32,22 @@ for (const before of ["<p>Old</p>", ""]) {
   const choices = { first: { ...first, decisions: { [id]: true } }, other: { ...other, decisions: { [id]: false } } }
   assert.equal(retainReviewChoices(choices, [first, other]), choices)
   assert.deepEqual(retainReviewChoices(choices, [revised, other]), { other: choices.other })
+}
+
+// Both entry points must preserve a partial review and distinguish none from all.
+{
+  const before = "<p>One</p>"
+  const after = before + "<p>Two</p><p>Three</p><p>Four</p>"
+  const [skip, keep] = reviewUnits(before, after)
+  const draft = { before, after, decisions: { [skip.id]: false, [keep.id]: true } }
+  const choices = { "run:a": draft, "other:b": draft }
+  assert.deepEqual(selectedReviewBlocks(choices, "run:a", before, after), keep.ids)
+  assert.equal(selectedReviewBlocks(choices, "run:a", before, after + "<p>New</p>"), undefined)
+  assert.deepEqual(retainReviewChoices(choices, [], "run"), { "other:b": draft })
+  delete draft.decisions[keep.id]
+  assert.deepEqual(selectedReviewBlocks(choices, "run:a", before, after), [])
+  delete draft.decisions[skip.id]
+  assert.equal(selectedReviewBlocks(choices, "run:a", before, after), undefined)
 }
 
 const originalWindow = globalThis.window

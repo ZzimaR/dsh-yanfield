@@ -63,9 +63,10 @@ type ReviewSource = { key: string; before: string; after: string }
 export type ReviewChoices = Record<string, { before: string; after: string; decisions: Record<string, boolean> }>
 
 // IDs identify the original paragraph, so two different rewrites can share them.
-export function retainReviewChoices(choices: ReviewChoices, scopes: ReviewSource[]): ReviewChoices {
+export function retainReviewChoices(choices: ReviewChoices, scopes: ReviewSource[], runId?: string): ReviewChoices {
   let next = choices
   for (const [key, source] of Object.entries(choices)) {
+    if (runId && !key.startsWith(runId + ":")) continue
     const scope = scopes.find(section => section.key === key)
     if (scope && scope.before === source.before && scope.after === source.after) continue
     if (next === choices) next = { ...choices }
@@ -83,4 +84,12 @@ export function reviewUnits(before: string, after: string) {
       ids: diff.items.map(item => item.id) }];
   }
   return diff.items.map(item => ({ ...item, ids: [item.id] }));
+}
+
+// Undefined means untouched. An empty selection must never turn into a whole-chapter commit.
+export function selectedReviewBlocks(choices: ReviewChoices, key: string, before: string, after: string) {
+  const source = choices[key]
+  if (!source || source.before !== before || source.after !== after) return undefined
+  if (!Object.keys(source.decisions).length) return undefined
+  return reviewUnits(before, after).filter(unit => source.decisions[unit.id]).flatMap(unit => unit.ids)
 }

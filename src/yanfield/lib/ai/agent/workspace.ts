@@ -76,7 +76,28 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const index = order.indexOf(id ?? "")
     const preceding = order[index - 1]
     const previous = preceding ? pendingProse(preceding) ?? drafts.find(c => c.id === preceding) : undefined
-    return { index, previous, later: index < 0 ? [] : order.slice(index + 1) }
+    const precedingSaved = order.slice(0, Math.max(0, index)).filter(id => chapterPositions.has(id)).length
+    return { index, previous, precedingSaved, later: index < 0 ? [] : order.slice(index + 1) }
+  }
+
+  // Context only. This never counts as a page read or verified quotation.
+  function background(end = (chapterIndex ?? 1) - 1) {
+    if (config.outlineOnly) return []
+    end = Math.min(end, chapterIndex ?? end)
+    const count = Math.min(end, config.includeChapterSummaries)
+    const result: { chapter: number; summary?: string; excerpt?: string }[] = []
+    let remaining = 2400
+    for (let i = end - 1; i >= end - count && remaining > 0; i--) {
+      const { chapter, index } = chapters[i]
+      if (materials.has("chapter:" + chapter.id) || chapterDraft(chapter.id)) continue
+      const limit = Math.min(remaining, 480)
+      const summary = config.chapterSummaryMode === "summary" && chapter.summary?.trim()
+      const text = summary ? summary.slice(0, limit) : stripHtml(repo.getChapter(chapter.id)?.content ?? "").slice(-limit)
+      if (!text) continue
+      result.unshift(summary ? { chapter: index, summary: text } : { chapter: index, excerpt: text })
+      remaining -= text.length
+    }
+    return result
   }
 
   function chapterDraft(id: string): Fields | undefined {
@@ -201,26 +222,92 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
 
   // A quote must be wholly inside a page the assistant actually read.
   // Pending text can inform the assistant, but never links to saved prose.
-  const checked = new Set<string>()
+  const checked = new Map<string, string>()
   function readContains(id: string, quote: string) {
     const page = readBodies.get(id)
     return page?.ranges.some(([start, end]) => stripHtml(page.content.slice(start, end)).includes(quote))
   }
 
+  function chapterNumber(id: string) {
+    return chapterPositions.get(id)?.chapterNumber ?? 0
+  }
+
+  // Keep the source order and the surrounding action, even if the planner
+  // read the ending first. An isolated quote may precede a later transfer.
+  function sceneExcerpts(ids: string[], anchors: string[], includeRecent = false) {
+    const result: { chapter: number; offset: number; text: string }[] = []
+    const remaining = new Set(anchors)
+    if (!remaining.size && !includeRecent) return result
+    // Prefer the last occurrence in story order, regardless of tool call order.
+    for (const id of [...ids].sort((a, b) => chapterNumber(b) - chapterNumber(a))) {
+      const page = readBodies.get(id)
+      const chapter = chapterNumber(id)
+      if (!page || !chapter || !chapterPages.has(id)) continue
+      // A planner may omit an anchor. Include the last visible action from
+      // nearby pages, never the unread remainder of a partially read chapter.
+      const tail = page.ranges.at(-1)
+      if (includeRecent && tail && result.length < 3) {
+        const [start, end] = tail
+        const text = stripHtml(page.content.slice(start, end)).slice(-480)
+        if (text) {
+          result.push({ chapter, offset: end, text })
+          for (const quote of remaining) if (text.includes(quote)) remaining.delete(quote)
+        }
+      }
+      if (!remaining.size && (!includeRecent || result.length >= 3)) break
+      if (!remaining.size) continue
+      for (const [start, end] of [...page.ranges].reverse()) {
+        const content = stripHtml(page.content.slice(start, end))
+        for (const quote of remaining) {
+          const at = content.lastIndexOf(quote)
+          if (at < 0) continue
+          remaining.delete(quote)
+          const from = Math.max(0, at - 60)
+          result.push({ chapter, offset: start + at, text: content.slice(from, at + quote.length + 120) })
+        }
+      }
+    }
+    return result.sort((a, b) => a.chapter - b.chapter || a.offset - b.offset)
+  }
+
   function verifyQuotes(quotes: string[]) {
     return quotes.map(quote => {
       const chapters = [...readBodies.keys()].filter(id => readContains(id, quote)).slice(0, 6)
-      if (chapters.length && checked.size < 40) checked.add(quote)
-      return { quote, chapters }
+      if (chapters.length && !checked.has(quote) && checked.size < 40) {
+        checked.set(quote, "[Q" + (checked.size + 1) + "]")
+      }
+      return { quote, chapters, reference: chapters.length ? checked.get(quote) : undefined }
+    })
+  }
+
+  // Only the explicit > [Qn] marker can insert a passage. Keep the block
+  // prefix at line start, but render the same marker inline as plain prose.
+  function resolveQuotes(reply: string) {
+    if (!checked.size) return reply
+    const originals = new Map([...checked].map(([quote, reference]) => [reference, quote]))
+    return reply.replace(/(?:(^[ \t]*>)|>)[ \t]*(\[Q\d+\])/gm, (marker, prefix, reference) => {
+      const quote = originals.get(reference)
+      if (!quote) return marker
+      return prefix ? prefix + " " + quote.replaceAll("\n", "\n> ") : quote
     })
   }
 
   function collectCitations(reply: string) {
-    const quotes = new Set(checked)
-    for (const match of reply.matchAll(/(?:^>\s*([^\n]+)|[“「"]([^”」"\n]{4,360})[”」"])/gm)) {
-      const quote = (match[1] ?? match[2]).trim()
-      if (quote.length <= 360) quotes.add(quote)
-      if (quotes.size >= 40) break
+    // A wrapped block is one passage. Matching each line separately could
+    // attribute two unrelated passages to one quote and duplicate source links.
+    const blocks = new Set<string>()
+    for (const [block] of reply.matchAll(/^[ \t]*>[^\n]*(?:\n[ \t]*>[^\n]*)*/gm)) {
+      const quote = block.replace(/^[ \t]*> ?/gm, "").trim()
+      if (quote) blocks.add(quote)
+      if (blocks.size >= 40) break
+    }
+    const quotes = new Set([...blocks].filter(quote => quote.length <= 360))
+    for (const quote of checked.keys()) quotes.add(quote)
+    if (!quotes.size) {
+      for (const match of reply.matchAll(/[“「"]([^”」"\n]{4,360})[”」"]/g)) {
+        quotes.add(match[1].trim())
+        if (quotes.size >= 40) break
+      }
     }
     const citations: Passage[] = []
     run.reading = []
@@ -240,7 +327,11 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
         if (citations.length >= 24) break
       }
     }
-    if (citations.length) run.citations = citations
+    const cited = citations.filter(source => blocks.has(source.quote))
+    if (blocks.size && run.steps.some(step => step.tool === "verify_quotes")) {
+      run.unverifiedQuotes = new Set(cited.map(source => source.quote)).size < blocks.size || undefined
+    }
+    if (citations.length) run.citations = cited.length && !run.unverifiedQuotes ? cited : citations
   }
 
   function search(args: z.infer<typeof searchSchema>) {
@@ -390,7 +481,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, chapterNumber, sceneExcerpts, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

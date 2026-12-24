@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { agentTools, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
+import { agentTools, appendSchema, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
 import type { AgentRequest, EntityKind } from "./types"
 import type { TaskMode } from "./mode"
 
@@ -40,16 +40,21 @@ const limits = {
 
 function taskGrant(request: AgentRequest, mode: TaskMode): Grant | undefined {
   const base = mode === "auto" ? undefined : grants[mode]
-  // Explicit operations have their own target. Free-form revisions must stay
-  // inside the selection even if the model switches tools after a failed edit.
-  if (!request.selection?.trim() || !request.context?.includeSelection || request.context.outlineOnly || request.chapterOperation ||
-      request.writingPreset === "continue" || request.continuesCandidate || (mode !== "auto" && mode !== "revise")) return base
+  // Limit editor actions to their prose scope, even after a failed edit.
+  // In particular, structural tools must not bypass append or selection.
+  if (request.chapterOperation) return base
+  const continuation = request.writingPreset === "continue" && (mode === "auto" || mode === "draft")
+  const selection = request.selection?.trim() && request.context?.includeSelection && !request.context.outlineOnly &&
+    request.writingPreset !== "continue" && !request.continuesCandidate && (mode === "auto" || mode === "revise")
+  if (!continuation && !selection) return base
+  const extra = { organizeNotes: true, reviseDependentNotes: true } as const
   const materials = mode === "auto" ? notes([...cardKinds, ...outlineKinds]) : undefined
   return {
     kinds: ["chapter", ...(materials?.kinds ?? [])],
     schemas: {
       ...materials?.schemas,
-      edit_prose: mode === "auto" ? selectionSchema : selectionSchema.omit({ organizeNotes: true, reviseDependentNotes: true }),
+      edit_prose: mode === "auto" ? (continuation ? appendSchema : selectionSchema)
+        : continuation ? appendSchema.omit(extra) : selectionSchema.omit(extra),
     },
   }
 }

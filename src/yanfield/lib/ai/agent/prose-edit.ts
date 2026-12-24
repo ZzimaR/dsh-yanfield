@@ -61,7 +61,7 @@ export class ProseEditError extends Error {
   constructor(readonly code: "PATCH_NOT_LOCATED" | "PATCH_STRUCTURE") {
     super(code === "PATCH_NOT_LOCATED"
       ? "局部修改没有匹配到唯一的原文"
-      : "修订未能保留原来的段落结构，请重试或缩小选区")
+      : "局部替换需保持原文分段。续写请用章末追加，插入新段请指定位置。")
   }
 }
 
@@ -160,8 +160,8 @@ export function editProse(html: string, edits: ProseEdit[]): string {
         offset += block.html.length;
       }
       const at = offset + (edit.placement === "after" ? matches[0].html.length : 0);
-      const value = edit.replacement.split(/[\r\n\u2028\u2029]+/).map(line => line.trim()).filter(Boolean)
-        .map(line => `<p>${escapeProse(line)}</p>`).join("");
+      const lines = normalizeBreaks(edit.replacement).split("\n").map(line => line.trim()).filter(Boolean)
+      const value = lines.map(line => `<p>${escapeProse(line)}</p>`).join("");
       if (!value) throw new Error("内容没有变化");
       return [{ from: at, to: at, value }];
     }

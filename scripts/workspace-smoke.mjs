@@ -2,6 +2,28 @@ import assert from "node:assert/strict"
 
 export async function checkWorkspace({ api, agentRun, tool, reply }) {
   {
+    const novelId = (await api("POST", "/novels", { title: "Long catalog" })).data.id
+    const ids = []
+    for (let i = 0; i < 40; i++) {
+      const chapter = (await api("POST", "/chapters", { novelId, title: String(i) + "a".repeat(64) })).data
+      ids.push(chapter.id)
+    }
+    const page = offset => tool("search", { kind: "chapter", limit: 60, offset })
+    const seen = []
+    while (seen.length < ids.length) {
+      const catalog = await agentRun("List the book", [page(seen.length), messages => {
+        const result = JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
+        assert.equal(result.total, ids.length)
+        assert.ok(result.items.length && result.items.length < ids.length)
+        seen.push(...result.items.map(item => item.id))
+        assert.equal(result.nextOffset, seen.length === ids.length ? null : seen.length)
+        return reply
+      }], { novelId })
+      assert.equal(catalog.status, "complete")
+    }
+    assert.deepEqual(seen, ids)
+  }
+  {
     const testBook = (await api("POST", "/novels", { title: "Time and sources" })).data
     const create = async (title, content) => (await api("POST", "/chapters", { novelId: testBook.id, title, content })).data
     const early = await create("Port", "<p>下午三点差一刻，放下跳板。钥匙藏在船舱。</p>")

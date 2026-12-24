@@ -167,7 +167,7 @@ def check(browser, url, locale, width):
             with page.expect_response(lambda r: r.request.method == "PATCH" and urlsplit(r.url).path == "/yanfield/api/settings"):
                 autosave.click()
         elif en == "About":
-            expect(page.get_by_role("dialog").last).to_contain_text("v0.3.1")
+            expect(page.get_by_role("dialog").last).to_contain_text("v" + json.loads((ROOT / "package.json").read_text(encoding="utf8"))["version"])
         if not zh and en in ("Appearance", "Agent"):
             settings = page.get_by_role("dialog").last
             expect(settings).to_contain_text("Extra large" if en == "Appearance" else "Supervisor")
@@ -236,6 +236,26 @@ def check(browser, url, locale, width):
     page.keyboard.press("Control+s")
     page.wait_for_timeout(1300)
 
+    # Typography changes must survive closing the popover and leave prose untouched.
+    page.get_by_text("作品已创建" if zh else "Book created", exact=True).first.wait_for(state="hidden")
+    click("正文排版", "Typography")
+    typography = role("dialog", "正文排版", "Typography")
+    expect(typography).to_be_visible()
+    slider = typography.get_by_role("slider").first
+    original_size = int(slider.input_value())
+    slider.press("ArrowRight")
+    expect(slider).to_have_value(str(original_size + 1))
+    if width >= 1400:
+        box = typography.bounding_box()
+        assert box["x"] + box["width"] <= prose.bounding_box()["x"]
+    capture("typography")
+    click("还原本次调整", "Reset changes")
+    expect(slider).to_have_value(str(original_size))
+    page.keyboard.press("Escape")
+    expect(typography).to_be_hidden()
+    expect(prose).to_have_text(sentence)
+    capture("writing-desk")
+
     prose.click()
     page.keyboard.press("Control+Home")
     page.keyboard.press("Shift+ArrowRight")
@@ -252,8 +272,14 @@ def check(browser, url, locale, width):
     composer = page.locator(".ai-surface textarea").first
     shortcut = role("button", "接着写", "Continue writing")
     shortcut.wait_for()
+    shortcut.click()
+    remove_task = role("button", "移除任务", "Remove task")
+    expect(remove_task).to_be_visible()
+    role("button", "移除引用：潮痕", "Remove reference: 潮痕").click()
+    expect(remove_task).to_have_count(0)
     composer.fill("Keep my draft.")
     shortcut.click()
+    expect(remove_task).to_have_count(0)
     combined = composer.input_value()
     assert combined.startswith("Keep my draft.\n") and combined.splitlines()[-1].strip()
     shortcut.click()
@@ -270,34 +296,49 @@ def check(browser, url, locale, width):
     prefs = role("dialog", "写作偏好", "Writing preferences")
     fields = prefs.locator("textarea")
     expect(fields.nth(1)).to_be_enabled()
+    book_rule = "本书只用第一人称。" if zh else "Use first person in this book."
+    style_rule = "少用形容词。" if zh else "Keep this rule."
     fields.nth(0).fill("Prefer dialogue.")
-    fields.nth(1).fill("Only for this book.")
-    fields.nth(2).fill("Keep this rule.")
+    fields.nth(1).fill(book_rule)
+    fields.nth(2).fill(style_rule)
     page.keyboard.press("Escape")
     click("继续编辑", "Keep editing")
-    expect(fields.nth(2)).to_have_value("Keep this rule.")
+    expect(fields.nth(2)).to_have_value(style_rule)
     prefs.locator("summary").click()
-    fields.nth(3).fill("The lantern went out.\n“Who is there?”")
+    sample = "灯灭了。\n“谁在外面？”\n我摸到门闩，手上沾了油。\n“是我。”" if zh else "The lantern went out.\n“Who is there?”"
+    fields.nth(3).fill(sample)
     click("追加到文风指南", "Append to style guide")
     guide = fields.nth(2).input_value()
-    assert guide.startswith("Keep this rule.") and "lantern" not in guide and "%" in guide
-    assert not prefs.get_by_role("checkbox").is_checked()
+    assert guide.startswith(style_rule) and sample.splitlines()[0] not in guide and "%" in guide
+    toggles = prefs.get_by_role("checkbox")
+    expect(toggles).to_have_count(2)
+    expect(toggles.nth(0)).not_to_be_checked()
+    if zh:
+        expect(toggles.nth(1)).not_to_be_checked()
+        toggles.nth(1).check()
+    else:
+        # Same profile as the first book. This is a global preference.
+        expect(toggles.nth(1)).to_be_checked()
+        toggles.nth(1).uncheck()
+    assert ("独立对白段" if zh else "dialogue alone") in guide
     assert prefs.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     if os.environ.get("YANFIELD_QA_IMAGES"):
-        page.screenshot(path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
+        prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).focus()
+        page.screenshot(animations="disabled", path=str(Path(os.environ["YANFIELD_QA_IMAGES"]) / f"{locale}-{width}-prefs.png"))
     prefs.get_by_role("button", name="保存" if zh else "Save", exact=True).click()
     prefs.wait_for(state="hidden")
     preferences.click()
     expect(fields.nth(0)).to_have_value("Prefer dialogue.")
-    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(1)).to_have_value(book_rule)
     expect(fields.nth(2)).to_have_value(guide)
+    assert toggles.nth(1).is_checked() == zh
     expect(fields.nth(3)).to_have_value("")
     fields.nth(1).fill("Discard this change.")
     page.keyboard.press("Escape")
     click("放弃修改", "Discard changes")
     prefs.wait_for(state="hidden")
     preferences.click()
-    expect(fields.nth(1)).to_have_value("Only for this book.")
+    expect(fields.nth(1)).to_have_value(book_rule)
     page.keyboard.press("Escape")
     prefs.wait_for(state="hidden")
     drawer = role("dialog", "AI 协作面板", "AI collaboration panel")
@@ -372,6 +413,9 @@ def check(browser, url, locale, width):
     page.set_viewport_size(viewport)
     page.keyboard.press("Escape")
     page.get_by_role("dialog").first.wait_for(state="hidden")
+    if not role("tab", "目录", "Contents").is_visible() and preferences.is_visible():
+        click("关闭 AI 面板", "Close AI Panel")
+        expect(preferences).to_be_hidden()
     prose.click()
     page.keyboard.press("Control+Home")
     page.keyboard.press("Shift+ArrowRight")
@@ -420,6 +464,14 @@ def check(browser, url, locale, width):
         expect(right).to_have_attribute("aria-valuenow", "424")
         right.press("ArrowRight")
         page.set_viewport_size({"width": 860, "height": 900})
+        # The host may collapse its own sidebar here. Test the plugin's available width.
+        page.wait_for_timeout(450)
+        if prose.evaluate("el => el.getRootNode().host.clientWidth") >= 760:
+            expect(right).to_be_visible()
+            expect(left).to_be_hidden()
+            assert prose.bounding_box()["x"] + prose.bounding_box()["width"] <= right.bounding_box()["x"]
+            capture("two-column")
+        page.set_viewport_size({"width": 700, "height": 900})
         expect(right).to_be_hidden()
         page.set_viewport_size({"width": width, "height": 900})
         expect(right).to_have_attribute("aria-valuenow", "416")
@@ -597,6 +649,117 @@ def check(browser, url, locale, width):
                               data={"agentTokenLimit": 0, "agentCostLimit": 0,
                                     "defaultContext": {"maxTokens": 0, "contextBudget": 0}}).ok
     print(locale, width, "compact progress and in-place settings updates OK", flush=True)
+
+    # Reuse the isolated stream fixture to review edits without calling a model.
+    page.keyboard.press("Escape")
+    expect(detail).to_be_hidden()
+    chapter_url = url.split("?")[0] + "yanfield/api/chapters/" + run["chapterId"]
+    chapter = page.request.get(chapter_url).json()
+    revised = chapter["content"].replace("潮痕", "水印") + "<p>岸边的灯灭了。</p>"
+    change = dict(id="revision", kind="chapter", state="pending", targetId=chapter["id"],
+                  title=chapter["title"], before=chapter, after=dict(content=revised))
+    conflict = "前文提到船头的灯，建议核对位置。" if zh else "Check the location of the light against the original."
+    change["drafts"] = [dict(content=revised.replace("岸边", "船头"), review=[dict(conflict=conflict, evidence="船头只挂着一盏灯。")])]
+    run.update(status="ready", preview="", changes=[change])
+    run["steps"][-1]["status"] = "complete"
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
+    suggestion = page.get_by_text("查看复核建议" if zh else "Compare suggested edits", exact=True)
+    suggestion.click()
+    expect(page.get_by_text(conflict, exact=True)).to_be_visible()
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    expect(suggestion).to_be_in_viewport(ratio=1)
+    expect(page.get_by_text(conflict, exact=True)).to_be_in_viewport(ratio=1)
+    expect(prose).to_have_text(sentence)
+    capture("suggestion")
+    suggestion.click()
+    # Collapsing at the bottom must resume following new messages. A short
+    # disclosure can close without a native scroll event.
+    viewport = role("region", "对话消息", "Chat messages")
+    def bottom_gap():
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        return viewport.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight")
+
+    assert bottom_gap() <= 2
+    update = dict(run, incomplete=1, summary=("完成。" if zh else "Done. ") * 150)
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", update)
+    expect(ai.get_by_text(update["summary"].strip(), exact=True)).to_be_visible()
+    gap = bottom_gap()
+    assert gap <= 2, ("follow after collapse", gap)
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
+    click("在正文中审阅改动", "Review changes in text")
+    review = page.get_by_test_id("agent-inline-review")
+    expect(review).to_be_visible()
+    expect(review.locator("ins")).to_have_text(["水印", "岸边的灯灭了。"])
+    expect(review.locator("del")).to_have_text(["潮痕"])
+
+    def rgb(token):
+        return "rgb(%d, %d, %d)" % tuple(bytes.fromhex(token.lstrip("#")))
+
+    for theme in ["light", "dark"]:
+        page.wait_for_timeout(300)
+        colors = review.locator("ins, del").evaluate_all("""elements => elements.map(el => {
+            const style = getComputedStyle(el)
+            const token = name => style.getPropertyValue(name).trim()
+            return [el.tagName, style.color, style.backgroundColor, style.textDecorationLine,
+                    token("--jade"), token("--jade-soft"), token("--danger")]
+        })""")
+        for tag, color, background, decoration, jade, jade_soft, danger in colors:
+            if tag == "INS":
+                assert color == rgb(jade) and background == rgb(jade_soft)
+                assert "line-through" not in decoration
+            else:
+                assert color == rgb(danger) and "line-through" in decoration
+        capture("review-" + theme)
+        click("切换主题", "Switch theme")
+    click("返回正文编辑", "Back to editing")
+    expect(prose).to_have_text(sentence)
+    assert page.request.get(chapter_url).json()["content"] == chapter["content"]
+    assert not errors, errors
+    print(locale, width, "jade insertions, red deletions and unchanged manuscript OK", flush=True)
+
+    run.update(status="complete", changes=[], summary="> " + sentence.replace("潮痕", "水印"),
+               unverifiedQuotes=True, citations=[dict(chapterId=chapter["id"], title=chapter["title"],
+               updatedAt=chapter["updatedAt"], occurrence=0, quote=sentence, before="", after="")])
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
+    warning = page.get_by_text("部分引文未能逐字核对，请以正文为准。" if zh else
+                               "Some quotes could not be matched exactly. Check the manuscript for the original wording.", exact=True)
+    expect(warning).to_be_visible()
+    warning.scroll_into_view_if_needed()
+    capture("quote-check")
+    assert not errors, errors
+    print(locale, width, "quotation warning OK", flush=True)
+
+    # Hold the first save while the author adjusts the font again and leaves.
+    pending_saves = []
+    def hold_first_save(route):
+        if route.request.method == "PATCH" and "editorFontSize" in route.request.post_data_json and not pending_saves:
+            pending_saves.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/yanfield/api/settings", hold_first_save)
+    click("正文排版", "Typography")
+    size = role("slider", "字号", "Font size")
+    original = int(size.input_value())
+    with page.expect_request(lambda r: r.method == "PATCH" and "editorFontSize" in (r.post_data_json or {})):
+        size.press("ArrowRight")
+    size.press("ArrowRight")
+    page.keyboard.press("Escape")
+    click("返回概览", "Back to overview")
+    expect(prose).to_be_hidden()
+    with page.expect_response(lambda r: patch_settings(r) and r.request.post_data_json.get("editorFontSize") == original + 2):
+        pending_saves[0].continue_()
+    assert page.request.get(url.split("?")[0] + "yanfield/api/settings").json()["editorFontSize"] == original + 2
+    assert not errors, errors
+    print(locale, width, "queued typography saved on exit OK", flush=True)
     page.close()
 
 

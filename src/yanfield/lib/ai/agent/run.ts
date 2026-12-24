@@ -11,6 +11,7 @@ import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
 import { legacyChapterOperation } from "./chapter-tool"
 import { executionPolicy } from "./policy"
 import { organizeNotes } from "./changes"
+import { WRITER_STYLE } from "@/lib/defaults"
 import { AGENT_INSTRUCTIONS } from "./instructions"
 import { reviewChapters, reviewCommand } from "./review"
 import { runTools, toolError } from "./loop"
@@ -192,11 +193,15 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : chapterTool
         ? `\n本轮作者选定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, preferences) }
+      const chatSample = policy.mode === "auto" && !request.chapterOperation && !request.writingPreset
+        ? "\n【仅限聊天试写】作者只要试写样稿时，直接给正文。" + WRITER_STYLE : ""
+      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + chatSample + "\n" + agentPreamble(request.agentId, preferences) }
       const syncAfterWriting = Boolean(preferences.syncAfterWriting && policy.mode === "auto" &&
         !config.outlineOnly && !selection && !request.retryFailed && !request.chapterOperation && !request.revision)
       const context = {
         preferences: hasMemory ? memory : undefined,
+        styleGuide: !config.outlineOnly && config.includeStyleGuide && novel.styleGuide
+          ? novel.styleGuide.slice(0, 1200) : undefined,
         taskMode: policy.mode,
         syncAfterWriting: syncAfterWriting || undefined,
         plan: run.plan,
@@ -209,8 +214,13 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
           mentions: request.mentions, snapshot: request.snapshot,
           continuesCandidate: request.continuesCandidate, writingPreset: request.writingPreset },
       }
-      const available = budget ? Math.max(0, budget - toolTokens - messageTokens(system) -
-        messageTokens({ role: "user", content: JSON.stringify(context) }) - 1000) : Number.POSITIVE_INFINITY
+      const availableTokens = () => budget ? budget - toolTokens - messageTokens(system, request.locale) -
+        messageTokens({ role: "user", content: JSON.stringify(context) }, request.locale) - 1000 : Infinity
+      if (context.styleGuide && availableTokens() < 0) {
+        context.styleGuide = undefined
+        run.shortenedContext = true
+      }
+      const available = Math.max(0, availableTokens())
       // Only prime an explicit current-chapter read. Keep excerpts inside the
       // normal workspace visibility, pagination, evidence and context budget.
       let chapterRead: Fields | undefined
@@ -243,7 +253,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         system,
         { role: "user", content: JSON.stringify({ ...conversation.payload, ...context, chapterRead }) },
       ]
-      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal)
+      const edit = proseEditor(novel, request, writingContext, run, workspace, complete, budget, priorRun, retire, signal, !!preferences.reviewDrafts)
       const organized = new Set<string>()
       async function* organize(id: string): AsyncGenerator<AiStreamEvent, Fields> {
         const step: AgentStep = { id: uid("step"), tool: "organize_materials", label: "整理正文资料", detail: "", status: "running" }
@@ -287,7 +297,7 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
     if (error instanceof TaskBudgetError) run.errorCode = "TASK_BUDGET"
     const aborted = signal?.aborted || (error instanceof Error && error.name === "AbortError")
     run.status=aborted?"aborted":"error";
-    run.errorCode??=aborted?"AGENT_ABORTED":"AGENT_EXECUTION_FAILED";
+    run.errorCode ??= aborted ? (signal?.aborted ? "AGENT_ABORTED" : "MODEL_ABORTED") : "AGENT_EXECUTION_FAILED"
     if ((aborted && !run.answering) || run.summary === "正在理解任务") run.summary = ""
     run.error=aborted?(run.changes.some(change=>change.state==="pending")?"已停止，完成的候选已保留":"已停止"):error instanceof Error?error.message:"任务失败";
     run.steps.filter(s=>s.status==="running").forEach(s=>{s.status="error";s.detail=run.error;});

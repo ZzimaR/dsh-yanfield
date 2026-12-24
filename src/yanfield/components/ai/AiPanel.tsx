@@ -17,7 +17,7 @@ import { copyText } from "@/lib/ui/clipboard";
 import * as React from "react";
 import { localizedAgentName } from "@/lib/ai/agent-display";
 import Link from "next/link";
-import { Check, CircleAlert, Cpu, MessagesSquare, Plus, Settings2, X } from "lucide-react";
+import { Check, CircleAlert, MessagesSquare, Plus, Settings2, X } from "lucide-react";
 import { DiffReview } from "@/components/diff/DiffReview";
 import { TaskModeMenu } from "./TaskModeMenu"
 import type { TaskMode } from "@/lib/ai/agent/mode"
@@ -42,7 +42,6 @@ import { readSession, writeSession } from "@/lib/ui/session-cache";
 import { cn } from "@/lib/ui/cn";
 import { useT } from "@/lib/i18n";
 import { ActionReview } from "./ActionReview";
-import { AgentPicker } from "./AgentPicker";
 import { ChatComposer } from "./ChatComposer";
 import { CodexProposal } from "./CodexProposal";
 import { UsageIndicator, ContextStatus } from "./UsageIndicator";
@@ -159,6 +158,14 @@ type ComposerTarget =
   | { kind: "revision"; chapterId: string; updatedAt: string; title: string }
   | { kind: "candidate"; runId: string }
   | { kind: "operation"; operation: NonNullable<AgentRequest["chapterOperation"]> };
+
+interface ComposerTask {
+  id: string
+  label: string
+  snapshot?: HandOffDetail["snapshot"]
+  selection?: string
+  targetChapterId?: string
+}
 
 interface ComposerDraft {
   text: string;
@@ -336,7 +343,11 @@ export function AiPanel({
   const setTaskMode = (value: TaskMode) => setTaskModes(prev => ({ ...prev, [activeKey]: value }))
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
-  const [task, setTask] = React.useState<{ id: string; label: string; snapshot?:HandOffDetail["snapshot"];selection?:string;targetChapterId?:string } | null>(null);
+  const [tasks, setTasks] = React.useState<Record<string, ComposerTask | null>>({})
+  const task = tasks[activeKey]
+  const setTask = React.useCallback((next: ComposerTask | null) => {
+    setTasks(previous => ({ ...previous, [activeKey]: next }))
+  }, [activeKey])
   const pendingAutoSendRef=React.useRef<string|null>(null);
   const sendingRef=React.useRef(false);
   const [preparing,setPreparing]=React.useState(false);
@@ -390,7 +401,11 @@ export function AiPanel({
 
   /** 点击技能卡片：把示例指令填入当前草稿并聚焦输入框（由作者确认后发送） */
   const handlePickSkill = React.useCallback(
-    (prompt: string, attachChapter: boolean) => {
+    (prompt: string, attachChapter: boolean, preset?: "continue") => {
+      // Suggestions appended to an existing request must not change its scope.
+      if (preset && chapterId && !draft.trim() && !composerTarget && !task && (taskMode === "auto" || taskMode === "draft")) {
+        setTask({ id: "shortcut-" + preset, label: "接着写", targetChapterId: chapterId })
+      }
       if (attachChapter && chapterId) {
         setMentionMap(previous => {
           const items = previous[activeKey] ?? []
@@ -407,7 +422,7 @@ export function AiPanel({
       setMode("chat");
       setFocusSignal((value) => value + 1);
     },
-    [activeKey, draft, chapterId, chapterTitle, tr],
+    [activeKey, draft, chapterId, chapterTitle, tr, composerTarget, task, taskMode, setTask],
   );
 
   /** 「编辑人设」：打开设置里的「智能体」分组。 */
@@ -428,7 +443,7 @@ export function AiPanel({
     setPendingRevision(undefined)
     setMode("chat")
     setFocusSignal(value => value + 1)
-  }, [activeKey, setDraft, setMentions])
+  }, [activeKey, setDraft, setMentions, setTask])
 
   React.useEffect(() => setPendingRevision(undefined), [activeKey])
 
@@ -479,6 +494,20 @@ export function AiPanel({
   const followingRef = React.useRef(true);
   const lastScrollTop = React.useRef(0);
   const [hasNewProgress,setHasNewProgress] = React.useState(false);
+  // Closing a disclosure can bring the bottom back into view without
+  // moving scrollTop. Use the same geometry for resize and scroll events.
+  const syncScrollPosition = React.useCallback((element: HTMLDivElement) => {
+    const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+    const top = Math.max(0, Math.min(bottom, element.scrollTop));
+    const previous = Math.min(bottom, lastScrollTop.current);
+    lastScrollTop.current = top;
+    // Compare with the latest valid position so collapsing a block does not look like scrolling up.
+    if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
+    else if (bottom - top <= 2) {
+      followingRef.current = true;
+      setHasNewProgress(false);
+    }
+  }, []);
   const scrollToLatest = React.useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -491,7 +520,7 @@ export function AiPanel({
     scrollToLatest();
   }, [scrollToLatest]);
   React.useLayoutEffect(()=>{
-    // 空对话（欢迎态）不该自动滚到底：内容比可视区高一点时会把主编卡和开场白切掉。
+    // 空对话从第一条建议开始显示。
     const element=scrollRef.current;
     if(chat.activeTab.messages.length===0){
       followingRef.current=true;setHasNewProgress(false);
@@ -517,11 +546,12 @@ export function AiPanel({
     if(!viewport || !content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(()=>{
       if(followingRef.current)scrollToLatest();
+      else syncScrollPosition(viewport);
     });
     observer.observe(viewport)
     observer.observe(content)
     return () => observer.disconnect()
-  },[activeKey,chat.activeTab.messages.length,scrollToLatest]);
+  },[activeKey,chat.activeTab.messages.length,scrollToLatest,syncScrollPosition]);
 
   /** 当前实际会用的 Provider / 模型（后端 resolveTarget 规则推导，用于顶栏展示与无模型引导） */
   const target = React.useMemo(
@@ -699,7 +729,7 @@ export function AiPanel({
         await chat.endExchange({persist:!sessionId});
       }
     }
-  },[taskMode,bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,toast,tr]);
+  },[taskMode,bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,setTask,toast,tr]);
   React.useEffect(()=>{
     const text=pendingAutoSendRef.current;
     if(!text||chat.streaming)return;
@@ -868,19 +898,16 @@ export function AiPanel({
 
   const rootClass = cn(
     "flex h-full min-h-0 w-full flex-col border-line bg-surface text-ink",
-    !isMobile && "max-w-[440px] md:min-w-[340px] border-l",
+    !isMobile && "min-w-0",
     isMobile && onClose && "fixed inset-0 z-40 border-l-0",
     className,
   );
 
   return (
     <section className={cn(rootClass,"ai-surface")} aria-label={tr("AI 助手面板")}>
-      <header className="shrink-0 border-b border-line">
+      <header className="@container/assistant shrink-0 border-b border-line">
         <div className="flex items-center gap-2 px-4 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-lg border border-accent/15 bg-accent/6 text-accent">
-              <Cpu className="size-3.5" />
-            </span>
             {/* 标题保持完整，仅章节名按剩余空间截断，避免 384px 窄面板下被徽标挤断 */}
             <span className="shrink-0 whitespace-nowrap font-serif text-[14px] text-ink">{tr("写作助手")}</span>
             {displayedChapterNumber === undefined ? null : (
@@ -889,7 +916,7 @@ export function AiPanel({
               </span>
             )}
             {chapterTitle != null ? (
-              <span className="min-w-0 flex-1 truncate text-[11px] text-ink-4 dark:text-ink-3">
+              <span className="hidden min-w-0 flex-1 truncate text-[11px] text-ink-4 @[364px]/assistant:block dark:text-ink-3">
                 {chapterTitle || tr("未命名章节")}
               </span>
             ) : null}
@@ -945,7 +972,7 @@ export function AiPanel({
               const active = tab.key === chat.activeKey;
               const tabAgent = resolveAgent(tab.agentId, settings);
               const rawLabel = tab.title.trim();
-              const label = rawLabel && rawLabel !== tabAgent.name ? rawLabel : localizedAgentName(tabAgent);
+              const label = rawLabel && rawLabel !== tabAgent.name ? rawLabel : tr("新会话");
               return (
                 <div
                   key={tab.key}
@@ -999,18 +1026,6 @@ export function AiPanel({
         </div>
       </header>
 
-      {/* 智能体选择：只有一个智能体时不显示，避免出现空下拉 */}
-      {hasAgentChoice && chat.activeTab.messages.length === 0 ? (
-        <div className="shrink-0 border-b border-line px-2.5 py-1.5">
-          <AgentPicker
-            value={chat.activeTab.agentId}
-            onChange={chat.setAgent}
-            agents={agents}
-            className="w-full"
-          />
-        </div>
-      ) : null}
-
       {/* Keep the jump control out of the scroll viewport’s layout. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div
@@ -1018,6 +1033,13 @@ export function AiPanel({
         tabIndex={0}
         role="region"
         aria-label={tr("对话消息")}
+        onClickCapture={(event) => {
+          // Opening a disclosure is a reading action. Keep its heading in place
+          // instead of following the new bottom when the content grows.
+          if (event.target instanceof Element && event.target.closest("details:not([open]) > summary")) {
+            followingRef.current = false;
+          }
+        }}
         onWheelCapture={(event) => {
           // The wheel event arrives before the browser moves the viewport or a pending frame follows the stream.
           if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) followingRef.current = false;
@@ -1031,19 +1053,7 @@ export function AiPanel({
             followingRef.current = false;
           }
         }}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
-          const top = Math.max(0, Math.min(bottom, element.scrollTop));
-          const previous = Math.min(bottom, lastScrollTop.current);
-          lastScrollTop.current = top;
-          // Compare with the latest valid position so collapsing a block does not look like scrolling up.
-          if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
-          else if (top > previous && bottom - top <= 2) {
-            followingRef.current = true;
-            setHasNewProgress(false);
-          }
-        }}
+        onScroll={(event) => syncScrollPosition(event.currentTarget)}
         className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] px-5 py-5 focus-visible:outline-accent"
       >
         {chat.activeTab.messages.length === 0 ? (
@@ -1128,13 +1138,22 @@ export function AiPanel({
           description={tr("当前输入和引用将替换为审稿修订请求。")}
           onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}
         <ChatComposer
-          taskMenu={<TaskModeMenu value={composerTarget?.kind === "revision" ? "revise" : taskMode} onChange={setTaskMode} disabled={chat.streaming || composerTarget?.kind === "revision"} />}
+          taskMenu={<TaskModeMenu value={composerTarget?.kind === "revision" ? "revise" : taskMode} onChange={value => {
+            if (value !== "auto" && value !== "draft" && task?.id === "shortcut-continue") setTask(null)
+            setTaskMode(value)
+          }} disabled={chat.streaming || composerTarget?.kind === "revision"} />}
           value={draft}
-          onChange={setDraft}
+          onChange={value => {
+            if (!value.trim() && task) setTask(null)
+            setDraft(value)
+          }}
           mode={mode}
           onModeChange={setMode}
           mentions={mentions}
-          onMentionsChange={setMentions}
+          onMentionsChange={next => {
+            if (task?.targetChapterId && !next.some(item => item.type === "chapter" && item.id === task.targetChapterId)) setTask(null)
+            setMentions(next)
+          }}
           onSend={() => void handleSend()}
           onStop={() => {
             codexAbortRef.current?.abort();

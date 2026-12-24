@@ -3,6 +3,7 @@ import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
+import { reviewDraft } from "./draft-review"
 import { storyMemory } from "./memory"
 import { lengthGoal, checkDraft, rememberDraft, repeatedOpening } from "./quality"
 import { readSavedChapter } from "./chapter-directory"
@@ -10,20 +11,21 @@ import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
 import { applyProsePatches, editProse, prepareProseEdit, singleChapterText, writerPlainText } from "./prose-edit"
-import { MAX_TEXT_LENGTH, proseHtml } from "./schema"
+import { inlineProse, MAX_TEXT_LENGTH, proseHtml } from "./schema"
 import { propose, validateLinks } from "./store"
 import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
 import { MAX_CHAPTER_WORDS, MAX_TASK_CHAPTERS } from "./types"
-import type { AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
+import type { AgentChange, AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
-  workspace: Workspace, complete: Complete, budget: number, previous?: AgentRun, retire?: (ids: string[]) => void, signal?: AbortSignal) {
+  workspace: Workspace, complete: Complete, budget: number, previous?: AgentRun, retire?: (ids: string[]) => void, signal?: AbortSignal, reviewEnabled = false) {
   const appendBases = new Map<string, string>()
   const material = workspace.materials
   const read = workspace.read
   let attempts = 0
+  let reviewed = false
   const generatedChapters = new Set(run.changes.filter(c => c.check).map(c => c.targetId ?? c.id))
 
   return async function* edit(input: z.infer<typeof proseSchema>): AsyncGenerator<AiStreamEvent, Fields> {
@@ -99,15 +101,21 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       throw new Error("每次最多生成 10 章正文，请先审阅已有候选")
     }
     const limits = mode === "append" || mode === "rewrite" ? input : undefined
-    if (limits?.minimumWords && limits.maximumWords && limits.minimumWords > limits.maximumWords) {
+    // Revising an addition in the same task keeps its original hard limits.
+    const priorAppendBase = draft && appendBases.get(draft.id)
+    const priorBounds = priorAppendBase !== undefined ? draft?.check?.lengthBounds : undefined
+    const bounds = {
+      minimum: priorBounds?.minimum ?? limits?.minimumWords,
+      maximum: priorBounds?.maximum ?? limits?.maximumWords,
+    }
+    if (bounds.minimum && bounds.maximum && bounds.minimum > bounds.maximum) {
       throw new Error("最低字数不能超过最高字数")
     }
-    const goal = lengthGoal(limits?.words, limits?.minimumWords, limits?.maximumWords)
+    const goal = lengthGoal(limits?.words, bounds.minimum, bounds.maximum)
     const { minimum: minimumWords, maximum: maximumWords, aim: targetWords } = goal
     const words = targetWords ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : minimumWords ?? 2000)
     const sourceHtml=String(source?.content??"")
     const selectedEdit = mode==="selection" ? prepareProseEdit(sourceHtml,proseSelection!,request.selectionReference) : undefined
-    const priorAppendBase = draft && appendBases.get(draft.id)
     const appendBase = mode === "append" ? priorAppendBase ?? sourceHtml : ""
     const appendDraft = mode === "append" && priorAppendBase !== undefined ? sourceHtml.slice(appendBase.length) : undefined
     const manuscript=stripHtml(sourceHtml)
@@ -128,6 +136,9 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     run.preview=""
     let content: string
     let generated: number
+    let reviewStatus: "checked" | "suggested" | "skipped" | "rejected" | undefined
+    let suggestion: NonNullable<AgentChange["drafts"]>[number] | undefined
+    const forbidden = config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords
     if(mode==="patch") {
       content=editProse(sourceHtml,input.edits)
       generated=input.edits.reduce((total,edit)=>total+countWords(edit.replacement),0)
@@ -159,17 +170,26 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       const facts = scene?.facts(request.message + " " + instruction + " " + JSON.stringify(writerSource))
       if (facts) references.set("continuity", facts)
       if (run.requirements?.length) references.set("earlierRequests", run.requirements)
+      // Retain only excerpts from permitted, actually read pages. These survive
+      // a length retry even when the full research corpus would not fit.
+      const visible = [...references.keys()].filter(key => key.startsWith("chapter:")).map(key => key.slice(8))
+      const anchors = config.outlineOnly ? [] : workspace.sceneExcerpts(visible, limits?.anchors ?? [])
+      const background = mode === "append" || (mode === "rewrite" && !actualId)
+        ? workspace.background(position.precedingSaved) : []
+      const previousChapterEnding = previousDraft ? {
+        title: previousDraft.title, content: stripHtml(String(previousDraft.after.content)).slice(-1200),
+      } : undefined
       const buildWriter = (revision?: { draft: string; actualWords: number }) => writerMessages({
-        style: config.includeStyleGuide ? novel.styleGuide : "",
+        style: !config.outlineOnly && config.includeStyleGuide ? novel.styleGuide : "",
+        background: background.length ? background : undefined,
+        sceneEvidence: anchors.length ? anchors : undefined,
         customInstruction: config.customInstruction,
-        forbiddenWords: config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords,
-        materials: [...references.entries()],
+        forbiddenWords: forbidden,
+        materials: [...references.entries()], chapterNumber: workspace.chapterNumber,
         currentKey: generationKey ? "chapter:" + generationKey : undefined,
         current: writerSource,
         onlyChapter: scope,
-        previousChapterEnding: previousDraft ? {
-          title: previousDraft.title, content: stripHtml(String(previousDraft.after.content)).slice(-1200),
-        } : undefined,
+        previousChapterEnding,
         request: request.message,
         instruction, outputLanguage: input.outputLanguage, words, minimumWords, maximumWords, mode, appendDraft,
         selection: selectedEdit?.fragments,
@@ -181,7 +201,17 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       }, revision)
       const temperature = preset ? preset.temperature : undefined
       let writer = buildWriter()
-      const overBudget = () => budget > 0 && writer.reduce((sum, message) => sum + messageTokens(message), 0) > budget
+      const overBudget = () => budget > 0 && writer.reduce((sum, message) => sum + messageTokens(message, request.locale), 0) > budget
+      if (background.length && overBudget()) {
+        background.length = 0
+        run.shortenedContext = true
+        writer = buildWriter()
+      }
+      if (anchors.length && overBudget()) {
+        anchors.length = 0
+        run.shortenedContext = true
+        writer = buildWriter()
+      }
       for (const key of ["continuity", "earlierRequests"]) {
         if (overBudget() && references.delete(key)) {
           run.shortenedContext = true
@@ -204,7 +234,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       let output=""
       if(selectedEdit) {
         const schema=z.object({replacements:z.array(z.object({
-          id:z.number().int(),text:z.string().trim().min(1).refine(text=>!/[\r\n\u2028\u2029]|<\/?[a-z][^>]*>/i.test(text)),
+          id:z.number().int(),text:inlineProse.trim().min(1),
         }).strict())}).strict()
         const allowed = new Set(selectedEdit.fragments.map(fragment=>fragment.id))
         let revision: { patches: ReturnType<typeof selectedEdit.patches>; words: number } | undefined
@@ -284,6 +314,34 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
           }
         }
         if (!best) throw new Error("模型未返回内容")
+        if (reviewEnabled && !reviewed && !config.outlineOnly && goal.accepts(countWords(best))) {
+          reviewed = true
+          const step = run.steps.at(-1)
+          if (step) step.detail = "正在复核新稿"
+          yield { type: "agent", run }
+          const sourceTail = mode === "append" ? stripHtml(appendBase) : manuscript
+          const prior = visible.filter(id => id !== generationKey && workspace.chapterNumber(id) <= position.precedingSaved)
+          const passages = [
+            ...background.flatMap(row => row.excerpt ? [{ chapter: row.chapter, text: row.excerpt }] : []),
+            ...workspace.sceneExcerpts(prior, limits?.anchors ?? [], true),
+          ].sort((a, b) => a.chapter - b.chapter)
+          const sources: Record<string, string> = {}
+          for (const [index, { text }] of passages.entries()) sources["p" + (index + 1)] = text
+          if (previousChapterEnding) sources.previous = previousChapterEnding.content
+          if (sourceTail) sources.current = sourceTail.slice(-2800)
+          const result = await reviewDraft({
+            mode: input.mode === "append" ? "append" : "rewrite", request: request.message, draft: best, sources, budget, locale: request.locale, forbidden, accepts: goal.accepts,
+          }, complete, signal)
+          const checked = result?.text
+          reviewStatus = !result ? "skipped" : checked === best ? "checked" : "rejected"
+          if (checked && checked !== best && checked.length <= MAX_TEXT_LENGTH && countWords(checked) <= capacity &&
+              singleChapterText(checked, title, number) === checked) {
+            // A model can validate a quotation without understanding its meaning.
+            // Keep the reviewed variant out of the default draft and downstream notes.
+            suggestion = { content: appendBase + proseHtml(checked), review: result.reasons }
+            reviewStatus = "suggested"
+          }
+        }
         generated = countWords(best)
         content = (mode === "append" ? appendBase : "") + proseHtml(best)
       }
@@ -305,21 +363,21 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       rememberDraft(change, old)
     }
     if (priorAppendBase !== undefined) generated = countWords(content.slice(priorAppendBase.length))
-    const previousCheck = change.check
-    change.check = checkDraft(String(change.before?.content ?? ""), content, request.message,
-      config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords, generated, minimumWords)
-    if (maximumWords) change.check.maximum = maximumWords
-    const bounds = limits ? { minimum: limits.minimumWords, maximum: limits.maximumWords }
-      : priorAppendBase !== undefined ? previousCheck?.lengthBounds : undefined
-    if (bounds?.minimum !== undefined || bounds?.maximum !== undefined) {
-      change.check.lengthBounds = bounds
-      change.check.minimum ??= bounds.minimum
-      change.check.maximum ??= bounds.maximum
+    const assess = (html: string, words: number) => {
+      const check = checkDraft(String(change.before?.content ?? ""), html, request.message, forbidden, words, minimumWords)
+      if (maximumWords) check.maximum = maximumWords
+      if (bounds.minimum !== undefined || bounds.maximum !== undefined) check.lengthBounds = bounds
+      if (previousDraft && !stripHtml(sourceHtml).trim()) {
+        check.repeatedOpening = repeatedOpening(String(previousDraft.after.content), html)
+      }
+      return check
     }
-    const lengthViolation = generated < (bounds?.minimum ?? 0) || generated > (bounds?.maximum ?? Infinity)
-    if (previousDraft && content !== sourceHtml && !stripHtml(sourceHtml).trim()) {
-      change.check.repeatedOpening = repeatedOpening(String(previousDraft.after.content), content)
+    change.check = assess(content, generated)
+    if (suggestion) {
+      suggestion.check = assess(suggestion.content, countWords(suggestion.content.slice(appendBase.length)))
+      change.drafts = [suggestion, ...change.drafts ?? []].slice(0, 3)
     }
+    const lengthViolation = generated < (bounds.minimum ?? 0) || generated > (bounds.maximum ?? Infinity)
     if (copiedPrior && previous && draft) {
       const dependents = previous.changes.filter(child => (child.state === "pending" || (request.retryRunId && child.supersededBy === request.retryRunId)) &&
         (child.targetId === draft.id || child.evidence?.some(evidence => evidence.candidate && evidence.sourceId === draft.id)))
@@ -350,8 +408,9 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     workspace.chapterPages.delete(change.id)
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
-    return { changeId: change.id, title, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
-      ...(!config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
+    return { changeId: change.id, title, reviewStatus, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
+      // Do not invite the planner to silently redo an optional evidence review.
+      ...(!reviewStatus && !config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
         review: {
           excerpt: stripHtml(mode === "append" ? content.slice(appendBase.length) : content).slice(-1600),
           check: "核对本段与已读原文的事实、数量、时间和末句。发现明确冲突才读取候选并局部修正。"

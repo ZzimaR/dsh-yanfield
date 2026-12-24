@@ -10,6 +10,9 @@ import { Feather, Plus } from "lucide-react";
 import { Button, ConfirmDialog, EmptyState, Sheet, useToast } from "@/components/ui/kit";
 import { AiTaskBar } from "@/components/ai/AiTaskBar";
 import { ApiError, apiGet, apiPatch, apiPost, notifyDataChanged, useApi } from "@/lib/client/api";
+import { QuickTypography } from "./QuickTypography"
+import { useSettingsEditor } from "@/components/settings/useSettingsEditor"
+import { ReviewDrafts } from "./ReviewDrafts"
 import { EditorBridgeProvider } from "@/lib/editor/bridge";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { HAND_OFF_EVENT } from "@/lib/editor/hand-off";
@@ -100,13 +103,12 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const [selection, setSelection] = React.useState<SelectionInfo>(EMPTY_SELECTION);
   const [mountedEditor, setMountedEditor] = React.useState<{ instance: Editor; chapterId: string } | null>(null);
 
-  /* ---------------- 响应式断点 ----------------
-   * ≥768：左栏内联（可拖宽/折叠）；<768：左栏改为 header 按钮唤起的抽屉
-   * ≥1024：AI 面板内联；<1024：AI 面板改为抽屉，不挤压正文
-   */
-  const panelWidth = useYanfieldPanelBounds()?.width ?? 0;
-  const isDesktop = panelWidth >= 768;
-  const isWide = panelWidth >= 1024;
+  // Reserve a readable prose column before docking either side panel.
+  const panelWidth = useYanfieldPanelBounds()?.width ?? 0
+  const isWide = panelWidth >= 760
+  const leftPanel = useResizePanel(288, { min: 240, max: Math.min(320, Math.floor(panelWidth * 0.28)), side: "left" })
+  const rightPanel = useResizePanel(384, { min: 320, max: Math.max(320, Math.min(480, Math.floor(panelWidth * 0.38))), side: "right" })
+  const isDesktop = panelWidth >= 768 && (!rightOpen || panelWidth - rightPanel.width - leftPanel.width >= 420)
   const [openDrawer, setOpenDrawer] = React.useState<"left" | "right" | null>(null);
   const drawerLeftOpen = openDrawer === "left";
   const drawerRightOpen = openDrawer === "right";
@@ -148,7 +150,10 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   /* ---------------- 应用设置（字号/行高/自动保存策略） ---------------- */
 
   const settingsApi = useApi<unknown>("/api/settings");
-  const settings = toOne<AppSettings>(settingsApi.data);
+  const typography = useSettingsEditor(toOne<AppSettings>(settingsApi.data) ?? undefined, settingsApi.setData)
+  const settings = typography.settings
+  const saveSettings = typography.saveNow
+  React.useEffect(() => () => { void saveSettings() }, [saveSettings])
   const fontSize = settings?.editorFontSize ?? 18;
   const lineHeight = settings?.editorLineHeight ?? 1.95;
   const firstLineIndent = settings?.firstLineIndent ?? true;
@@ -573,7 +578,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       }
       if (value.kind === "outline" || value.kind === "volume-outline" || value.kind === "blueprint") {
         setTab("outline");
-        setLeftOpen(true);
+        if (isDesktop) setLeftOpen(true)
+        else setOpenDrawer("left")
       }
     };
     window.addEventListener("yanfield:agent-review", open);
@@ -652,10 +658,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
 
   /* ---------------- 三栏 / 沉浸 ---------------- */
 
-  const leftPanel = useResizePanel(288, { min: 240, max: Math.min(320, Math.floor(panelWidth * 0.28)), side: "left" });
-  const rightPanel = useResizePanel(384, { min: 320, max: Math.min(480, Math.floor(panelWidth * 0.38)), side: "right" });
-
-  /** 左栏：桌面折叠/展开内联栏；窄屏切换抽屉 */
   const toggleLeft = React.useCallback(() => {
     if (isDesktop) setLeftOpen((prev) => !prev);
     else setOpenDrawer(current => current === "left" ? null : "left");
@@ -875,6 +877,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
   const openToc = () => { setImmersive(false); openLeftTab("toc"); };
 
   return (
+    <ReviewDrafts key={novelId}>
     <EditorBridgeProvider value={bridge}>
     <AuditNavigation.Provider value={audit.navigation}>
       <div
@@ -942,7 +945,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
         <div className="relative flex min-h-0 flex-1">
           <aside
             style={{ width: leftPanel.width }}
-            className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex" : "hidden")}
+            className={cn("min-h-0 shrink-0 overflow-hidden", leftInlineVisible ? "flex fade-in" : "hidden")}
             aria-label={tr("目录、章纲、设定与档案")}
           >
             <div ref={attachInlineLeftSlot} className="min-h-0 w-full" />
@@ -1058,6 +1061,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                 review={review}
                 onCloseReview={closeReview}
                 onReviewTarget={setReviewTarget}
+                typography={settings && <QuickTypography settings={settings} update={typography.update} />}
                 aiBar={
                   <EditorErrorBoundary
                     resetKey={`tasks:${chapter.id}`}
@@ -1105,7 +1109,7 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
             ref={rightDrawerRef}
             {...(!isWide ? rightDrawerMotion : {})}
             style={{ width: isWide ? rightPanel.width : 440, maxWidth: "100%" }}
-            className={cn("min-h-0 min-w-0 shrink-0 overflow-hidden bg-surface", isWide ? (showRightInline ? "flex" : "hidden") : (rightDrawerPresent ? "yf-drawer-motion absolute inset-y-0 right-0 z-50 flex shadow-float" : "hidden"))}
+            className={cn("min-h-0 min-w-0 shrink-0 overflow-hidden bg-surface", isWide ? (showRightInline ? "flex fade-in" : "hidden") : (rightDrawerPresent ? "yf-drawer-motion absolute inset-y-0 right-0 z-50 flex shadow-float" : "hidden"))}
             aria-label={tr("AI 协作面板")}
             role={!isWide&&drawerRightOpen?"dialog":undefined}
             aria-modal={!isWide&&drawerRightOpen?true:undefined}
@@ -1185,5 +1189,6 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
       {audit.dialog}
     </AuditNavigation.Provider>
     </EditorBridgeProvider>
+    </ReviewDrafts>
   );
 }

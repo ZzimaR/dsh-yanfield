@@ -24,10 +24,11 @@ export function SourceLink({ source, onNavigate, compact, current }: { source: P
 
 export function SourceLinks({ run }: { run: AgentRun }) {
   const tr = useT()
-  if (!run.reading?.length && !run.citations?.length) return null
+  if (!run.reading?.length && !run.citations?.length && !run.unverifiedQuotes) return null
   return <div className="my-2 text-xs text-ink-3">
+    {run.unverifiedQuotes && <p role="status" className="text-gold">{tr("部分引文未能逐字核对，请以正文为准。")}</p>}
     {!!run.citations?.length && <>
-      <p>{tr("已核对引文，分析与建议仍需判断")}</p>
+      <p>{tr("原文片段 · 点击回到正文核对")}</p>
       {run.citations.map((source, i) => <SourceLink key={i} source={source} />)}
     </>}
     {!!run.reading?.length && <details>

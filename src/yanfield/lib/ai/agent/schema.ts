@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { EntityKind, Fields } from "./types";
 
+// Selections and review substitutions must stay within a single prose line.
+export const inlineProse = z.string().refine(text => !/[\r\n\u2028\u2029]|<\/?[a-z][^>]*>/i.test(text))
+
 export const MAX_TEXT_LENGTH = 100000
 const text = z.string().max(MAX_TEXT_LENGTH)
 const name = z.string().trim().min(1).max(200);

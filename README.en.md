@@ -16,6 +16,14 @@
 
 ## Recent updates
 
+### v0.3.2
+
+- **Typography** settings are now available in the editor. Select **Aa** on the toolbar to adjust the font, size, line height, letter spacing, and paragraph spacing. Changes save automatically.
+- **Continue writing** adds prose at the end of the current chapter when used on its own, keeping the original text intact. Depending on your settings, the assistant can refer to summaries or closing passages from earlier chapters.
+- **Paragraph review** and the assistant’s batch action share your selections. The preview and word count update as you choose. Closing review returns you to your reading position.
+- **Review drafts** checks new prose against source excerpts. Your first draft stays selected while you review the evidence and decide whether to use a suggestion. This option is off by default and adds up to one paid model call per task.
+- **Cross-chapter research** lets the assistant browse long chapter lists one page at a time. After it checks quotations, click a verified passage to return to the manuscript. A notice below the reply flags block quotes without an exact match.
+
 ### v0.3.1
 
 - **Writing desk** remembers panel layouts. Look up selected prose in the codex or find a codex entry in the manuscript. Collapse advanced settings to a summary.

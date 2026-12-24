@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { prepare } from "./suite.mjs"
 import { load, root, run } from "./run.mjs"
 import { readRuns, render } from "./report.mjs"
-import { blind, reveal } from "./blind.mjs"
+import { blind, reveal, agentBlind } from "./blind.mjs"
 import { connect } from "./provider.mjs"
 
 const home = await mkdtemp(join(tmpdir(), "writing-eval-"))
@@ -63,6 +63,21 @@ try {
   assert.equal((await readRuns(["a"]))[0].rows[0].failure, "missing")
   await assert.rejects(connect("test", "http://example.org"))
   await assert.rejects(connect("test", "https://example.org/?key=secret"))
+  const story = { book: "tide", task: "continue", model: "offline", prompt: "Continue", titles: ["Low tide"],
+    chapters: ["<p>Waves</p>"], status: "ready", changes: 1, drafts: [{ title: "High tide", content: "<p>Boat</p>" }] }
+  const files = ["original.json", "candidate.json"]
+  await writeFile(files[0], JSON.stringify([story]))
+  for (const diff of [{ prompt: "Edit" }, { chapters: ["Other"] }, { incomplete: 1 }]) {
+    await writeFile(files[1], JSON.stringify([{ ...story, ...diff }]))
+    await assert.rejects(agentBlind("panel", files), /Unmatched|Incomplete/)
+  }
+  await writeFile(files[1], JSON.stringify([{ ...story, drafts: [{ title: "Return", content: "<p>Sail</p>" }] }]))
+  await agentBlind("panel", files)
+  const packet = await readFile(join(root, "panel", "packet", "tide.md"), "utf8")
+  assert.match(packet, /Low tide\nWaves/)
+  assert.match(packet, /Sail/)
+  assert.match(packet, /Boat/)
+  assert.doesNotMatch(packet, /original.json|candidate.json|offline/)
   console.log("Writing benchmark checks passed")
 } finally {
   process.chdir(cwd)

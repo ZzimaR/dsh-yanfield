@@ -22,6 +22,9 @@ if (action === "freeze" && ids.length >= 2) {
   const provider = await connect(values.model, values.endpoint)
   console.log("Endpoint:", provider.identity.endpoint)
   if (!await run(ids[1], suite, provider, repeat)) process.exitCode = 1
+} else if (action === "agent-blind" && ids.length >= 3) {
+  const { agentBlind } = await import("./blind.mjs")
+  await agentBlind(ids[0], ids.slice(1))
 } else if (action === "blind" && ids.length >= 2) {
   const { blind } = await import("./blind.mjs")
   await blind(ids[0], ids.slice(1))

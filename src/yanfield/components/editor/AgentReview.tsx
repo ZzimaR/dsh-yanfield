@@ -1,10 +1,11 @@
 "use client";
 import * as React from "react";
-import { ArrowDown, ArrowUp, Check, FilePenLine, LocateFixed, RotateCcw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, LocateFixed, RotateCcw, X } from "lucide-react";
+import { useReviewDrafts } from "./ReviewDrafts"
 import { Button } from "@/components/ui/kit";
 import { cn } from "@/lib/ui/cn";
 import { splitBlocks } from "@/lib/diff/blocks";
-import { chapterReviewSections, retainReviewChoices, reviewUnits, type ReviewChoices, type ReviewTarget } from "@/lib/editor/agent-review";
+import { chapterReviewSections, reviewKey, reviewUnits, selectedReviewBlocks, type ReviewTarget } from "@/lib/editor/agent-review";
 import { chapterLabel, chapterPosition, reviewChapterOrder } from "@/lib/editor/chapter-label";
 import { useEditorBridge } from "@/lib/editor/bridge";
 import { commitAgent, updateCandidate } from "@/lib/ai/agent/client";
@@ -13,7 +14,7 @@ import { useT } from "@/lib/i18n";
 
 export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;changeId:string;onClose:()=>void;onTarget?:(target: ReviewTarget) => void}) {
   const tr=useT();
-  const [byScope, setByScope] = React.useState<ReviewChoices>({})
+  const { choices: byScope, setChoices: setByScope } = useReviewDrafts()
   const [busy,setBusy]=React.useState(false),[error,setError]=React.useState("");
   const [position,setPosition]=React.useState<{ key: string; index: number }>();
   const animateJump = React.useRef(false);
@@ -45,11 +46,9 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const previewOrder = pending ? reviewChapterOrder(chapterIds, run.changes) : chapterIds;
   const positionNumber = chapterPosition(previewOrder, scopeChapterId ?? scopeChangeId);
   const wholeBatch = Boolean(change?.chapterBatch);
-  const scopeKey = scope?.key ?? "";
-  React.useLayoutEffect(() => {
-    setByScope(current => retainReviewChoices(current, scopes))
-  }, [scopes])
-  const choices = byScope[scopeKey]?.decisions ?? {}
+  const scopeKey = scope ? reviewKey(run.id, scope.change.id) : ""
+  const draft = byScope[scopeKey]
+  const choices = draft && draft.before === before && draft.after === scope?.after ? draft.decisions : {}
   const reviewed = units.filter(unit => choices[unit.id] !== undefined).length
   const total = scopes.reduce((count, section) => count + section.units.length, 0);
   const offset = (scope ? scopes.slice(0, scopes.indexOf(scope)) : []).reduce((count, section) => count + section.units.length, 0);
@@ -58,7 +57,7 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
     const review = root.current;
     const section = review?.querySelector<HTMLElement>(`[data-change-index="${index}"]`);
     if (!section) return;
-    const behavior = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
+    const behavior = animate && !review?.closest('[data-motion="off"]') && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto";
     const viewport = review?.closest<HTMLElement>("[data-prose-scroll]");
     if (!viewport) {
       section.scrollIntoView({ behavior, block: "center" });
@@ -90,9 +89,9 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const finish=async(mode:"reviewed"|"all"|"none")=>{
     if(!change||busyRef.current||!pending||run.status==="running")return;
     busyRef.current=true;setBusy(true);setError("");
-    const blocks=units.filter(unit=>mode==="all" || (mode==="reviewed" && choices[unit.id]===true)).flatMap(unit=>unit.ids);
+    const blocks = selectedReviewBlocks(byScope, scopeKey, before, scope?.after ?? "")
     try {
-      if (mode !== "none" && (wholeBatch || blocks.length)) {
+      if (mode !== "none" && (mode === "all" || blocks?.length)) {
         const result=await commitAgent(run,{selections:[mode === "all" ? { id: change.id } : {id:change.id,blocks}]},bridge);
         const saved=result.changes.find(c=>c.id===change.id);
         const id=scope?.chapterId || saved?.appliedId || saved?.targetId;
@@ -108,7 +107,7 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
   const choose = (id: string, keep?: boolean) => {
     if (!scope) return
     setByScope(current => {
-      const decisions = { ...current[scopeKey]?.decisions }
+      const decisions = { ...choices }
       if (keep === undefined) delete decisions[id]
       else decisions[id] = keep
       return { ...current, [scopeKey]: { before, after: scope.after, decisions } }
@@ -120,7 +119,7 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
       <button type="button" disabled={busy} className={cn("mb-1 font-sans text-[10px]", decision?"text-jade":"text-danger/80")} onClick={()=>choose(item.id)}>{decision?tr("已保留 · 重新审阅"):tr("已还原 · 重新审阅")}</button>
       <p className={cn("whitespace-pre-wrap", decision?"":"text-ink-3")}>{decision?item.afterText:item.beforeText}</p>
     </section>;
-    return <section key={item.id} data-change-index={index} className="my-7 border-t border-line/70 pt-3">
+    return <section key={item.id} data-change-index={index} className="my-6">
       <div className="mb-4 flex flex-wrap items-center gap-2 font-sans text-[11px]">
         <span className="mr-1 font-mono text-accent">{String(index+1).padStart(2,"0")}</span>
         <span className="text-ink-4">{item.beforeText?(item.afterText?tr("文字修订"):tr("删去段落")):tr("新增正文")}</span>
@@ -131,20 +130,29 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
       </div>
       {item.beforeText?<div className="mb-5 border-l border-line-strong pl-4">
         <span className="mb-1 block font-sans text-[10px] tracking-widest text-ink-4">{tr("原文")}</span>
-        <p className="whitespace-pre-wrap text-ink-3">{item.inline?item.inline.filter(s=>s.type!=="add").map((s,i)=><span key={i} className={s.type==="del"?"rounded-[3px] bg-danger/10 px-0.5 text-danger line-through decoration-danger/60 decoration-[1.5px]":""}>{s.text}</span>):<del className="rounded-[3px] bg-danger/10 px-0.5 text-danger decoration-danger/60">{item.beforeText}</del>}</p>
+        <p className="whitespace-pre-wrap text-ink-3">
+          {item.inline ? item.inline.map((part, i) => part.type === "del"
+            ? <del key={i} className="rounded-[3px] bg-danger/10 px-0.5 text-danger decoration-danger/60 decoration-[1.5px]">{part.text}</del>
+            : part.type === "same" ? part.text : null)
+            : <del className="rounded-[3px] bg-danger/10 px-0.5 text-danger decoration-danger/60">{item.beforeText}</del>}
+        </p>
       </div>:null}
       {item.afterText?<div className="border-l-2 border-accent/30 pl-4">
         <span className="mb-1 block font-sans text-[10px] tracking-widest text-accent/80">{item.beforeText?tr("修订稿"):tr("新稿")}</span>
-        <p className="whitespace-pre-wrap">{item.inline?item.inline.filter(s=>s.type!=="del").map((s,i)=><span key={i} className={s.type==="add"?"rounded-[3px] bg-jade-soft px-0.5 text-jade underline decoration-jade/40 underline-offset-4":""}>{s.text}</span>):<span className="rounded-[3px] bg-jade-soft px-0.5 text-jade">{item.afterText}</span>}</p>
+        <p className="whitespace-pre-wrap">
+          {item.inline ? item.inline.map((part, i) => part.type === "add"
+            ? <ins key={i} className="rounded-[3px] bg-jade-soft px-0.5 text-jade underline decoration-jade/40 underline-offset-4">{part.text}</ins>
+            : part.type === "same" ? part.text : null)
+            : <ins className="rounded-[3px] bg-jade-soft px-0.5 text-jade no-underline">{item.afterText}</ins>}
+        </p>
       </div>:null}
     </section>;
   };
   const blocks=splitBlocks(before),byId=new Map(units.filter(c=>c.type!=="added").map(c=>[c.id,c]));
   const additions=(anchor:string|null)=>units.filter(c=>c.type==="added"&&c.anchorId===anchor).map(renderChange);
-  return <div ref={root} data-testid="agent-inline-review" className="ai-surface pb-8">
-    <div ref={toolbar} className="sticky top-0 z-20 mb-7 overflow-hidden rounded-b-xl border border-line/80 bg-surface shadow-sm">
-      <div className="flex items-start gap-3 px-4 pt-4">
-        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><FilePenLine className="size-4"/></span>
+  return <div ref={root} data-testid="agent-inline-review" className="ai-surface fade-in pb-8">
+    <div ref={toolbar} className="sticky top-0 z-20 mb-5 border-b border-line bg-paper py-2">
+      <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1 font-sans">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-[13px] font-medium text-ink">{pending?tr("审阅修订"):tr("修订存档")}</span><span className="text-[10px] tabular-nums text-ink-4">{pending?tr("{reviewed} / {total} 已审阅",{reviewed,total:units.length}):tr("{n} 处改动",{n:units.length,count:units.length})}</span></div>
           <div className="mt-1 flex items-baseline gap-2">
@@ -161,16 +169,15 @@ export function AgentReview({run,changeId,onClose,onTarget}:{run:AgentRun;change
         </div>
         <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-2 hover:text-ink" aria-label={tr("返回正文编辑")} disabled={busy} onClick={onClose}><X className="size-3.5"/></button>
       </div>
-      <div className="flex flex-wrap items-center gap-1 px-3 pb-3 pt-3">
+      <div className="flex flex-wrap items-center gap-1 pt-2">
         {total>1?<div className="mr-auto flex items-center gap-1"><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowUp className="size-3"/>} disabled={busy} onClick={()=>jump(offset+active-1)}>{tr("上一处")}</Button><span className="px-1 font-mono text-[10px] tabular-nums text-ink-4">{offset+active+1}/{total}</span><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" icon={<ArrowDown className="size-3"/>} disabled={busy} onClick={()=>jump(offset+active+1)}>{tr("下一处")}</Button></div>:null}
         {total===1?<Button size="sm" variant="ghost" className="mr-auto h-7 px-2 text-[11px]" icon={<LocateFixed className="size-3"/>} onClick={()=>jump(0)}>{tr("定位改动")}</Button>:null}
         {pending?<><Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" disabled={busy} onClick={()=>void finish("none")}>{tr("全部还原")}</Button><Button size="sm" variant="secondary" className="ml-auto h-7 border-accent/20 bg-accent/10 px-3 text-[11px] text-accent shadow-none hover:bg-accent/20" loading={busy} disabled={!units.length} icon={<Check className="size-3"/>} onClick={()=>void finish(wholeBatch || !reviewed ? "all" : "reviewed")}>{wholeBatch ? tr("应用此项") : reviewed ? tr("确认审阅结果") : tr("全部保留")}</Button></>:null}
       </div>
-      <div className="border-t border-line/60 bg-paper/40 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] leading-relaxed text-ink-4">
-          {pending?<><span className="inline-flex items-center gap-1"><span aria-hidden className="size-2 rounded-[2px] bg-jade-soft ring-1 ring-jade/40"/><span className="text-jade">{tr("新增")}</span></span><span className="inline-flex items-center gap-1"><span aria-hidden className="size-2 rounded-[2px] bg-danger/15 ring-1 ring-danger/40"/><span className="text-danger/80">{tr("删除（划线）")}</span></span></>:null}
-          <span>{pending?wholeBatch?tr("此候选会整体应用，包含正文和其他章节改动。"):tr("「全部保留」会直接写入修订。逐段选择后，点「确认审阅结果」写入保留的段落。"):tr("本轮修改的历史快照，关闭即可返回当前正文。")}</span>
-        </div>
+      <div className="font-sans">
+        {pending && (wholeBatch || reviewed > 0) ? <p className="mt-1 text-[11px] text-ink-3">
+          {wholeBatch ? tr("此候选会整体应用，包含正文和其他章节改动。") : tr("仅写入已保留的段落，其余沿用原文。")}
+        </p> : null}
         {error?<p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>:null}
       </div>
     </div>

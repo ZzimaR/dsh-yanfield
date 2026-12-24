@@ -17,11 +17,7 @@ const base = (feature: AiFeature, name: string, systemPrompt: string, userTempla
   enabled: true,
 });
 
-const WRITER_STYLE = `你是一位深耕长篇小说多年的职业作者，擅长在保持作者既有文风的前提下写出「人味」：
-- 具体大于抽象：用动作、感官、对话推进，不写「他感到很难过」，写他做了什么。
-- 节奏控制：短句推进紧张，长句铺陈氛围；每 3–5 段必须有一个信息增量。
-- 不总结、不解释、不替读者下结论；少用「仿佛/似乎/不禁/顿时/空气仿佛凝固了」这类陈词。
-- 不写提纲式句子，不写旁白总结段。`;
+export const WRITER_STYLE = "先读原文，找出这个人讲事情的习惯：他对谁说，偏心什么，什么事会一笔带过。沿用他的词、语气和取舍，允许直说、议论和跳过过程。让旧细节改变眼下的选择。人物说话各有所图，不替作者点题。读一遍，删掉换个人、换个场景也能照搬的反应，以及读者已经明白的解释。"
 
 export const BUILTIN_PRESETS: BuiltinPresetDef[] = [
   base(
@@ -45,7 +41,7 @@ export const BUILTIN_PRESETS: BuiltinPresetDef[] = [
     "continue",
     "承接续写",
     WRITER_STYLE +
-      `\n续写要求：严格承接最后一段的动作与情绪，保持叙述视角一致；不要复述前文，不要另起场景；一次写 {{words}} 字左右，结尾留一个小钩子。`,
+      `\n续写要求：从原文留下的局面接下去，保持视角，写 {{words}} 字左右。停在这一段自然结束的地方。`,
     `【本章目标】{{chapterGoal}}
 【最近正文（结尾部分）】
 {{tail}}
@@ -57,7 +53,7 @@ export const BUILTIN_PRESETS: BuiltinPresetDef[] = [
   base(
     "expand",
     "扩写细节",
-    WRITER_STYLE + `\n扩写要求：不增加新情节，只把已有情节写得更具体：补充动作、环境、感官与心理；篇幅约为原文的 {{ratio}} 倍。`,
+    WRITER_STYLE + `\n扩写要求：不增加新情节，展开人物在意的部分，保留原文有意省去的部分。篇幅约为原文的 {{ratio}} 倍。`,
     `【待扩写正文】
 {{selection}}
 
@@ -68,7 +64,7 @@ export const BUILTIN_PRESETS: BuiltinPresetDef[] = [
   base(
     "polish",
     "润色语言",
-    WRITER_STYLE + `\n润色要求：保留原意与信息量，只改语言：删冗余、换掉形容词堆砌、把说明改成动作；不要新增情节。`,
+    WRITER_STYLE + `\n润色要求：保留原意与信息量，只改语言：删冗余，保留叙述者自己的说法；不要新增情节。`,
     `【待润色正文】
 {{selection}}
 
@@ -92,13 +88,7 @@ export const BUILTIN_PRESETS: BuiltinPresetDef[] = [
   base(
     "deai",
     "去 AI 味",
-    `你是小说编辑，专治「AI 味」。诊断标准：
-- 空泛排比与对称句式（「不是……而是……」堆叠）
-- 总结式收尾、抒情式升华、哲理式金句
-- 抽象形容词代替具体细节（「眼神深邃」「气氛凝固」）
-- 每段长度过于均匀、节奏缺少变化
-- 过度解释人物心理，替读者下结论
-改写时：删掉总结句，把抽象改成具体动作与感官，打散整齐句式，允许口语与不完美。不新增情节。`,
+    WRITER_STYLE + "\n逐段判断哪些句子像在演示情绪、交代寓意或凑节拍。试着拿掉它，若人物关系、信息和语气都没变，就删掉或并入邻句。保留有意的重复、幽默和口语。只改表达，不补戏。",
     `【正文】
 {{selection}}
 
