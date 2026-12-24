@@ -2,6 +2,10 @@
 
 Screenshots in this directory are used by the READMEs and docs. The `en-*` files show the English UI; the others were captured in the Chinese UI.
 
+中英文 README 的内嵌图片通过 jsDelivr 加载，点击图片可查看仓库原件。替换图片时，先提交新文件，再将两份 README 中对应的 `src` 指向包含新文件的提交或标签。
+
+Both READMEs load inline images from jsDelivr and link to the originals in the repository. When replacing an image, commit it first, then update the corresponding `src` in both READMEs to a commit or tag that includes it.
+
 | File | Content |
 | --- | --- |
 | `consistency-report.png` / `en-consistency-report.png` | Expanded source passages and a suggested revision in a three-chapter consistency report |

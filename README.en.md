@@ -1,14 +1,20 @@
 <div align="center">
 
-<img src="icon.svg" alt="Yanfield" width="64">
+<a href="icon.svg"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/icon.svg" alt="Yanfield" width="64"></a>
 
 # Yanfield 砚田
+
+[![npm version](https://img.shields.io/npm/v/dsh-yanfield?style=flat-square&color=16796b)](https://www.npmjs.com/package/dsh-yanfield)
+[![Total npm downloads](https://img.shields.io/npm/dt/dsh-yanfield?style=flat-square&label=downloads&color=367bb5)](https://www.npmjs.com/package/dsh-yanfield)
+[![GitHub Stars](https://img.shields.io/github/stars/ZzimaR/dsh-yanfield?style=flat-square&logo=github&label=Stars&color=b47b23)](https://github.com/ZzimaR/dsh-yanfield/stargazers)
+[![Minimum DSH version](https://img.shields.io/badge/DSH-%E2%89%A5%200.2.1--rc.5-526b89?style=flat-square)](#install)
+[![License](https://img.shields.io/badge/license-PolyForm%20NC-577969?style=flat-square)](LICENSE)
 
 **Write long fiction in DeepSeek Harness. Keep your notes on the left, your manuscript in the middle, and your writing assistant on the right.**
 
 [简体中文](README.md) · [Install](#install) · [Features](docs/en/features.md) · [FAQ](docs/en/faq.md) · [Feedback](https://github.com/ZzimaR/dsh-yanfield/issues/new/choose)
 
-<a href="docs/screenshots/en-tide-mark.gif"><img src="docs/screenshots/en-tide-mark.gif" width="780" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log."></a>
+<a href="docs/screenshots/en-tide-mark.gif"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/en-tide-mark.gif" width="780" alt="The assistant checks four sources, drafts a continuation of chapter 9 for review, and shows all nine steps in the activity log."></a>
 
 <sub>Recorded with the DeepSeek API · Thinking enabled · About 48 seconds · <a href="docs/screenshots/en-editor.png">Editor screenshot</a> · <a href="docs/screenshots/yanfield-in-dsh.gif">Full tour in Chinese</a></sub>
 
@@ -44,13 +50,13 @@
 Open **More actions → Consistency check**. Choose the chapters and checks, review the estimated cost, then select **Start check**. Open **View report** and expand **Source** to compare the passages. The check leaves your manuscript unchanged.
 
 <p align="center">
-  <a href="docs/screenshots/en-consistency-report.png"><img src="docs/screenshots/en-consistency-report.png" width="680" alt="Consistency report with source passages"></a>
+  <a href="docs/screenshots/en-consistency-report.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/en-consistency-report.png" width="680" alt="Consistency report with source passages"></a>
 </p>
 
 Click a quotation to jump to the highlighted passage. Choose **Back to report** to return to the same finding. Mark a deliberate discrepancy **Intentional**, or choose **Prepare revision request** to edit the instructions before sending. Reopen a closed report under **Consistency check → Recent reports**.
 
 <p align="center">
-  <a href="docs/screenshots/en-report-source.png"><img src="docs/screenshots/en-report-source.png" width="720" alt="Highlighted passage and Back to report"></a>
+  <a href="docs/screenshots/en-report-source.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/en-report-source.png" width="720" alt="Highlighted passage and Back to report"></a>
 </p>
 
 #### Search the book and return to a match
@@ -61,11 +67,11 @@ Press `Ctrl / ⌘ + Shift + F` and enter a name or phrase. Open a match to read 
 <summary>Show book search and passage navigation</summary>
 
 <p align="center">
-  <a href="docs/screenshots/en-book-search.png"><img src="docs/screenshots/en-book-search.png" width="660" alt="Book search results"></a>
+  <a href="docs/screenshots/en-book-search.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/en-book-search.png" width="660" alt="Book search results"></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/en-search-position.png"><img src="docs/screenshots/en-search-position.png" width="660" alt="Return to the selected match"></a>
+  <a href="docs/screenshots/en-search-position.png"><img src="https://cdn.jsdelivr.net/gh/ZzimaR/dsh-yanfield@v0.3.2/docs/screenshots/en-search-position.png" width="660" alt="Return to the selected match"></a>
 </p>
 
 </details>
