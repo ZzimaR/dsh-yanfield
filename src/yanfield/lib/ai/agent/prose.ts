@@ -11,7 +11,7 @@ import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
 import { messageTokens, type Complete } from "./complete"
 import { applyProsePatches, editProse, prepareProseEdit, singleChapterText, writerPlainText } from "./prose-edit"
-import { MAX_TEXT_LENGTH, proseHtml } from "./schema"
+import { inlineProse, MAX_TEXT_LENGTH, proseHtml } from "./schema"
 import { propose, validateLinks } from "./store"
 import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
@@ -234,7 +234,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       let output=""
       if(selectedEdit) {
         const schema=z.object({replacements:z.array(z.object({
-          id:z.number().int(),text:z.string().trim().min(1).refine(text=>!/[\r\n\u2028\u2029]|<\/?[a-z][^>]*>/i.test(text)),
+          id:z.number().int(),text:inlineProse.trim().min(1),
         }).strict())}).strict()
         const allowed = new Set(selectedEdit.fragments.map(fragment=>fragment.id))
         let revision: { patches: ReturnType<typeof selectedEdit.patches>; words: number } | undefined

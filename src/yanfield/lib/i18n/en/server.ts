@@ -10,7 +10,6 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
-  "插入内容重复了定位段落，请只提交新增段落": "The insertion repeats its anchor. Submit only the new paragraphs.",
   "最低字数不能超过最高字数": "The minimum length cannot exceed the maximum.",
   "候选未达到指定字数要求，已保留供审阅。": "The proposal falls outside the requested length. It is available for review.",
 

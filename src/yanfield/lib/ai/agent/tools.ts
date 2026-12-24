@@ -14,7 +14,7 @@ const evidence = z.array(z.strictObject({
 function patch<K extends typeof cardKinds[number]>(kind: K) {
   return z.strictObject({
     kind: z.literal(kind),
-    id: id.optional().describe("ID returned by read. Omit only to create a new card."),
+    id: id.optional().describe("Saved ID from read or retryId from a failed creation. Omit for a new card."),
     fields: patchSchemas[kind],
     evidence,
   })
@@ -65,7 +65,7 @@ const minimumWords = words.describe("Exact lower bound supplied by the author, i
 const maximumWords = words.describe("Exact upper bound supplied by the author, including the end of a range.")
 const inlineEdits = z.array(z.strictObject({
   original: z.string().min(1).max(4000).describe("Unique verbatim excerpt. With placement, supply the entire unambiguous top-level paragraph."),
-  replacement: z.string().max(4000).describe("Plain text. With placement, insert standalone paragraphs separated by line breaks."),
+  replacement: z.string().max(4000).describe("Plain text. With placement, supply only the new paragraphs separated by line breaks. The anchor is already retained."),
   placement: z.enum(["before", "after"]).optional().describe("Insert paragraphs next to the original paragraph."),
 })).min(1).max(30)
 export const selectionSchema = z.strictObject({ ...proseTarget, mode: z.literal("selection"), id, words, outputLanguage })

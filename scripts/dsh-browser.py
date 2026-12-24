@@ -674,6 +674,24 @@ def check(browser, url, locale, width):
     expect(prose).to_have_text(sentence)
     capture("suggestion")
     suggestion.click()
+    # Collapsing at the bottom must resume following new messages. A short
+    # disclosure can close without a native scroll event.
+    viewport = role("region", "对话消息", "Chat messages")
+    def bottom_gap():
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        return viewport.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight")
+
+    assert bottom_gap() <= 2
+    update = dict(run, incomplete=1, summary=("完成。" if zh else "Done. ") * 150)
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", update)
+    expect(ai.get_by_text(update["summary"].strip(), exact=True)).to_be_visible()
+    gap = bottom_gap()
+    assert gap <= 2, ("follow after collapse", gap)
+    page.evaluate("""run => {
+        window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
+    }""", run)
     click("在正文中审阅改动", "Review changes in text")
     review = page.get_by_test_id("agent-inline-review")
     expect(review).to_be_visible()

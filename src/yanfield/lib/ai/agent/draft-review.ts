@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { extractJson } from "@/lib/ai/prompts"
 import type { AiMessage } from "@/lib/ai/provider"
-import { repeatedOpening } from "./quality"
+import { inlineProse } from "./schema"
 import { countWords } from "@/lib/ui/cn"
 import { messageTokens, type Complete } from "./complete"
 
@@ -10,8 +10,8 @@ const review = z.object({
     conflict: z.string().trim().min(1).max(240),
     source: z.string().min(1).max(20),
     evidence: z.string().trim().min(2).max(300),
-    original: z.string().min(2).max(240),
-    replacement: z.string().trim().min(1).max(240),
+    original: inlineProse.min(2).max(240),
+    replacement: inlineProse.trim().min(1).max(240),
   })).max(3),
 })
 
@@ -40,8 +40,7 @@ function applyFixes(input: DraftReview, fixes: z.infer<typeof review>["fixes"]) 
   for (const { start, original, replacement, source, evidence } of spans) {
     const support = source === "draft" ? draft.slice(0, start) : Object.hasOwn(sources, source) && sources[source]
     if (!support || !support.includes(evidence)) return
-    if (start < end || draft.lastIndexOf(original) !== start || /[\r\n<>]/.test(original + replacement) ||
-        original === replacement || request.includes(original)) return
+    if (start < end || draft.lastIndexOf(original) !== start || original === replacement) return
     result += draft.slice(end, start)
     if (source === "draft" && !result.includes(evidence)) return
     result += replacement
@@ -53,8 +52,6 @@ function applyFixes(input: DraftReview, fixes: z.infer<typeof review>["fixes"]) 
     if (draft.includes(phrase)) preserved.push(phrase)
   }
   if (preserved.some(text => !result.includes(text) || (draft.endsWith(text) && !result.endsWith(text)))) return
-  if (input.mode === "append" && fixes.some(({ replacement }) =>
-    Object.values(sources).some(text => repeatedOpening(text, replacement)))) return
   if (input.forbidden.some(word => word && result.split(word).length > draft.split(word).length)) return
   if (input.accepts(countWords(result))) return result
 }

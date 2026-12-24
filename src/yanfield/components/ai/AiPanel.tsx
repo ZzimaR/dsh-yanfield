@@ -494,6 +494,20 @@ export function AiPanel({
   const followingRef = React.useRef(true);
   const lastScrollTop = React.useRef(0);
   const [hasNewProgress,setHasNewProgress] = React.useState(false);
+  // Closing a disclosure can bring the bottom back into view without
+  // moving scrollTop. Use the same geometry for resize and scroll events.
+  const syncScrollPosition = React.useCallback((element: HTMLDivElement) => {
+    const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+    const top = Math.max(0, Math.min(bottom, element.scrollTop));
+    const previous = Math.min(bottom, lastScrollTop.current);
+    lastScrollTop.current = top;
+    // Compare with the latest valid position so collapsing a block does not look like scrolling up.
+    if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
+    else if (bottom - top <= 2) {
+      followingRef.current = true;
+      setHasNewProgress(false);
+    }
+  }, []);
   const scrollToLatest = React.useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -532,12 +546,12 @@ export function AiPanel({
     if(!viewport || !content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(()=>{
       if(followingRef.current)scrollToLatest();
-      else if (viewport.scrollHeight <= viewport.clientHeight) followingRef.current = true;
+      else syncScrollPosition(viewport);
     });
     observer.observe(viewport)
     observer.observe(content)
     return () => observer.disconnect()
-  },[activeKey,chat.activeTab.messages.length,scrollToLatest]);
+  },[activeKey,chat.activeTab.messages.length,scrollToLatest,syncScrollPosition]);
 
   /** 当前实际会用的 Provider / 模型（后端 resolveTarget 规则推导，用于顶栏展示与无模型引导） */
   const target = React.useMemo(
@@ -1039,19 +1053,7 @@ export function AiPanel({
             followingRef.current = false;
           }
         }}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
-          const top = Math.max(0, Math.min(bottom, element.scrollTop));
-          const previous = Math.min(bottom, lastScrollTop.current);
-          lastScrollTop.current = top;
-          // Compare with the latest valid position so collapsing a block does not look like scrolling up.
-          if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
-          else if (bottom - top <= 2) {
-            followingRef.current = true;
-            setHasNewProgress(false);
-          }
-        }}
+        onScroll={(event) => syncScrollPosition(event.currentTarget)}
         className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] px-5 py-5 focus-visible:outline-accent"
       >
         {chat.activeTab.messages.length === 0 ? (

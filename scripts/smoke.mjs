@@ -244,6 +244,16 @@ try {
     inspectEvents?.(events)
     return events.findLast((event) => event.type === "agent").run
   }
+  const lookupOnly = await agentRun("Which chapter is this?", [
+    messages => {
+      const guidance = JSON.parse(messages.at(-1).content[0].text).replyInstruction
+      assert.equal(guidance.fictionOnly, undefined)
+      assert.equal(guidance.operationRecap, undefined)
+      assert.doesNotMatch(messages[0].content[0].text, /仅限聊天试写/)
+      return reply
+    },
+  ], { taskMode: "research" })
+  assert.equal(lookupOnly.summary, reply)
   const publicPrice = await api("GET", "/ai/pricing")
   assert.equal(publicPrice.status, 200)
   assert.deepEqual(publicPrice.data.rates.map(rate =>
@@ -840,9 +850,14 @@ try {
     assert.equal(partial.status, "ready", partial.error)
     assert.match(partial.steps.at(-1).detail, /已复核/)
     const fix = { ...correction, source: "current", evidence: "She waited." }
+    const incidental = await agentRun("Continue. She opened a letter in the previous scene.", [
+      appendDraft(now.id), first, JSON.stringify({ fixes: [{ ...fix, original: "opened", replacement: "touched" }] }), reply,
+    ], { chapterId: now.id })
+    assert.match(incidental.changes[0].drafts[0].content, /touched the gate/)
     for (const output of ["bad JSON", { fixes: [] }, { fixes: [correction] },
       { fixes: [{ ...fix, source: "draft", evidence: "Nobody answered." }] },
       { fixes: [{ ...fix, source: "unknown" }] },
+      { fixes: [{ ...fix, replacement: "one\u2028two" }] },
       { fixes: [fix, fix] }, { fixes: [{ ...fix, replacement: "one\ntwo" }] },
       { fixes: [{ ...fix, replacement: "went to unlock the gate outside" }] },
       { fixes: [{ ...fix, original: "Nobody answered.", replacement: "They replied." }] }]) {
@@ -962,6 +977,15 @@ try {
     assert.equal(exhausted.incomplete, 1)
     assert.equal(exhausted.steps.length, 4)
     assert.deepEqual(exhausted.steps.at(-1).issues, exhausted.steps[0].issues)
+    const missedPatch = tool("edit_prose", { mode: "patch", id: chapter.id, instruction: "Replace the line.",
+      edits: [{ original: "Absent from the source", replacement: "New text" }] })
+    const exhaustedEdit = await agentRun("Correct the line", [
+      tool("read", { kind: "chapter", id: chapter.id }), ...Array(4).fill(missedPatch),
+    ], { chapterId: chapter.id })
+    assert.ok(exhaustedEdit.incomplete)
+    assert.equal(exhaustedEdit.steps.at(-1).status, "error")
+    assert.equal(exhaustedEdit.steps.at(-1).detail, exhaustedEdit.steps[1].detail)
+    assert.equal(exhaustedEdit.changes.length, 0)
     const citedDraft = await agentRun("Append prose and cite the new clue", [
       appendDraft(firstBlank.id), "The latch fell.",
       tool("read", { kind: "chapter", id: firstBlank.id }),
@@ -981,6 +1005,25 @@ try {
         evidence: [{ field: "description", quote: "Not in the chapter", sourceId: chapter.id }] }] }),
       common(title), reply,
     ], { chapterId: chapter.id })
+    const createClue = (title, quote, id) => ({ kind: "foreshadow", id, fields: { title, description: "Detail" },
+      evidence: [{ field: "description", quote, sourceId: chapter.id }] })
+    const repairTitle = (count) => agentRun("Create clues", [
+      tool("read", { kind: "chapter", id: chapter.id }),
+      tool("write", { items: [createClue("First draft", "Unverified"), createClue("Unrelated", "Unverified")].slice(0, count) }),
+      messages => {
+        const items = JSON.parse(messages.findLast(m => m.role === "tool").content[0].text).items
+        assert.ok(items[0].retryId)
+        if (count > 1) assert.notEqual(items[0].retryId, items[1].retryId)
+        return tool("write", { items: [createClue("New title", "Before", items[0].retryId)] })
+      }, reply,
+    ], { chapterId: chapter.id })
+    const renamed = await repairTitle(1)
+    assert.equal(renamed.incomplete, undefined)
+    assert.equal(renamed.changes[0].title, "New title")
+    assert.equal(renamed.changes[0].targetId, null)
+    const unrelated = await repairTitle(2)
+    assert.equal(unrelated.incomplete, 1)
+    assert.deepEqual(unrelated.failedItems.map(item => item.title), ["Unrelated"])
     const repaired = await retryClue("Trial")
     assert.deepEqual(repaired.steps.map(step => step.status), ["complete", "error", "error", "complete"])
     assert.equal(repaired.changes.length, 1)
@@ -1061,6 +1104,23 @@ try {
   assert.equal((await apply(drafted, [drafted.changes[1]])).status, 409)
   assert.equal((await api("GET", `/chapters/${firstBlank.id}`)).data.content, "<p>First scene.</p><p>Still the first scene.</p>")
   assert.equal((await api("GET", `/chapters/${secondBlank.id}`)).data.content, "<p>Author edit.</p>")
+  // The author may deliberately repeat a complete paragraph (e.g. a refrain).
+  // Preserve the exact request and flag duplication for the author to decide.
+  const refrain = "Still the first scene."
+  for (const placement of ["before", "after"]) {
+    const lines = placement === "after" ? [refrain, "Next."] : ["Next.", refrain]
+    const chorus = await agentRun("Repeat the refrain.", [
+      tool("read", { kind: "chapter", id: firstBlank.id }),
+      tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Add these lines.", edits: [
+        { original: refrain, replacement: lines.join("\n"), placement },
+      ] }), reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(chorus.status, "ready")
+    assert.equal(chorus.changes[0].check.duplicate, refrain)
+    const extra = lines.map(line => "<p>" + line + "</p>").join("")
+    const anchor = "<p>" + refrain + "</p>"
+    assert.equal(chorus.changes[0].after.content, "<p>First scene.</p>" + (placement === "after" ? anchor + extra : extra + anchor))
+  }
   const paragraph = await agentRun("Add a separate paragraph after the first scene.", [
     tool("read", { kind: "chapter", id: firstBlank.id, offset: 7 }),
     tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
@@ -1068,12 +1128,6 @@ try {
     ] }),
     messages => {
       assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /纯文本/)
-      return tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
-        { original: "First scene.", replacement: "First scene.\nArrival.", placement: "after" },
-      ] })
-    },
-    messages => {
-      assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /重复了定位段落/)
       return tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
         { original: "First scene.", replacement: "Arrival.\nDeparture.", placement: "after" },
       ] })

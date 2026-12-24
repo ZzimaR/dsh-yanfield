@@ -40,9 +40,10 @@ export function createCompletion(defaultTarget: ReturnType<typeof resolveTarget>
     const thinking = thinkingProfile(target.provider, target.model)
     const deepThinking = thinking.adapter === "deepseek" && target.thinkingLevel !== "off"
     const input = messages.map(message => message.role === "system" ? { ...message, content: modelContent(message, locale) } : message)
-    // Use the short-writing effort for continuity checks, respecting an
-    // explicit opt-out. Reasoning and edits share the same output ceiling.
-    const thinkingLevel = (options.shortWrite || options.reviewDraft) && target.thinkingLevel !== "off" && thinking.options.some(option => option.value === "low")
+    // Reasoning shares the output limit with the JSON edits. Keep this
+    // bounded validation call separate from the author's writing effort.
+    const thinkingLevel = options.reviewDraft && thinking.capability?.canDisable ? "off"
+      : options.shortWrite && target.thinkingLevel !== "off" && thinking.options.some(option => option.value === "low")
       ? "low" : target.thinkingLevel
     const tools = options.tools ? availableTools : undefined
     let usage: Extract<ProviderChunk, { type: "usage" }> | undefined

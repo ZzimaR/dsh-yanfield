@@ -14,7 +14,6 @@ import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
 import { stageChapterDirectoryAction } from "./chapter-directory"
 import { stageChapterPair } from "./chapter-pair"
-import { WRITER_STYLE } from "@/lib/defaults"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
 import { shiftTime } from "./clock"
@@ -57,7 +56,14 @@ export function toolError(error: unknown) {
 }
 
 type Operation = ReturnType<typeof toolError>
-type Failure = { tool: string; title: string; error: Operation }
+type Failure = {
+  tool: string
+  title: string
+  error: Operation
+  attempts?: number
+  creation?: { kind: string; retryId: string }
+}
+const MAX_ITEM_ATTEMPTS = 3
 type Edit = (input: ReturnType<typeof proseSchema.parse>) => AsyncGenerator<AiStreamEvent, Fields>
 
 export async function* runTools(input: {
@@ -73,7 +79,6 @@ export async function* runTools(input: {
   const initial = messages.length
   const replyInstruction = replyLanguage(request.message)
   const failures = new Map<string, Failure>()
-  const attempts = new Map<string, number>()
   const unavailableArchives = new Map<string, Fields>()
   const tailRecovery = new Map<string, string>()
   const completedDrafts = new Map<string, Fields>()
@@ -125,15 +130,25 @@ export async function* runTools(input: {
   }
   const unread = () => required - workspace.chapters.slice(0, required).filter(({ chapter }) => finishedReads.has(chapter.id)).length
 
-  const failure = (key: string, tool: string, title: string, error: Operation) => {
-    failures.set(key, { tool, title, error })
-    attempts.set(key, (attempts.get(key) ?? 0) + 1)
-    return { ok: false as const, error, retryable: error.code !== "CONFLICT" && attempts.get(key)! < 3 }
+  const failure = (key: string, tool: string, title: string, error: Operation, newKind?: string) => {
+    const previous = failures.get(key)
+    const attempts = (previous?.attempts ?? 0) + 1
+    const retryable = error.code !== "CONFLICT" && attempts < MAX_ITEM_ATTEMPTS
+    const creation = previous?.creation ?? (newKind ? { kind: newKind, retryId: uid("retry") } : undefined)
+    failures.set(key, { tool, title, error, attempts, creation })
+    return { ok: false as const, error, retryable, retryId: retryable ? creation?.retryId : undefined }
   }
-  const recovered = (key: string) => {
-    failures.delete(key)
-    attempts.delete(key)
+  // A refused retry should report the original cause, never count as new work.
+  function blockedRetry(key: string, step?: AgentStep) {
+    const previous = failures.get(key)
+    if (!previous || (previous.attempts ?? 0) < MAX_ITEM_ATTEMPTS) return
+    if (step) {
+      step.status = "error"
+      step.detail = previous.error.message
+    }
+    return { ok: false as const, error: previous.error, retryable: false, exhausted: true }
   }
+  const recovered = (key: string) => failures.delete(key)
   const titleOf = (item: unknown) => {
     if (!item || typeof item !== "object") return ""
     const { fields } = item as Fields
@@ -258,8 +273,14 @@ export async function* runTools(input: {
         const args = writeSchema.parse(raw)
         recovered(key)
         const items = args.items.map((value, index) => {
-          const itemTitle = titleOf(value)
-          const { kind, id } = (value && typeof value === "object" ? value : {}) as Fields
+          const rawItem = (value && typeof value === "object" ? value : {}) as Fields
+          const { kind } = rawItem
+          // New cards have no saved ID. A receipt can identify the same
+          // creation across title edits, but never authorize a saved edit.
+          const retry = typeof rawItem.id === "string" && [...failures.values()].find(f =>
+            f.creation?.retryId === rawItem.id && f.creation?.kind === kind)
+          const id = retry ? undefined : rawItem.id
+          const itemTitle = retry ? retry.title : titleOf(value)
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
           const identity = (String(targetId ?? "").trim() || itemTitle).normalize("NFKC").trim().toLowerCase()
           const knownKind = typeof kind === "string" && writableKinds.has(kind)
@@ -268,11 +289,9 @@ export async function* runTools(input: {
           let sourceChapterId: string | undefined
           try {
             if (!permitted(targetItem)) return { index: index + 1, kind, title: itemTitle, ok: false as const, error: toolError(new Error("只允许重试尚未完成的目标")), retryable: false }
-            const priorFailure = failures.get(itemKey)
-            if (priorFailure && (attempts.get(itemKey) ?? 0) >= 3) {
-              return { index: index + 1, kind, title: itemTitle, ok: false as const, error: priorFailure.error, retryable: false, exhausted: true }
-            }
-            const item = itemSchema.parse(value)
+            const blocked = blockedRetry(itemKey)
+            if (blocked) return { index: index + 1, kind, title: itemTitle, ...blocked }
+            const item = itemSchema.parse(retry ? { ...rawItem, id: undefined } : value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
             const change = stageFields(item, run, workspace, prior, retire)
             step.targets ??= []
@@ -294,7 +313,7 @@ export async function* runTools(input: {
                 nextRead: { kind: "chapter", id: sourceChapterId, offset: workspace.chapterPages.get(sourceChapterId) ?? 0 } }
             }
             return { index: index + 1, kind, title: itemTitle,
-              ...failure(itemKey, call.name, itemTitle, issue) }
+              ...failure(itemKey, call.name, itemTitle, issue, !retryOnly && knownKind && !targetId && itemTitle ? kind : undefined) }
           }
         })
         const failed = items.filter(item => !item.ok)
@@ -307,7 +326,7 @@ export async function* runTools(input: {
         } else step.detail = "候选已准备，等待确认"
         const exhausted = failed.length === items.length && failed.every(item => "exhausted" in item && item.exhausted)
         return { ok: !failed.length, accepted, items, exhausted: exhausted || undefined,
-          hint: "Retry only retryable failures with corrected arguments. Candidates require author review." }
+          hint: "Retry only retryable items. For new cards use retryId as id when correcting the same item." }
       }
       if (call.name === "delete") {
         const args = deleteSchema.parse(raw)
@@ -327,7 +346,8 @@ export async function* runTools(input: {
       if (call.name === "split_chapter") {
         const args = splitChapterSchema.parse(raw)
         key = `split_chapter:${args.id}`
-        if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        const blocked = blockedRetry(key, step)
+        if (blocked) return blocked
         const change = stageChapterSplit(run, args, workspace.observed)
         step.targets = [target(change)]
         step.detail = "候选已准备，等待确认"
@@ -341,7 +361,8 @@ export async function* runTools(input: {
       if (call.name === "organize_chapters") {
         const args = organizeChaptersSchema.parse(raw)
         key = `organize_chapters:${[...new Set([...args.changes, ...args.moves].map(item => item.id))].sort().join(",")}`
-        if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        const blocked = blockedRetry(key, step)
+        if (blocked) return blocked
         const previousContent = new Map(run.changes.flatMap(change => change.state === "pending"
           ? (change.chapterBatch?.entries ?? []).map(entry => [entry.before.id, entry.after.content] as const) : []))
         const change = stageChapterBatch(run, args, workspace.observed, workspace.chapterPages)
@@ -374,7 +395,8 @@ export async function* runTools(input: {
         const args = call.name === "merge_chapters" ? { ...mergeChaptersSchema.parse(raw), kind: "merge" as const }
           : { ...moveChapterBlocksSchema.parse(raw), kind: "transfer" as const }
         key = `${call.name}:${args.id}:${args.secondId}`
-        if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        const blocked = blockedRetry(key, step)
+        if (blocked) return blocked
         const change = stageChapterPair(run, args, workspace.observed)
         const pair = change.chapterPair!
         step.targets = [target(change)]
@@ -396,7 +418,8 @@ export async function* runTools(input: {
           : call.name === "rename_chapter" ? { ...renameChapterSchema.parse(raw), kind: "rename" as const }
           : { ...deleteChapterSchema.parse(raw), kind: "delete" as const }
         key = `${call.name}:${args.id}`
-        if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        const blocked = blockedRetry(key, step)
+        if (blocked) return blocked
         title = String(workspace.observed.get(`chapter:${args.id}`)?.title ?? "")
         const change = stageChapterDirectoryAction(run, args, workspace.observed)
         step.targets = [target(change)]
@@ -445,7 +468,8 @@ export async function* runTools(input: {
           step.detail = "已有待审稿件，已保留该版本"
           return { ok: true, ...completed, alreadyPrepared: true }
         }
-        if ((attempts.get(key) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+        const blocked = blockedRetry(key, step)
+        if (blocked) return blocked
         title = requestedTitle ?? String(args.id && workspace.observed.get(`chapter:${args.id}`)?.title || "")
         if (args.mode === "patch" && !request.writingPreset && !args.organizeNotes &&
             run.changes.some(change => change.state === "pending" && change.chapterBatch?.entries.some(entry =>
@@ -553,10 +577,7 @@ export async function* runTools(input: {
         remainingChapterReads: required ? unread() : undefined,
         repeatedLookup: repeatedReads ? "连续两轮读取结果相同，再重复将停止。可利用已有证据继续任务，或调整检索范围。" : undefined,
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
-        replyInstruction: {
-          ...replyInstruction,
-          ...(run.changes.length ? { operationRecap: CHANGE_REPLY_RULE } : { fictionOnly: WRITER_STYLE }),
-        },
+        replyInstruction: run.changes.length ? { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE } : replyInstruction,
       }),
     }
     compactReceipts()

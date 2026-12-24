@@ -11,6 +11,7 @@ import { createCompletion, messageTokens, TaskBudgetError } from "./complete"
 import { legacyChapterOperation } from "./chapter-tool"
 import { executionPolicy } from "./policy"
 import { organizeNotes } from "./changes"
+import { WRITER_STYLE } from "@/lib/defaults"
 import { AGENT_INSTRUCTIONS } from "./instructions"
 import { reviewChapters, reviewCommand } from "./review"
 import { runTools, toolError } from "./loop"
@@ -192,7 +193,9 @@ export async function* runAgent(request: AgentRequest, signal?: AbortSignal): As
         : chapterTool
         ? `\n本轮作者选定了章节操作。唯一可用的改动工具是 ${chapterTool}。可先查找和读取。缺少必要信息时请询问作者。`
         : ""
-      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + "\n" + agentPreamble(request.agentId, preferences) }
+      const chatSample = policy.mode === "auto" && !request.chapterOperation && !request.writingPreset
+        ? "\n【仅限聊天试写】作者只要试写样稿时，直接给正文。" + WRITER_STYLE : ""
+      const system: AiMessage = { role: "system", content: AGENT_INSTRUCTIONS + selectedToolInstruction + chatSample + "\n" + agentPreamble(request.agentId, preferences) }
       const syncAfterWriting = Boolean(preferences.syncAfterWriting && policy.mode === "auto" &&
         !config.outlineOnly && !selection && !request.retryFailed && !request.chapterOperation && !request.revision)
       const context = {

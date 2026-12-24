@@ -161,10 +161,6 @@ export function editProse(html: string, edits: ProseEdit[]): string {
       }
       const at = offset + (edit.placement === "after" ? matches[0].html.length : 0);
       const lines = normalizeBreaks(edit.replacement).split("\n").map(line => line.trim()).filter(Boolean)
-      // An insertion already keeps its anchor. Request an unambiguous delta
-      // instead of silently removing text from a proposed passage.
-      const adjacent = edit.placement === "after" ? lines[0] : lines.at(-1)
-      if (lines.length > 1 && adjacent === edit.original) throw new Error("插入内容重复了定位段落，请只提交新增段落")
       const value = lines.map(line => `<p>${escapeProse(line)}</p>`).join("");
       if (!value) throw new Error("内容没有变化");
       return [{ from: at, to: at, value }];
