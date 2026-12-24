@@ -18,7 +18,7 @@
 
 ### v0.3.2
 
-- Turn on **Review drafts** in Writing preferences to check a draft against source excerpts. Local corrections keep the first draft available for comparison. This option is off by default and adds up to one paid model call per task.
+- Turn on **Review drafts** in Writing preferences to check a draft against source excerpts. The first draft stays selected. You can inspect the evidence and switch to the suggested version. This option is off by default and adds up to one paid model call per task.
 - **Typography** opens from **Aa** in the toolbar. Change font, size, line height, letter spacing, and paragraph spacing while writing. The contents panel moves into a drawer when space is limited.
 - **Paragraph review** shares your choices with the assistant’s batch action. The preview and word count update as you choose. Closing review returns you to your reading position.
 - **Writing Assistant** has a quieter start screen and compact review controls. Expand the full reply, note fields, or task details when you need them.

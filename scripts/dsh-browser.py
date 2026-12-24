@@ -658,11 +658,22 @@ def check(browser, url, locale, width):
     revised = chapter["content"].replace("潮痕", "水印") + "<p>岸边的灯灭了。</p>"
     change = dict(id="revision", kind="chapter", state="pending", targetId=chapter["id"],
                   title=chapter["title"], before=chapter, after=dict(content=revised))
+    conflict = "前文提到船头的灯，建议核对位置。" if zh else "Check the location of the light against the original."
+    change["drafts"] = [dict(content=revised.replace("岸边", "船头"), review=[dict(conflict=conflict, evidence="船头只挂着一盏灯。")])]
     run.update(status="ready", preview="", changes=[change])
     run["steps"][-1]["status"] = "complete"
     page.evaluate("""run => {
         window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
     }""", run)
+    suggestion = page.get_by_text("查看复核建议" if zh else "Compare suggested edits", exact=True)
+    suggestion.click()
+    expect(page.get_by_text(conflict, exact=True)).to_be_visible()
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    expect(suggestion).to_be_in_viewport(ratio=1)
+    expect(page.get_by_text(conflict, exact=True)).to_be_in_viewport(ratio=1)
+    expect(prose).to_have_text(sentence)
+    capture("suggestion")
+    suggestion.click()
     click("在正文中审阅改动", "Review changes in text")
     review = page.get_by_test_id("agent-inline-review")
     expect(review).to_be_visible()

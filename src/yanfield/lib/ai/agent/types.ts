@@ -62,7 +62,11 @@ export interface DraftCheck {
 export interface AgentChange {
   syncOnApply?: boolean
   check?: DraftCheck
-  drafts?: { content: string; check?: DraftCheck }[]
+  drafts?: {
+    content: string
+    check?: DraftCheck
+    review?: { conflict: string; evidence: string }[]
+  }[]
   id: string;
   kind: EntityKind;
   /** Omitted for create/update. Chapter deletion also records its directory position. */

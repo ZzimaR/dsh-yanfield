@@ -485,7 +485,11 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         {change.syncOnApply && <p>{tr("应用正文后将按写作偏好提取档案，可能产生额外费用。")}</p>}
         {check?.missing.length ? <p>{tr("未找到要求保留的文字「{text}」", { text: check.missing.join(tr("、")) })}</p> : null}
         {drafts?.map((draft, index) => <details key={run.updatedAt + ":" + index} className="rounded-md border border-line p-2">
-          <summary className="cursor-pointer">{tr("对比历史候选 {n}", { n: index + 1 })}</summary>
+          <summary className="cursor-pointer">{draft.review ? tr("查看复核建议") : tr("对比历史候选 {n}", { n: index + 1 })}</summary>
+          {draft.review?.map(({ conflict, evidence }, i) => <div key={i} className="my-2">
+            <p>{conflict}</p>
+            <blockquote className="mt-1 border-l-2 border-line pl-2 text-ink-3">{evidence}</blockquote>
+          </div>)}
           <DraftComparison current={String(change.after.content)} previous={draft.content} />
           <Button size="sm" disabled={disabled || busy} onClick={() => void mutate(() =>
             updateCandidate(run, change.id, { op: "restore-version", index }))}>{tr("切换到此候选")}</Button>

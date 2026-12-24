@@ -16,7 +16,7 @@ import { propose, validateLinks } from "./store"
 import { streamThoughts } from "./thoughts"
 import type { proseSchema } from "./tools"
 import { MAX_CHAPTER_WORDS, MAX_TASK_CHAPTERS } from "./types"
-import type { AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
+import type { AgentChange, AgentRequest, AgentRun, ChapterInsertion, Fields } from "./types"
 import type { Workspace } from "./workspace"
 
 export function proseEditor(novel: Novel, request: AgentRequest, config: ContextConfig, run: AgentRun,
@@ -136,8 +136,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     run.preview=""
     let content: string
     let generated: number
-    let reviewStatus: "checked" | "repaired" | "skipped" | "rejected" | undefined
-    let originalDraft: { content: string; words: number } | undefined
+    let reviewStatus: "checked" | "suggested" | "skipped" | "rejected" | undefined
+    let suggestion: NonNullable<AgentChange["drafts"]>[number] | undefined
     const forbidden = config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords
     if(mode==="patch") {
       content=editProse(sourceHtml,input.edits)
@@ -173,8 +173,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       // Retain only excerpts from permitted, actually read pages. These survive
       // a length retry even when the full research corpus would not fit.
       const visible = [...references.keys()].filter(key => key.startsWith("chapter:")).map(key => key.slice(8))
-      const anchors = config.outlineOnly ? [] : [...new Set(limits?.anchors)].filter(quote =>
-        visible.some(id => workspace.readContains(id, quote)))
+      const anchors = config.outlineOnly ? [] : workspace.sceneExcerpts(visible, limits?.anchors ?? [])
       const background = mode === "append" || (mode === "rewrite" && !actualId)
         ? workspace.background(position.precedingSaved) : []
       const previousChapterEnding = previousDraft ? {
@@ -186,7 +185,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         sceneEvidence: anchors.length ? anchors : undefined,
         customInstruction: config.customInstruction,
         forbiddenWords: forbidden,
-        materials: [...references.entries()],
+        materials: [...references.entries()], chapterNumber: workspace.chapterNumber,
         currentKey: generationKey ? "chapter:" + generationKey : undefined,
         current: writerSource,
         onlyChapter: scope,
@@ -321,19 +320,26 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
           if (step) step.detail = "正在复核新稿"
           yield { type: "agent", run }
           const sourceTail = mode === "append" ? stripHtml(appendBase) : manuscript
-          const excerpts = [
-            ...background.map(row => row.excerpt ?? ""), previousChapterEnding?.content ?? "", sourceTail.slice(-2800), ...anchors,
-          ].filter(Boolean)
+          const prior = visible.filter(id => id !== generationKey && workspace.chapterNumber(id) <= position.precedingSaved)
+          const passages = [
+            ...background.flatMap(row => row.excerpt ? [{ chapter: row.chapter, text: row.excerpt }] : []),
+            ...workspace.sceneExcerpts(prior, limits?.anchors ?? [], true),
+          ].sort((a, b) => a.chapter - b.chapter)
+          const sources: Record<string, string> = {}
+          for (const [index, { text }] of passages.entries()) sources["p" + (index + 1)] = text
+          if (previousChapterEnding) sources.previous = previousChapterEnding.content
+          if (sourceTail) sources.current = sourceTail.slice(-2800)
           const result = await reviewDraft({
-            mode: input.mode === "append" ? "append" : "rewrite", request: request.message, draft: best, excerpts, budget, locale: request.locale, forbidden, accepts: goal.accepts,
+            mode: input.mode === "append" ? "append" : "rewrite", request: request.message, draft: best, sources, budget, locale: request.locale, forbidden, accepts: goal.accepts,
           }, complete, signal)
           const checked = result?.text
           reviewStatus = !result ? "skipped" : checked === best ? "checked" : "rejected"
           if (checked && checked !== best && checked.length <= MAX_TEXT_LENGTH && countWords(checked) <= capacity &&
               singleChapterText(checked, title, number) === checked) {
-            originalDraft = { content: appendBase + proseHtml(best), words: countWords(best) }
-            best = checked
-            reviewStatus = "repaired"
+            // A model can validate a quotation without understanding its meaning.
+            // Keep the reviewed variant out of the default draft and downstream notes.
+            suggestion = { content: appendBase + proseHtml(checked), review: result.reasons }
+            reviewStatus = "suggested"
           }
         }
         generated = countWords(best)
@@ -367,9 +373,9 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       return check
     }
     change.check = assess(content, generated)
-    if (originalDraft) {
-      const { content, words } = originalDraft
-      rememberDraft(change, { ...change, after: { ...change.after, content }, check: assess(content, words) })
+    if (suggestion) {
+      suggestion.check = assess(suggestion.content, countWords(suggestion.content.slice(appendBase.length)))
+      change.drafts = [suggestion, ...change.drafts ?? []].slice(0, 3)
     }
     const lengthViolation = generated < (bounds.minimum ?? 0) || generated > (bounds.maximum ?? Infinity)
     if (copiedPrior && previous && draft) {
@@ -403,7 +409,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
     return { changeId: change.id, title, reviewStatus, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
-      ...(!config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
+      // Do not invite the planner to silently redo an optional evidence review.
+      ...(!reviewStatus && !config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
         review: {
           excerpt: stripHtml(mode === "append" ? content.slice(appendBase.length) : content).slice(-1600),
           check: "核对本段与已读原文的事实、数量、时间和末句。发现明确冲突才读取候选并局部修正。"

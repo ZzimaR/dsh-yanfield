@@ -532,6 +532,7 @@ export function AiPanel({
     if(!viewport || !content || chat.activeTab.messages.length===0 || typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(()=>{
       if(followingRef.current)scrollToLatest();
+      else if (viewport.scrollHeight <= viewport.clientHeight) followingRef.current = true;
     });
     observer.observe(viewport)
     observer.observe(content)
@@ -1018,6 +1019,13 @@ export function AiPanel({
         tabIndex={0}
         role="region"
         aria-label={tr("对话消息")}
+        onClickCapture={(event) => {
+          // Opening a disclosure is a reading action. Keep its heading in place
+          // instead of following the new bottom when the content grows.
+          if (event.target instanceof Element && event.target.closest("details:not([open]) > summary")) {
+            followingRef.current = false;
+          }
+        }}
         onWheelCapture={(event) => {
           // The wheel event arrives before the browser moves the viewport or a pending frame follows the stream.
           if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) followingRef.current = false;
@@ -1039,7 +1047,7 @@ export function AiPanel({
           lastScrollTop.current = top;
           // Compare with the latest valid position so collapsing a block does not look like scrolling up.
           if (top < previous - 1 && bottom - top > 2) followingRef.current = false;
-          else if (top > previous && bottom - top <= 2) {
+          else if (bottom - top <= 2) {
             followingRef.current = true;
             setHasNewProgress(false);
           }

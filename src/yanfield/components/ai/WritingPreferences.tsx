@@ -107,7 +107,7 @@ export function WritingPreferences({ novelId, settings, onClose }: {
         </label>
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-1" checked={review} onChange={e => setReview(e.target.checked)} />
-          <span>{tr("写后复核（所有作品）。检查新稿中的矛盾并尝试局部修订，每轮最多多调用一次写手模型，会产生费用。")}</span>
+          <span>{tr("写后复核（所有作品）。可对比修订建议，默认保留初稿。每轮最多额外调用一次写手模型，按用量计费。")}</span>
         </label>
         {error && <p role="alert" className="text-danger">{error}</p>}
       </div>

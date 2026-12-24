@@ -228,6 +228,48 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return page?.ranges.some(([start, end]) => stripHtml(page.content.slice(start, end)).includes(quote))
   }
 
+  function chapterNumber(id: string) {
+    return chapterPositions.get(id)?.chapterNumber ?? 0
+  }
+
+  // Keep the source order and the surrounding action, even if the planner
+  // read the ending first. An isolated quote may precede a later transfer.
+  function sceneExcerpts(ids: string[], anchors: string[], includeRecent = false) {
+    const result: { chapter: number; offset: number; text: string }[] = []
+    const remaining = new Set(anchors)
+    if (!remaining.size && !includeRecent) return result
+    // Prefer the last occurrence in story order, regardless of tool call order.
+    for (const id of [...ids].sort((a, b) => chapterNumber(b) - chapterNumber(a))) {
+      const page = readBodies.get(id)
+      const chapter = chapterNumber(id)
+      if (!page || !chapter || !chapterPages.has(id)) continue
+      // A planner may omit an anchor. Include the last visible action from
+      // nearby pages, never the unread remainder of a partially read chapter.
+      const tail = page.ranges.at(-1)
+      if (includeRecent && tail && result.length < 3) {
+        const [start, end] = tail
+        const text = stripHtml(page.content.slice(start, end)).slice(-480)
+        if (text) {
+          result.push({ chapter, offset: end, text })
+          for (const quote of remaining) if (text.includes(quote)) remaining.delete(quote)
+        }
+      }
+      if (!remaining.size && (!includeRecent || result.length >= 3)) break
+      if (!remaining.size) continue
+      for (const [start, end] of [...page.ranges].reverse()) {
+        const content = stripHtml(page.content.slice(start, end))
+        for (const quote of remaining) {
+          const at = content.lastIndexOf(quote)
+          if (at < 0) continue
+          remaining.delete(quote)
+          const from = Math.max(0, at - 60)
+          result.push({ chapter, offset: start + at, text: content.slice(from, at + quote.length + 120) })
+        }
+      }
+    }
+    return result.sort((a, b) => a.chapter - b.chapter || a.offset - b.offset)
+  }
+
   function verifyQuotes(quotes: string[]) {
     return quotes.map(quote => {
       const chapters = [...readBodies.keys()].filter(id => readContains(id, quote)).slice(0, 6)
@@ -439,7 +481,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, chapterNumber, sceneExcerpts, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

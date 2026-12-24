@@ -309,6 +309,7 @@ try {
     if (["Opening", "Clue", "Payoff"].includes(item.title)) await api("DELETE", "/chapters/" + item.id)
   }
   console.log("[dsh-yanfield] cache-aware per-call usage and cross-volume clue order OK")
+  const undo = run => api("POST", `/ai/agent/${run.id}/apply`, { novelId, op: "undo" })
   const apply = (run, changes) => api("POST", `/ai/agent/${run.id}/apply`, { novelId, selections: changes.map(({ id }) => ({ id })) })
   const createPlace = async (name, parentId) =>
     (await api("POST", "/locations", { novelId, name, kind: "town", parentId })).data
@@ -598,7 +599,7 @@ try {
     tool("read", { kind: "chapter", id: chapter.id }),
     tool("edit_prose", { id: chapter.id, mode: "selection", instruction: "Polish the selection" }),
     (messages) => {
-      assert.match(messages[0].content[0].text, /Polishing requirements/)
+      assert.match(messages[0].content[0].text, /Polish the language while keeping the meaning/)
       assert.match(messages.at(-1).content[0].text, /replacements/)
       return replaceSelection(1, "Revised $&")
     }, reply,
@@ -762,16 +763,24 @@ try {
     await api("PATCH", "/settings", { reviewDrafts: true })
     const witness = "The gate was welded shut."
     const past = (await api("POST", "/chapters", { novelId, title: "Witness", content: "<p>" + witness + "</p>" })).data
+    const transfer = "She gave him the key. He slipped it into his pocket."
+    const later = (await api("POST", "/chapters", { novelId, title: "Key", content: "<p>" + transfer + "</p>" })).data
     const now = (await api("POST", "/chapters", { novelId, title: "Return", content: "<p>She waited.</p>" })).data
-    const correction = { evidence: witness, original: "opened the gate", replacement: "touched the gate" }
+    const correction = { source: "p1", conflict: "The gate is sealed.", evidence: witness, original: "opened the gate", replacement: "touched the gate" }
     const first = "She opened the gate.\nNobody answered."
     const sample = await agentRun("Continue. End with Nobody answered.", [
       messages => {
         assert.match(JSON.stringify(messages), /Measured cadences/)
-        return tool("read", { kind: "chapter", id: past.id })
+        return tool("read", { kind: "chapter", id: later.id })
       },
-      appendDraft(now.id, { minimumWords: 5, maximumWords: 8, anchors: [witness, "Unseen claim"] }),
-      "Too short.",
+      tool("read", { kind: "chapter", id: past.id }),
+      appendDraft(now.id, { minimumWords: 5, maximumWords: 8, anchors: ["gave him the key", witness, "Unseen claim"] }),
+      messages => {
+        const refs = messages.filter(m => m.role === "user").map(m => JSON.parse(m.content[0].text))
+          .find(m => m.referenceMaterials).referenceMaterials
+        assert.deepEqual(refs.filter(m => m.key.startsWith("chapter:")).map(m => m.key), ["chapter:" + past.id, "chapter:" + later.id])
+        return "Too short."
+      },
       messages => {
         assert.match(JSON.stringify(messages), /sceneEvidence/)
         assert.match(JSON.stringify(messages), /welded shut/)
@@ -782,18 +791,58 @@ try {
         assert.ok(!tools?.length)
         const input = JSON.parse(messages.at(-1).content[0].text)
         assert.equal(input.draft, first)
-        assert.deepEqual(input.excerpts, ["She waited.", witness])
+        assert.deepEqual(input.sources, { current: "She waited.", p1: witness, p2: transfer })
         return JSON.stringify({ fixes: [correction] })
       }, reply,
     ], { chapterId: now.id })
     assert.equal(sample.status, "ready", sample.error)
-    assert.equal(sample.metrics.requests, 6)
-    assert.equal(sample.changes[0].after.content, "<p>She waited.</p><p>She touched the gate.</p><p>Nobody answered.</p>")
+    assert.equal(sample.metrics.requests, 7)
+    assert.equal(sample.changes[0].after.content, "<p>She waited.</p><p>She opened the gate.</p><p>Nobody answered.</p>")
+    assert.equal(sample.changes[0].drafts[0].review[0].evidence, witness)
     assert.equal(sample.changes[0].drafts[0].check.generated, 6)
-    assert.match(sample.changes[0].drafts[0].content, /opened the gate/)
+    assert.match(sample.changes[0].drafts[0].content, /touched the gate/)
+    const switched = await api("PATCH", "/ai/agent/" + sample.id, {
+      novelId, op: "restore-version", changeId: sample.changes[0].id, index: 0, expectedUpdatedAt: sample.updatedAt,
+    })
+    assert.equal(switched.status, 200)
+    assert.match(switched.data.changes[0].after.content, /touched the gate/)
+    assert.match(switched.data.changes[0].drafts[0].content, /opened the gate/)
+    assert.equal(switched.data.changes[0].drafts[0].review, undefined)
     assert.equal((await api("GET", "/chapters/" + now.id)).data.content, "<p>She waited.</p>")
-    const fix = { ...correction, evidence: "She waited." }
+    // A quoted fact is not proof of a contradiction. Even a well-formed
+    // false positive must leave the default draft and its receipts intact.
+    const consistent = "She mailed the letter.\nShe folded the empty envelope."
+    const disputed = await agentRun("Continue", [
+      appendDraft(now.id), consistent,
+      JSON.stringify({ fixes: [{
+        source: "draft", evidence: "She mailed the letter.", conflict: "The letter is gone.",
+        original: "folded the empty envelope", replacement: "left the desk",
+      }] }),
+      messages => {
+        const receipt = JSON.parse(messages.findLast(m => m.role === "tool").content[0].text)
+        assert.equal(receipt.reviewStatus, "suggested")
+        assert.equal(receipt.review, undefined)
+        return reply
+      },
+    ], { chapterId: now.id })
+    assert.equal(disputed.summary, reply)
+    assert.match(disputed.changes[0].after.content, /folded the empty envelope/)
+    assert.match(disputed.changes[0].drafts[0].content, /left the desk/)
+    const partial = await agentRun("Continue after checking the opening only.", [
+      tool("read", { kind: "chapter", id: later.id, limit: 23 }), appendDraft(now.id), first,
+      messages => {
+        const input = JSON.parse(messages.at(-1).content[0].text)
+        assert.equal(input.sources.p1, "She gave him the key")
+        assert.doesNotMatch(JSON.stringify(input.sources), /pocket/)
+        return '{"fixes":[]}'
+      }, reply,
+    ], { chapterId: now.id, context: { includeChapterSummaries: 0 } })
+    assert.equal(partial.status, "ready", partial.error)
+    assert.match(partial.steps.at(-1).detail, /已复核/)
+    const fix = { ...correction, source: "current", evidence: "She waited." }
     for (const output of ["bad JSON", { fixes: [] }, { fixes: [correction] },
+      { fixes: [{ ...fix, source: "draft", evidence: "Nobody answered." }] },
+      { fixes: [{ ...fix, source: "unknown" }] },
       { fixes: [fix, fix] }, { fixes: [{ ...fix, replacement: "one\ntwo" }] },
       { fixes: [{ ...fix, replacement: "went to unlock the gate outside" }] },
       { fixes: [{ ...fix, original: "Nobody answered.", replacement: "They replied." }] }]) {
@@ -820,7 +869,7 @@ try {
     assert.equal(batch.metrics.requests, 7)
     await api("PATCH", "/settings", { reviewDrafts: false })
     await api("PATCH", bookPath, { styleGuide: "" })
-    for (const chapter of [past, now]) await api("DELETE", "/chapters/" + chapter.id)
+    for (const chapter of [past, later, now]) await api("DELETE", "/chapters/" + chapter.id)
     const recovered = await agentRun("Continue", [
       tool("edit_prose", { mode: "append", instruction: "Continue", id: repeated.id, edits: [] }),
       messages => {
@@ -909,6 +958,23 @@ try {
       fields: { title, plantedChapterId: chapter.id, description: "Unsupported guess" },
       evidence: [{ field: "description", quote: "Before", sourceId: chapter.id }] }] })
     const invalidKind = tool("write", { items: [{ kind: "invalid", fields: { title: "Trial" } }] })
+    const exhausted = await agentRun("Create a clue", Array(4).fill(invalidKind), { chapterId: chapter.id })
+    assert.equal(exhausted.incomplete, 1)
+    assert.equal(exhausted.steps.length, 4)
+    assert.deepEqual(exhausted.steps.at(-1).issues, exhausted.steps[0].issues)
+    const citedDraft = await agentRun("Append prose and cite the new clue", [
+      appendDraft(firstBlank.id), "The latch fell.",
+      tool("read", { kind: "chapter", id: firstBlank.id }),
+      tool("write", { items: [{ kind: "foreshadow", fields: { title: "Latch", description: "A clue" },
+        evidence: [{ field: "description", quote: "The latch fell.", sourceId: firstBlank.id }] }] }), reply,
+    ], { chapterId: firstBlank.id })
+    assert.equal(citedDraft.changes.length, 2)
+    assert.equal(citedDraft.changes[1].evidence[0].candidate, true)
+    assert.equal(citedDraft.changes[1].evidence[0].sourceId, citedDraft.changes[0].id)
+    assert.equal((await apply(citedDraft, [citedDraft.changes[1]])).status, 409)
+    assert.equal((await apply(citedDraft, citedDraft.changes)).status, 200)
+    assert.match((await api("GET", "/chapters/" + firstBlank.id)).data.content, /The latch fell/)
+    assert.equal((await undo(citedDraft)).status, 200)
     const retryClue = title => agentRun("Create a clue", [
       tool("read", { kind: "chapter", id: chapter.id }), invalidKind,
       tool("write", { items: [{ kind: "foreshadow", fields: { title, description: "Detail" },
@@ -1002,6 +1068,12 @@ try {
     ] }),
     messages => {
       assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /纯文本/)
+      return tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
+        { original: "First scene.", replacement: "First scene.\nArrival.", placement: "after" },
+      ] })
+    },
+    messages => {
+      assert.match(JSON.parse(messages.findLast(message => message.role === "tool").content[0].text).error.message, /重复了定位段落/)
       return tool("edit_prose", { id: firstBlank.id, mode: "patch", instruction: "Insert a paragraph.", edits: [
         { original: "First scene.", replacement: "Arrival.\nDeparture.", placement: "after" },
       ] })
@@ -1743,7 +1815,6 @@ try {
   const getChapter = async id => (await api("GET", `/chapters/${id}`)).data
   const orderedChapters = async () => (await api("GET", `/novels/${novelId}/tree`)).data.volumes
     .find(volume => volume.id === splitVolume.id).chapters.map(chapter => chapter.id)
-  const undo = run => api("POST", `/ai/agent/${run.id}/apply`, { novelId, op: "undo" })
   const head = "<p>The valley stayed quiet.</p>"
   const tail = "<p><strong>The bell</strong> rang at dawn.</p><blockquote><p>A new road.</p></blockquote>"
   const whole = head + "\n" + tail + "<p></p>"

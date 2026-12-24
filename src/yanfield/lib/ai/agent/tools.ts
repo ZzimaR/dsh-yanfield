@@ -57,7 +57,7 @@ const proseTarget = {
   reviseDependentNotes: z.boolean().optional().describe("Carry dependent drafts only on request."),
 }
 const anchors = z.array(z.string().trim().min(2).max(180)).max(6).optional().catch(undefined)
-  .describe("Short exact lines from read establishing scene state or voice.")
+  .describe("Exact lines from read, including the most recent change to each relevant object.")
 const words = z.number().int().min(1).max(MAX_CHAPTER_WORDS).optional()
   .describe("Approximate target only. For a range send both minimumWords and maximumWords instead.")
 const outputLanguage = z.string().trim().min(1).max(40).optional().describe("Language of the author’s instruction, or the language they explicitly request.")

@@ -61,7 +61,7 @@ export function checkDraft(source: string, content: string, request: string, for
 export function rememberDraft(next: AgentChange, old: AgentChange) {
   if (old.kind !== "chapter" || old.op || isChapterOperation(old) || isChapterOperation(next) ||
       typeof old.after.content !== "string" || !sameFields(old.before, next.before)) return
-  const versions = [{ content: old.after.content, check: old.check }, ...old.drafts ?? []]
+  const versions = [{ content: old.after.content, check: old.check }, ...old.drafts?.filter(draft => !draft.review) ?? []]
   next.drafts = versions.filter((v, i) => v.content !== next.after.content &&
     versions.findIndex(other => other.content === v.content) === i).slice(0, 3)
 }

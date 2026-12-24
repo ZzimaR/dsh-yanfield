@@ -14,6 +14,7 @@ import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
 import { stageChapterDirectoryAction } from "./chapter-directory"
 import { stageChapterPair } from "./chapter-pair"
+import { WRITER_STYLE } from "@/lib/defaults"
 import { stageChapterBatch, suggestChapterTailRepair } from "./chapter-batch"
 import { streamThoughts } from "./thoughts"
 import { shiftTime } from "./clock"
@@ -267,7 +268,10 @@ export async function* runTools(input: {
           let sourceChapterId: string | undefined
           try {
             if (!permitted(targetItem)) return { index: index + 1, kind, title: itemTitle, ok: false as const, error: toolError(new Error("只允许重试尚未完成的目标")), retryable: false }
-            if ((attempts.get(itemKey) ?? 0) >= 3) throw new Error("此项已多次失败，请核对后再继续")
+            const priorFailure = failures.get(itemKey)
+            if (priorFailure && (attempts.get(itemKey) ?? 0) >= 3) {
+              return { index: index + 1, kind, title: itemTitle, ok: false as const, error: priorFailure.error, retryable: false, exhausted: true }
+            }
             const item = itemSchema.parse(value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
             const change = stageFields(item, run, workspace, prior, retire)
@@ -301,7 +305,9 @@ export async function* runTools(input: {
           step.detailValues = { accepted, failed: failed.length }
           step.issues = failed.map(item => ({ title: item.title, message: item.error.message, fields: item.error.fields }))
         } else step.detail = "候选已准备，等待确认"
-        return { ok: failed.length === 0, accepted, items, hint: "Retry only failed items after correcting their arguments. Candidates require author review." }
+        const exhausted = failed.length === items.length && failed.every(item => "exhausted" in item && item.exhausted)
+        return { ok: !failed.length, accepted, items, exhausted: exhausted || undefined,
+          hint: "Retry only retryable failures with corrected arguments. Candidates require author review." }
       }
       if (call.name === "delete") {
         const args = deleteSchema.parse(raw)
@@ -471,7 +477,7 @@ export async function* runTools(input: {
         completedDrafts.delete(change.id)
         if (result.usedManuscriptTail) step.usedManuscriptTail = true
         step.targets = [target(change)]
-        step.detail = result.reviewStatus === "repaired" ? "已局部修订，初稿可在历史候选中查看"
+        step.detail = result.reviewStatus === "suggested" ? "有复核建议，默认保留初稿"
           : result.reviewStatus === "checked" ? "已复核新稿，等待确认"
           : result.reviewStatus === "rejected" ? "复核建议未通过校验，已保留初稿"
           : result.reviewStatus === "skipped" ? "未完成复核，已保留初稿"
@@ -547,7 +553,10 @@ export async function* runTools(input: {
         remainingChapterReads: required ? unread() : undefined,
         repeatedLookup: repeatedReads ? "连续两轮读取结果相同，再重复将停止。可利用已有证据继续任务，或调整检索范围。" : undefined,
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
-        replyInstruction: { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE },
+        replyInstruction: {
+          ...replyInstruction,
+          ...(run.changes.length ? { operationRecap: CHANGE_REPLY_RULE } : { fictionOnly: WRITER_STYLE }),
+        },
       }),
     }
     compactReceipts()
@@ -627,6 +636,7 @@ export async function* runTools(input: {
     }
     let redundantCalls = 0
     const readBatch: string[] = []
+    let exhaustedCalls = 0
     for (const call of calls) {
       signal?.throwIfAborted()
       callsMade++
@@ -638,6 +648,7 @@ export async function* runTools(input: {
       yield { type: "agent", run }
       let result = yield* execute(call, step)
       if (result.alreadyPrepared || result.repeatedDraftRead) redundantCalls++
+      if (result.exhausted) exhaustedCalls++
       if (step.status === "running") step.status = "complete"
       const cap = call.name === "read" ? CHAPTER_RECEIPT_LIMIT : receiptLimit
       if (result.ok !== false && info?.role !== "write" && JSON.stringify(result).length > cap) {
@@ -662,6 +673,12 @@ export async function* runTools(input: {
         if (content.length > 1024) receipts.set(receipt, content)
       }
       messages.push(receipt)
+    }
+    // The entire round retried work already refused by the per-item limit.
+    if (exhaustedCalls === calls.length) {
+      run.incomplete = Math.max(failures.size, verifyPlan(run), run.failedItems?.length ?? 0) + Math.max(unread(), failedLookups.size)
+      run.summary = "仍有清单项目未完成，请核对下方进度。"
+      return
     }
     const signature = readBatch.length === calls.length ? JSON.stringify(readBatch) : ""
     repeatedReads = signature && signature === lastReadBatch ? repeatedReads + 1 : 0

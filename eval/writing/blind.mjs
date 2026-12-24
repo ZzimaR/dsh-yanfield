@@ -41,7 +41,7 @@ export async function agentBlind(name, files) {
         "Incomplete sample: " + files[j] + " / " + book)
       return { run: files[j], sample: 1, text: draft.title + "\n\n" + plain(draft.content) }
     })
-    const rubric = "Check the brief, object and money transfers, voice, and whether details change what someone does. Cite passages and distinguish inference from fact."
+    const rubric = "Check the brief and trace completed transfers in order. Read for the narrator’s own voice. What would be lost by cutting a pause or moving a reaction to another story? Does a detail change a choice? Cite passages and distinguish unanswered questions from contradictions."
     return { id: label.parse(book), body: [prompt, rubric, manuscript].join("\n\n"), candidates }
   })
   await writePacket(name, cases)

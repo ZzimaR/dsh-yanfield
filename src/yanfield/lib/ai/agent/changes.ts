@@ -45,12 +45,18 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
     if (!source || !workspace.readContains(citation.sourceId, citation.quote)) {
       throw new Error("引文未在已读范围内匹配。请先读取对应章节或候选，逐字复制引文并保留标点。")
     }
-    if (!stripHtml(String(source.content ?? "")).includes(citation.quote)) {
+    // Reading a saved chapter by its ID can return the pending manuscript.
+    // Bind new evidence to that proposal, while unchanged quotes can still
+    // stand on their own if the author declines the prose change.
+    const direct = workspace.candidate("chapter", citation.sourceId)
+    const pending = direct ?? workspace.pendingProse(citation.sourceId)
+    const text = pending?.after.content ?? source.content
+    if (!stripHtml(String(text ?? "")).includes(citation.quote)) {
       throw new Error("引用来源已变化，请重新读取后再引用")
     }
-    const candidate = workspace.candidate("chapter", citation.sourceId)
+    const candidate = direct ?? (stripHtml(String(source.content ?? "")).includes(citation.quote) ? undefined : pending)
     if (candidate && !run.changes.includes(candidate)) throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
-    return { ...citation, title: String(source.title ?? ""), candidate: Boolean(candidate) }
+    return { ...citation, sourceId: candidate?.id ?? citation.sourceId, title: String(source.title ?? ""), candidate: Boolean(candidate) }
   }) : undefined
   const name = titleOf(fields)
   if (isCard && name && (workspace.cards(kind).some(row => row.id !== actualId && normalize("name" in row ? row.name : row.title) === normalize(name)) ||

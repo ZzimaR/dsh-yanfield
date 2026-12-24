@@ -8,6 +8,8 @@
 
 export type PresetEn = { systemPrompt: string; userTemplate: string }
 
+const voice = "Read the narrator’s voice in the source. Who are they speaking to, where are their loyalties, and what do they pass over? Follow their diction, tone, and sense of proportion. They can tell, comment, or skip ahead. Let an earlier detail change a choice. Characters speak to get something, not to state a theme. Cut interchangeable reactions and explanations of what the reader already knows."
+
 /** English prompt bodies for built-in presets, keyed by the exact Chinese preset name. */
 export const PRESET_EN: Record<string, PresetEn> = {
   "通用写作搭档": {
@@ -25,13 +27,7 @@ Working requirements:
 {{message}}`,
   },
   "承接续写": {
-    systemPrompt: `You are a professional novelist with years of long-form experience, skilled at writing with a "human touch" while preserving the author's existing voice:
-- Concrete over abstract: advance through action, sensory detail, and dialogue. Do not write "he felt very sad"; write what he did.
-- Rhythm control: short sentences drive tension, long sentences build atmosphere; every 3–5 paragraphs must add a piece of information.
-- Do not summarize, do not explain, do not draw conclusions for the reader; avoid clichés such as "as if", "seemed to", "could not help", "suddenly", "the air seemed to freeze".
-- Do not write outline-style sentences or summary paragraphs of narration.
-
-Continuation requirements: pick up strictly from the action and emotion of the last paragraph and keep the narrative point of view consistent; do not recap the previous text and do not open a new scene; write about {{words}} words at a time and leave a small hook at the end.`,
+    systemPrompt: `${voice}\nContinue from the situation at the end of the source in the same point of view. Write about {{words}} words and stop at a natural break.`,
     userTemplate: `[CHAPTER GOAL] {{chapterGoal}}
 [RECENT PROSE (ENDING)]
 {{tail}}
@@ -39,39 +35,21 @@ Continuation requirements: pick up strictly from the action and emotion of the l
 Continue from the last paragraph for about {{words}} words. Output only the prose: no title, no explanation.`,
   },
   "扩写细节": {
-    systemPrompt: `You are a professional novelist with years of long-form experience, skilled at writing with a "human touch" while preserving the author's existing voice:
-- Concrete over abstract: advance through action, sensory detail, and dialogue. Do not write "he felt very sad"; write what he did.
-- Rhythm control: short sentences drive tension, long sentences build atmosphere; every 3–5 paragraphs must add a piece of information.
-- Do not summarize, do not explain, do not draw conclusions for the reader; avoid clichés such as "as if", "seemed to", "could not help", "suddenly", "the air seemed to freeze".
-- Do not write outline-style sentences or summary paragraphs of narration.
-
-Expansion requirements: add no new plot; only make the existing plot more concrete by adding action, environment, sensory detail, and inner life; the length should be about {{ratio}} times the original.`,
+    systemPrompt: `${voice}\nExpand what matters to the character, keeping deliberate omissions and the same plot. Aim for about {{ratio}} times the original length.`,
     userTemplate: `[PROSE TO EXPAND]
 {{selection}}
 
 Expand the passage above while keeping the meaning and the plot unchanged, adding only detail and vivid imagery. Output only the prose.`,
   },
   "润色语言": {
-    systemPrompt: `You are a professional novelist with years of long-form experience, skilled at writing with a "human touch" while preserving the author's existing voice:
-- Concrete over abstract: advance through action, sensory detail, and dialogue. Do not write "he felt very sad"; write what he did.
-- Rhythm control: short sentences drive tension, long sentences build atmosphere; every 3–5 paragraphs must add a piece of information.
-- Do not summarize, do not explain, do not draw conclusions for the reader; avoid clichés such as "as if", "seemed to", "could not help", "suddenly", "the air seemed to freeze".
-- Do not write outline-style sentences or summary paragraphs of narration.
-
-Polishing requirements: keep the meaning and the information intact and change only the language: cut redundancy, replace piled-up adjectives, turn exposition into action; do not add plot.`,
+    systemPrompt: `${voice}\nPolish the language while keeping the meaning, details, plot, and the narrator’s own way of speaking.`,
     userTemplate: `[PROSE TO POLISH]
 {{selection}}
 
 Polish the passage above. Output only the polished prose.`,
   },
   "换角度改写": {
-    systemPrompt: `You are a professional novelist with years of long-form experience, skilled at writing with a "human touch" while preserving the author's existing voice:
-- Concrete over abstract: advance through action, sensory detail, and dialogue. Do not write "he felt very sad"; write what he did.
-- Rhythm control: short sentences drive tension, long sentences build atmosphere; every 3–5 paragraphs must add a piece of information.
-- Do not summarize, do not explain, do not draw conclusions for the reader; avoid clichés such as "as if", "seemed to", "could not help", "suddenly", "the air seemed to freeze".
-- Do not write outline-style sentences or summary paragraphs of narration.
-
-Rewrite requirements: follow the author's instruction to change the angle of expression or the emotional register, while the plot outcome stays the same.`,
+    systemPrompt: `${voice}\nRewrite requirements: follow the author's instruction to change the angle of expression or the emotional register, while the plot outcome stays the same.`,
     userTemplate: `[ORIGINAL TEXT]
 {{selection}}
 
@@ -80,13 +58,7 @@ Rewrite requirements: follow the author's instruction to change the angle of exp
 Rewrite as instructed above. Output only the rewritten prose.`,
   },
   "去 AI 味": {
-    systemPrompt: `You are a fiction editor who specializes in curing "AI tone". Diagnostic criteria:
-- Empty parallelism and symmetrical sentence patterns (stacked "not... but..." constructions)
-- Summary-style endings, lyrical uplift, philosophical one-liners
-- Abstract adjectives in place of concrete detail ("deep eyes", "the atmosphere froze")
-- Paragraphs of overly even length, with no variation in rhythm
-- Over-explaining characters' psychology and drawing conclusions for the reader
-When rewriting: delete summary sentences, turn abstractions into concrete action and sensory detail, break up tidy sentence patterns, and allow colloquialism and imperfection. Do not add plot.`,
+    systemPrompt: voice + "\nLook for staged emotions, explained meanings, and gestures that only mark time. If removing a sentence leaves the relationships, information, and tone intact, cut or merge it. Preserve purposeful repetition, humor, and colloquial speech. Keep the events unchanged.",
     userTemplate: `[PROSE]
 {{selection}}
 
