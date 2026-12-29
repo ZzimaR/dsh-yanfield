@@ -1,4 +1,5 @@
 import { modelThinking, type ThinkingLevel } from "./thinking";
+import { analyzeProseCraft, formatCraftGuidance } from "./prose-craft";
 import type { CacheUsage } from "./cache-usage";
 /**
  * AI 引擎（服务端）
@@ -645,7 +646,13 @@ export async function* runTaskStream(params: TaskRunParams): AsyncGenerator<AiSt
     const userContent = renderTemplate(preset.userTemplate || "{{message}}", vars);
     const needsContext = !preset.userTemplate.includes("{{context}}");
     const renderedUser = needsContext ? `【作品上下文】\n${context.text}\n\n${userContent}` : userContent;
-    const finalUser = appendTaskConstraint(renderedUser, author.instruction);
+    const craft = feature === "deai"
+      ? formatCraftGuidance(analyzeProseCraft(params.selection || chapterText), params.locale)
+      : undefined;
+    const withCraft = craft
+      ? `${renderedUser}\n\n【本地初筛参考】\n${JSON.stringify(craft)}`
+      : renderedUser;
+    const finalUser = appendTaskConstraint(withCraft, author.instruction);
     const messages: AiMessage[] = [
       { role: "system", content: preset.systemPrompt },
       { role: "user", content: finalUser },

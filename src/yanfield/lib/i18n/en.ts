@@ -18,7 +18,6 @@ import { settings } from "./en/settings"
 import { cards } from "./en/cards"
 import { outline } from "./en/outline"
 import { archives } from "./en/archives"
-import { landing } from "./en/landing"
 import { presets } from "./en/presets"
 import { server } from "./en/server"
 
@@ -31,7 +30,6 @@ export const en: Record<string, TranslateValue> = {
   ...cards,
   ...outline,
   ...archives,
-  ...landing,
   ...presets,
   ...server,
 }

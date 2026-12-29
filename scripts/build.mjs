@@ -129,9 +129,6 @@ await build({
   format: "esm",
   platform: "node",
   target: "node22",
-  alias: {
-    "next/server": path.join(root, "src", "shims", "next-server.ts"),
-  },
   plugins: [atAliasPlugin()],
   legalComments: "none",
   logLevel: "info",

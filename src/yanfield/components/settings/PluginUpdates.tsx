@@ -6,7 +6,7 @@ import { version } from "@/package.json";
 import { Button, IconButton, useToast } from "@/components/ui/kit";
 import { useEditorSaveGuard } from "@/lib/editor/navigation";
 import { useT } from "@/lib/i18n";
-import { GITHUB_URL } from "@/components/landing/constants";
+import { GITHUB_URL } from "@/lib/links";
 
 export type PluginUpdateCheck =
   | { status: "available"; version: string }

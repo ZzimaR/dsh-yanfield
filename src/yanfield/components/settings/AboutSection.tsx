@@ -4,7 +4,7 @@ import { ExternalLink, Info, ShieldCheck, Sparkles } from "lucide-react";
 import { PluginUpdateStatus } from "./PluginUpdates";
 import { InkstoneMark } from "@/components/brand/InkstoneMark";
 import { Badge, Card } from "@/components/ui/kit";
-import { GITHUB_URL, DOCS_URL, ISSUES_URL } from "@/components/landing/constants";
+import { GITHUB_URL, DOCS_URL, ISSUES_URL } from "@/lib/links";
 import { BUILD_STAMP } from "@/lib/build-info";
 import { useT } from "@/lib/i18n";
 

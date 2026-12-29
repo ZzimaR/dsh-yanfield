@@ -1,6 +1,7 @@
 import { z } from "zod"
 import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
+import { analyzeProseCraft, formatCraftGuidance } from "@/lib/ai/prose-craft"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
 import { reviewDraft } from "./draft-review"
@@ -179,10 +180,14 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       const previousChapterEnding = previousDraft ? {
         title: previousDraft.title, content: stripHtml(String(previousDraft.after.content)).slice(-1200),
       } : undefined
+      let craftSignals = feature === "deai"
+        ? formatCraftGuidance(analyzeProseCraft(proseSelection ?? manuscript), request.locale)
+        : undefined
       const buildWriter = (revision?: { draft: string; actualWords: number }) => writerMessages({
         style: !config.outlineOnly && config.includeStyleGuide ? novel.styleGuide : "",
         background: background.length ? background : undefined,
         sceneEvidence: anchors.length ? anchors : undefined,
+        craftSignals,
         customInstruction: config.customInstruction,
         forbiddenWords: forbidden,
         materials: [...references.entries()], chapterNumber: workspace.chapterNumber,
@@ -209,6 +214,11 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       }
       if (anchors.length && overBudget()) {
         anchors.length = 0
+        run.shortenedContext = true
+        writer = buildWriter()
+      }
+      if (craftSignals && overBudget()) {
+        craftSignals = undefined
         run.shortenedContext = true
         writer = buildWriter()
       }
