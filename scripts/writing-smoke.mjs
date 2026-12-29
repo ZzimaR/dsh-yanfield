@@ -306,6 +306,73 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   assert.equal(paged.status, "complete")
   assert.ok(paged.metrics.peakInput <= 12000)
 
+  // End-to-end de-AI architecture: local craft pre-screening, zh/en presets,
+  // clean-prose omission, selection HTML preservation, apply and undo.
+  const aiProse = "空气仿佛凝固了，她眼中闪过一抹复杂的情绪，不由自主地攥紧了那张 840 元的收据。\n这不仅是一次退件，更是一场告别。或许，这就是成长的代价。"
+  const cleanProse = "沈禾把 840 元收据折了两折，压在窗台玻璃板底下。"
+  const deaiChapter = await post("/chapters", {
+    title: "De-AI fixture",
+    content: `<p>${aiProse.replace("\n", "</p><p>")}</p><p>${cleanProse}</p>`,
+    volumeId: volume.id,
+  })
+  const deaiZh = await agentRun("去 AI 味", [
+    read(deaiChapter),
+    tool("edit_prose", { id: deaiChapter.id, mode: "selection", instruction: "去除选中段落的 AI 味，保留 840 元收据和原事件" }),
+    messages => {
+      const system = messages[0].content[0].text
+      const payload = JSON.parse(messages.at(-1).content[0].text)
+      assert.match(system, /去 AI 味原则（结构重构，而非机械换词）/)
+      assert.ok(payload.craftSignals?.signals?.some(s => s.kind === "staged-emotion"))
+      assert.ok(payload.craftSignals?.signals?.some(s => s.kind === "symmetric-frame"))
+      assert.ok(payload.craftSignals?.signals?.some(s => s.kind === "thematic-wrapup"))
+      return JSON.stringify({
+        replacements: [
+          { id: 1, text: "她捏着那张 840 元的收据，指节发白。" },
+          { id: 2, text: "这封退件寄回来，那头的事就算断了。" },
+        ],
+      })
+    },
+    "已按最小改动去除 AI 味",
+  ], { ...context, chapterId: deaiChapter.id, selection: aiProse, writingPreset: "deai", locale: "zh", context: { contextBudget: 0, includeSelection: true } })
+  assert.equal(deaiZh.status, "ready", deaiZh.error)
+  assert.equal(deaiZh.changes.length, 1)
+  assert.equal(
+    deaiZh.changes[0].after.content,
+    `<p>她捏着那张 840 元的收据，指节发白。</p><p>这封退件寄回来，那头的事就算断了。</p><p>${cleanProse}</p>`,
+  )
+  assert.equal((await api("POST", `/ai/agent/${deaiZh.id}/apply`, { novelId, selections: [{ id: deaiZh.changes[0].id }] })).status, 200)
+  assert.match((await api("GET", `/chapters/${deaiChapter.id}`)).data.content, /指节发白/)
+  assert.equal((await api("POST", `/ai/agent/${deaiZh.id}/apply`, { novelId, op: "undo" })).status, 200)
+  assert.match((await api("GET", `/chapters/${deaiChapter.id}`)).data.content, /空气仿佛凝固/)
+
+  const deaiCleanEn = await agentRun("De-AI selection", [
+    read(deaiChapter),
+    tool("edit_prose", { id: deaiChapter.id, mode: "selection", instruction: "De-AI this line" }),
+    messages => {
+      const system = messages[0].content[0].text
+      const payload = JSON.parse(messages.at(-1).content[0].text)
+      assert.match(system, /De-AI principles \(structural rework, not mechanical synonym swapping\)/)
+      // Clean human prose triggers zero craft signals and injects nothing extra.
+      assert.equal(payload.craftSignals, undefined)
+      return JSON.stringify({ replacements: [] })
+    },
+    "Already natural",
+  ], { ...context, chapterId: deaiChapter.id, selection: cleanProse, writingPreset: "deai", locale: "en", context: { contextBudget: 0, includeSelection: true } })
+  assert.equal(deaiCleanEn.status, "complete")
+  assert.equal(deaiCleanEn.changes.length, 0)
+
+  // Verify the direct /api/ai/task endpoint also uses the synced de-AI preset
+  // and local craft pre-screening end-to-end.
+  const presets = (await api("GET", `/presets?novelId=${novelId}`)).data.items
+  const syncedDeai = presets.find(item => item.feature === "deai" && item.isBuiltin)
+  assert.ok(syncedDeai && /去 AI 味原则（结构重构，而非机械换词）/.test(syncedDeai.systemPrompt))
+  const taskDeai = await call("POST", "/yanfield/api/ai/task", JSON.stringify({
+    novelId, chapterId: deaiChapter.id, feature: "deai", selection: aiProse, locale: "zh",
+  }))
+  assert.equal(taskDeai.status, 200)
+  assert.match(taskDeai.body, /"type":"action"/)
+  assert.match(taskDeai.body, /"type":"replace-selection"/)
+
   const db = new DatabaseSync(dbPath)
   try {
     db.prepare("UPDATE agent_runs SET data=? WHERE id=?").run(JSON.stringify({ ...drafts, status: "running" }), drafts.id)

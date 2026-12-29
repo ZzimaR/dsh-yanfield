@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { build } from "esbuild"
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -10,6 +11,50 @@ import { connect } from "./provider.mjs"
 
 const home = await mkdtemp(join(tmpdir(), "writing-eval-"))
 const cwd = process.cwd()
+const craftBundle = await build({
+  stdin: { contents: 'export * from "./src/yanfield/lib/ai/prose-craft.ts"', resolveDir: cwd },
+  platform: "node", format: "esm", bundle: true, write: false,
+})
+const craft = await import("data:text/javascript;base64," + Buffer.from(craftBundle.outputFiles[0].contents).toString("base64"))
+{
+  const noisyZh = [
+    "空气仿佛凝固了，他眼中闪过一抹复杂的情绪，不由自主地攥紧了拳头。",
+    "这不仅是一场告别，更是一次重生。表面上他风平浪静，实则心头五味杂陈。",
+    "他对桌上那张 840 元的收据进行了一番仔细的端详，显得格外沉重。",
+    "“我就是觉得空气仿佛凝固了，你管我呢！”她嗤笑一声。",
+    "这一刻，她终于明白，有些事终究回不去了。",
+    "或许，这就是成长的代价。",
+  ].join("\n")
+  const report = craft.analyzeProseCraft(noisyZh)
+  const kinds = new Set(report.signals.map(s => s.kind))
+  assert.ok(kinds.has("staged-emotion"))
+  assert.ok(kinds.has("symmetric-frame"))
+  assert.ok(kinds.has("thematic-wrapup"))
+  assert.ok(kinds.has("translationese"))
+  const guidance = craft.formatCraftGuidance(report, "zh")
+  assert.ok(guidance?.boundaries.includes("事实边界"))
+
+  // Dialogue clichés are protected from narration rules.
+  const dialogueOnly = "“空气仿佛凝固了！这不仅是你的错，更是他的错。或许，这就是命吧。”"
+  assert.deepEqual(craft.analyzeProseCraft(dialogueOnly).signals, [])
+  assert.equal(craft.formatCraftGuidance(craft.analyzeProseCraft(dialogueOnly), "zh"), undefined)
+
+  // Clean literary fiction fixture should stay free of false positives.
+  const busChapter = (await readFile(join(cwd, "eval", "bus.md"), "utf8")).split(/^## /m)[1]
+  assert.deepEqual(craft.analyzeProseCraft(busChapter).signals, [])
+
+  // English narration detection + preservation check.
+  const noisyEn = "A wave of dread hit him as he couldn't help but stare at the 07:30 ticket. It wasn't just a delay, it was a warning. In that moment, he finally realized the truth."
+  const enReport = craft.analyzeProseCraft(noisyEn)
+  assert.ok(enReport.signals.length >= 3)
+  assert.ok(craft.formatCraftGuidance(enReport, "en")?.boundaries.includes("Keep every fact"))
+  const cleanRevised = "He stared at the 07:30 ticket and slid it back into his pocket."
+  const preserved = craft.checkEditPreservation(noisyEn, cleanRevised)
+  assert.equal(preserved.reduced, true)
+  assert.deepEqual(preserved.missingNumbers, [])
+  const lostFact = craft.checkEditPreservation(noisyEn, "He stared at the ticket.")
+  assert.deepEqual(lostFact.missingNumbers, ["07:30"])
+}
 try {
   process.chdir(home)
   const input = { id: "tide", task: "Continue", source: "book.txt", goal: 4, minimum: 3,

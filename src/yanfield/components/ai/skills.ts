@@ -37,8 +37,8 @@ export const SKILL_CARDS: SkillCard[] = [
   {
     feature: "deai",
     label: "去 AI 味",
-    description: "删总结句、换掉抽象词，让文字更像人写的",
-    prompt: "帮我给当前章节去 AI 味：先指出最像 AI 的三处，再把它们改写成更具体的动作、感官与对话。",
+    description: "识别套路情绪、对称排比与总结句，保事实与声口做最小改写",
+    prompt: "帮我给当前章节去 AI 味：先指出最像 AI 的三处结构痕迹（如情绪贴标签、机械排比或段尾点题），再按最小改动改写，严格保留原事件、数字、人物口吻与自然句子。",
   },
   {
     feature: "diagnose",

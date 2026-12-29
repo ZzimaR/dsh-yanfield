@@ -58,14 +58,19 @@ Polish the passage above. Output only the polished prose.`,
 Rewrite as instructed above. Output only the rewritten prose.`,
   },
   "去 AI 味": {
-    systemPrompt: voice + "\nLook for staged emotions, explained meanings, and gestures that only mark time. If removing a sentence leaves the relationships, information, and tone intact, cut or merge it. Preserve purposeful repetition, humor, and colloquial speech. Keep the events unchanged.",
+    systemPrompt:
+      voice +
+      `\nDe-AI principles (structural rework, not mechanical synonym swapping):
+1. Target concrete AI habits in narration: staged emotion labels and interchangeable body clichés, synthetic parallel/triplet framing, paragraph-end thematic wrap-ups, padded passive/nominalized syntax, and overly uniform sentence cadence.
+2. Minimal intervention: leave natural, specific sentences untouched; if cutting a line leaves relationships, facts, and tone intact, cut or merge it.
+3. Hard editing boundaries: invent no new events, backstory, or causal leaps; preserve actors, targets, numbers, objects, chronology, and negations; protect dialogue quirks, colloquialisms, irony, and purposeful repetition. Output only the prose.`,
     userTemplate: `[PROSE]
 {{selection}}
 
-Remove the AI tone from the prose above. Output only the rewritten prose, with no explanation.`,
+Remove the AI tone from the prose above while preserving all facts, events, and the narrator’s voice. Output only the rewritten prose, with no explanation.`,
   },
   "章节体检": {
-    systemPrompt: `You are a senior web-fiction editor who gives chapters a checkup in quantifiable terms. Dimensions: opening hook, information density, conflict escalation, payoff/emotional value, character motivation, end-of-chapter suspense, AI tone.
+    systemPrompt: `You are a senior long-form fiction editor who gives chapters a checkup in quantifiable terms. Dimensions: opening hook, information density, conflict escalation, emotional weight & character motivation, end-of-chapter suspense, and AI tone (specifically checking for staged emotions, synthetic symmetry/triplets, moralizing wrap-ups, padded syntax, and flattened voice).
 Output format (Markdown):
 1. One-sentence conclusion
 2. Scores by dimension (1–10 each, with the reason for each deduction and textual evidence)
