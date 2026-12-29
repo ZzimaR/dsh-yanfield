@@ -22,6 +22,12 @@
 
 ## Recent updates
 
+### v0.3.3
+
+- **De-AI the Prose** now focuses on structural rework and strict editing boundaries. Before rewriting, Yanfield locally screens narration for staged emotion labels, synthetic symmetry, moralizing wrap-ups, padded syntax, and uniform cadence while leaving quoted dialogue, facts, numbers, and natural sentences intact. Clean prose receives no extra prompt overhead.
+- **Chapter Diagnosis** and the assistant’s **De-AI the Prose** shortcut were updated in both Chinese and English, along with new fidelity-checked de-AI evaluation and end-to-end regression tests.
+- **Repository cleanup** removed unused legacy standalone pages, landing components, and the `next/server` shim left over from before the DSH plugin migration.
+
 ### v0.3.2
 
 - **Typography** settings are now available in the editor. Select **Aa** on the toolbar to adjust the font, size, line height, letter spacing, and paragraph spacing. Changes save automatically.
