@@ -1,19 +1,24 @@
-import { NextResponse } from "next/server";
 import { ensureReady } from "./seed";
 import { ApiError } from "./api-error"
 
 export { ApiError }
 
-export function ok<T>(data: T, init?: ResponseInit): NextResponse {
-  return NextResponse.json(data, init);
+function jsonResponse(data: unknown, init?: ResponseInit): Response {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(data), { ...init, headers });
 }
 
-export function bad(message: string, status = 400): NextResponse {
-  return NextResponse.json({ error: message }, { status });
+export function ok<T>(data: T, init?: ResponseInit): Response {
+  return jsonResponse(data, init);
 }
 
-export function notFound(message = "资源不存在"): NextResponse {
-  return NextResponse.json({ error: message }, { status: 404 });
+export function bad(message: string, status = 400): Response {
+  return jsonResponse({ error: message }, { status });
+}
+
+export function notFound(message = "资源不存在"): Response {
+  return jsonResponse({ error: message }, { status: 404 });
 }
 
 export async function readJson<T = Record<string, unknown>>(req: Request): Promise<T> {

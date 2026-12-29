@@ -14,6 +14,9 @@
     "strict": true,
     "noEmit": true,
     "paths": {
+      "@/package.json": [
+        "./package.json"
+      ],
       "@/*": [
         "./src/yanfield/*"
       ],
@@ -22,9 +25,6 @@
       ],
       "next/link": [
         "./client/shims/link.tsx"
-      ],
-      "next/server": [
-        "./src/shims/next-server.ts"
       ]
     },
     "types": [

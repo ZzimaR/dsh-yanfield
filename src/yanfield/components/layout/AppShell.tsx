@@ -8,7 +8,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { novelBackTarget } from "@/lib/app-nav";
-import { GITHUB_URL } from "@/components/landing/constants";
+import { GITHUB_URL } from "@/lib/links";
 import {
   ChevronLeft,
   CodeXml,
