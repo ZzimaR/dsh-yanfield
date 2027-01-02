@@ -18,6 +18,7 @@ export interface MentionRef {
 }
 
 export interface AgentRequestContext {
+  quick?: boolean
   agentId: AgentId;
   chapterId: string | null;
   context: ContextConfig;

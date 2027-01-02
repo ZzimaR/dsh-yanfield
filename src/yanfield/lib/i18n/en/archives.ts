@@ -2,6 +2,27 @@ import type { TranslateValue } from "../core"
 
 /** Archives copy: chapter archives, manual editor, novel overview and block diff. */
 export const archives: Record<string, TranslateValue> = {
+  "跨章追溯": "Trace across chapters",
+  "人物变化": "Character changes",
+  "物件与账目": "Objects and accounts",
+  "正文线索": "Manuscript matches",
+  "搜索人物、物件或事件": "Search people, objects, or events",
+  "按章节顺序列出已关联的档案。正文线索也包含未建档章节，仅表示关键词出现。": "Linked archives appear in chapter order. Manuscript matches show keyword mentions even in chapters without an archive.",
+  "输入关键词查找正文线索。": "Enter a keyword to search the manuscript.",
+  "没有匹配记录。可更换关键词或补齐档案。": "No matches. Try another keyword or fill in missing archives.",
+  "AI 推断，待核实": "AI inference, unverified",
+  "章末状态": "End of chapter",
+  "持有人或结余": "Holder or balance",
+  "原文或备注": "Quote or note",
+  "原句匹配": "Verbatim match",
+  "仅匹配到关键词": "Keyword match only",
+  "未匹配到原文": "No manuscript match",
+  "定位原文": "Go to passage",
+  "查看档案": "View archive",
+  "记录交接、存放或收支。在备注中粘贴原句，方便跨章追溯。": "Record transfers, storage, or transactions. Paste an exact quote in the note to trace it across chapters.",
+  "添加物件或账目": "Add object or account",
+  "本章没有物件或账目变化。": "No changes to objects or accounts in this chapter.",
+  "交接、存放、收支和章末结余": "Transfers, storage, transactions, and closing balances",
   // 档案详情
   "未关联章节": "No linked chapter",
   "未关联章节的档案": "Unlinked archives",

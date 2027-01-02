@@ -26,9 +26,9 @@ export const GET = handle<{ id: string }>(async (_request, { params }) => {
 });
 
 export const PATCH = handle<{ id: string }>(async (request, { params }) => {
-  const current = repo.getWorld(params.id);
-  if (!current) return notFound("设定不存在");
   const body = await readBody(request);
+  const current = repo.getWorld(params.id)
+  if (!current) return notFound("设定不存在")
   if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== current.updatedAt) return bad("资料已有新修改，请重新打开并核对后保存", 409);
   const patch = pickFields<WorldSetting>(body, WORLD_FIELDS);
   const category = pickEnum(body, "category", WORLD_CATEGORIES, "设定分类");
@@ -46,7 +46,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     }
   }
   if (Object.keys(patch).length === 0) return bad("没有可更新的字段");
-  return ok(repo.updateWorld(params.id, patch));
+  return ok(repo.updateWorld(params.id, patch, current.updatedAt))
 });
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {

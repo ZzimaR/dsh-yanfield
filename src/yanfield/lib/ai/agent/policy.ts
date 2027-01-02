@@ -1,5 +1,6 @@
+import { materialTask } from "./material-task"
 import { z } from "zod"
-import { agentTools, appendSchema, cardKinds, describeTool, itemSchema, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
+import { agentTools, appendSchema, cardKinds, describeTool, itemSchema, materialWriteTool, outlineKinds, proseSchema, selectionSchema, toolInfo, writeSchema } from "./tools"
 import type { AgentRequest, EntityKind } from "./types"
 import type { TaskMode } from "./mode"
 
@@ -26,12 +27,14 @@ interface Grant {
 
 const readOnly = { kinds: [], schemas: {} }
 const grants: Record<Exclude<TaskMode, "auto">, Grant> = {
+  quick: readOnly,
   research: readOnly, review: readOnly, draft: prose(false), revise: prose(true),
   materials: notes(cardKinds), plan: notes(outlineKinds),
 }
 
 const standard = { rounds: 24, calls: 60, requests: 48 }
 const limits = {
+  quick: { rounds: 1, calls: 0, requests: 1 },
   auto: standard, draft: standard, revise: standard, review: standard,
   research: { rounds: 16, calls: 40, requests: 16 },
   materials: { rounds: 20, calls: 50, requests: 20 },
@@ -62,11 +65,16 @@ function taskGrant(request: AgentRequest, mode: TaskMode): Grant | undefined {
 export function executionPolicy(request: AgentRequest) {
   const mode = request.taskMode ?? "auto"
   const grant = taskGrant(request, mode)
+  const materials = materialTask(request)
   const restricted = request.retryFailed || request.context?.outlineOnly
   const tools = agentTools.flatMap(tool => {
+    if (mode === "quick") return []
     const { name } = tool
     const role = toolInfo(name)?.role
     if (role === "lookup") return [tool]
+    if (materials && role === "write") {
+      return name === "write" ? [materialWriteTool] : []
+    }
     if (restricted && name !== "write" && name !== "edit_prose") return []
     if (!restricted && request.chapterOperation && name !== request.chapterOperation) return []
     if (!grant || role === "helper") return [tool]
@@ -75,10 +83,10 @@ export function executionPolicy(request: AgentRequest) {
   })
   const names = new Set<string>(tools.map(tool => tool.name))
   return {
-    mode, tools, limits: limits[mode],
+    mode, tools, materials, limits: limits[mode],
     historyShare: grant === readOnly ? 0.15 : 0.25,
     acceptsGoal(kind: EntityKind) {
-      return !grant || grant.kinds.includes(kind)
+      return materials ? kind !== "chapter" : !grant || grant.kinds.includes(kind)
     },
     allows(name: string, input: unknown) {
       if (!names.has(name)) return false

@@ -277,9 +277,9 @@ export function ArchiveDetail({
         )}
       </PanelCard>
 
-      <PanelCard title={tr("人物总账")} icon={<Coins className="size-3.5" />} description={tr("人情、债务、代价的收支与结余")}>
+      <PanelCard title={tr("物件与账目")} icon={<Coins className="size-3.5" />} description={tr("交接、存放、收支和章末结余")}>
         {archive.ledger.length === 0 ? (
-          <EmptyBlock text={tr("本章没有账目变化。")} />
+          <EmptyBlock text={tr("本章没有物件或账目变化。")} />
         ) : (
           <div className="overflow-x-auto">
             <table className="yf-archive-ledger w-full min-w-[420px] border-collapse text-[12px]">
@@ -287,8 +287,8 @@ export function ArchiveDetail({
                 <tr className="border-b border-line text-left text-[11px] text-ink-3">
                   <th className="px-3.5 py-2 font-normal">{tr("项目")}</th>
                   <th className="px-2 py-2 font-normal">{tr("变化")}</th>
-                  <th className="px-2 py-2 font-normal">{tr("结余")}</th>
-                  <th className="px-3.5 py-2 font-normal">{tr("备注")}</th>
+                  <th className="px-2 py-2 font-normal">{tr("持有人或结余")}</th>
+                  <th className="px-3.5 py-2 font-normal">{tr("原文或备注")}</th>
                 </tr>
               </thead>
               <tbody>

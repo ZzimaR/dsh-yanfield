@@ -1,4 +1,6 @@
 node_modules/
+.env.local
+__pycache__/
 .scratch-*
 *.log
 .DS_Store

@@ -1,8 +1,9 @@
-export const taskModes = ["auto", "research", "review", "draft", "revise", "materials", "plan"] as const
+export const taskModes = ["auto", "quick", "research", "review", "draft", "revise", "materials", "plan"] as const
 export type TaskMode = typeof taskModes[number]
 
 export const modeLabels: Record<TaskMode, string> = {
   auto: "自动选择工具",
+  quick: "轻量聊天",
   research: "查证（只读）",
   review: "审稿（只读）",
   draft: "续写与新章",

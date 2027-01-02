@@ -5,12 +5,48 @@ import { fileURLToPath } from "node:url"
 const bundle = await build({
   stdin: {
     resolveDir: fileURLToPath(new URL("../src/yanfield/lib/", import.meta.url)),
-    contents: 'export * from "./archive-coverage"; export * from "./editor/agent-review"; export * from "./ai/agent/client"; export * from "../app/api/ai/sse"',
+    contents: 'export * from "./archive-coverage"; export * from "./editor/agent-review"; export * from "./ai/agent/client"; export * from "../app/api/ai/sse"; export * from "../components/ai/editor-shortcuts"; export { installLocaleBridge } from "./i18n/core"',
   },
   bundle: true, platform: "browser", format: "esm", write: false,
 })
-const { archiveCoverage, reviewUnits, retainReviewChoices, selectedReviewBlocks, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams } =
+const { archiveCoverage, reviewUnits, retainReviewChoices, selectedReviewBlocks, commitAgent, updateCandidate, AGENT_UPDATED, sseResponse, hasActiveAiStreams,
+  editorShortcut, shortcutLabels, shortcutError, installLocaleBridge } =
   await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"))
+
+// Quick actions use the live UI language and must never queue across chats or silently widen context.
+{
+  const context = { includeSelection: true, outlineOnly: false }
+  const passage = "钟停了。"
+  const restore = installLocaleBridge({ getLocale: () => "en", subscribe: () => () => {} })
+  try {
+    for (const key of Object.keys(shortcutLabels)) {
+      const task = editorShortcut(key, "chapter-a", passage)
+      assert.equal(task.autoSend, true)
+      assert.equal(task.taskId, "shortcut-" + key)
+      assert.deepEqual(task.reference, { type: "chapter", id: "chapter-a", label: "Current chapter" })
+      assert.doesNotMatch(task.prompt + task.taskLabel, /\p{Script=Han}/u)
+      assert.equal(shortcutError(task, "auto", context, false), undefined)
+      assert.match(shortcutError(task, "auto", context, true), /still running/i)
+      if (["deai", "expand", "polish"].includes(key)) {
+        assert.equal(task.selection, passage)
+        assert.equal(shortcutError(task, "revise", context, false), undefined)
+        assert.match(shortcutError(editorShortcut(key, "chapter-a", "  "), "auto", context, false), /select/i)
+        assert.match(shortcutError(task, "auto", { ...context, includeSelection: false }, false), /selected text/i)
+        assert.match(shortcutError(task, "auto", { ...context, outlineOnly: true }, false), /outlines only/i)
+        for (const mode of ["draft", "review", "research", "materials", "plan"]) {
+          assert.match(shortcutError(task, mode, context, false), /Revise existing prose/)
+        }
+      } else assert.equal(task.selection, undefined)
+    }
+    const next = editorShortcut("continue", "chapter-a", passage)
+    assert.equal(editorShortcut("deai", "chapter-a", passage).taskLabel, "De-AI the Prose")
+    assert.equal(shortcutError(next, "draft", { ...context, includeSelection: false }, false), undefined)
+    assert.match(shortcutError(next, "revise", context, false), /Collaborate/)
+  } finally {
+    restore()
+  }
+  assert.match(editorShortcut("deai", "chapter-a", passage).prompt, /去 AI 味/)
+}
 
 const coverage = archiveCoverage([{ id: "a" }, { id: "b" }], [
   { chapterId: null, status: "fresh", conflicts: [] },

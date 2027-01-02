@@ -38,7 +38,7 @@ export const SKILL_CARDS: SkillCard[] = [
     feature: "deai",
     label: "去 AI 味",
     description: "识别套路情绪、对称排比与总结句，保事实与声口做最小改写",
-    prompt: "帮我给当前章节去 AI 味：先指出最像 AI 的三处结构痕迹（如情绪贴标签、机械排比或段尾点题），再按最小改动改写，严格保留原事件、数字、人物口吻与自然句子。",
+    prompt: "帮我给当前章节去 AI 味：先指出至多三处确实生硬的表达（如情绪贴标签、机械排比或段尾点题），再按最小改动改写，严格保留原事件、数字、人物口吻与自然句子。",
   },
   {
     feature: "diagnose",
@@ -55,6 +55,7 @@ export interface SkillOption {
   hint?: string;
   prompt?: string;
   chapterOperation?: ChapterOperation;
+  feature?: SkillCard["feature"]
 }
 
 export const SKILL_OPTIONS: SkillOption[] = [
@@ -66,5 +67,5 @@ export const SKILL_OPTIONS: SkillOption[] = [
   { label: "合并章节", chapterOperation: "merge_chapters", hint: "指定同一卷中相邻的两章" },
   { label: "跨章移动段落", chapterOperation: "move_chapter_blocks", hint: "指定源章节、要移走的段落和插入位置" },
   { label: "批量整理章节", chapterOperation: "organize_chapters", hint: "一次整理目录、标题、摘要或已拆章的重复章尾" },
-  ...SKILL_CARDS.map((skill) => ({ label: skill.label, hint: skill.description, prompt: skill.prompt })),
+  ...SKILL_CARDS.map((skill) => ({ feature: skill.feature, label: skill.label, hint: skill.description, prompt: skill.prompt })),
 ];

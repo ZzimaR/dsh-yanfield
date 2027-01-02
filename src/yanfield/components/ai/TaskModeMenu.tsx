@@ -24,13 +24,14 @@ export function TaskModeMenu({ value, onChange, disabled }: {
       </button>
     } items={[
       { label: tr("智能协作"), onSelect: () => onChange("auto") },
+      { label: tr(modeLabels.quick), onSelect: () => onChange("quick") },
       { label: tr("只读分析"), onSelect: () => onChange("research") },
       { separator: true },
       { label: tr("高级任务模式"), onSelect: () => setAdvanced(true) },
     ]} />
     <Dialog open={advanced} onClose={() => setAdvanced(false)} title={tr("高级任务模式")}
       description={tr("限制本次对话可生成的候选类型。随时切回智能协作。")} width={400}>
-      {taskModes.filter(mode => mode !== "auto" && mode !== "research").map(mode =>
+      {taskModes.filter(mode => mode !== "auto" && mode !== "quick" && mode !== "research").map(mode =>
         <button type="button" key={mode} aria-pressed={mode === value}
           className="block w-full rounded-md px-3 py-2 text-left text-sm text-ink hover:bg-surface-2 aria-pressed:text-jade"
           onClick={() => { onChange(mode); setAdvanced(false) }}>{tr(modeLabels[mode])}</button>)}

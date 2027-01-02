@@ -100,6 +100,48 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   assert.equal(range.incomplete, 3)
   assert.equal(range.plan[0].expected, 3)
   const append = tool("edit_prose", { id: first.id, mode: "append", instruction: "Continue" })
+  const short = tool("edit_prose", { id: first.id, mode: "append", words: 100, instruction: "Continue" })
+  const shortRequest = 'Continue for about 100 words. Reveal a secret and keep "latch".'
+  const scene = words => "latch " + "footsteps ".repeat(words - 1).trim()
+  for (const message of ["续写约180个汉字。第一人称。", "Continue for about 180 words."]) {
+    const inferred = await agentRun(message, [read(first), append, messages => {
+      const task = JSON.parse(messages.at(-1).content[0].text)
+      assert.equal(task.targetWords, 180)
+      return scene(179)
+    }, "Done"], { ...context, chapterId: first.id })
+    assert.equal(inferred.changes[0].check.generated, 179)
+  }
+  const calibrated = await agentRun(shortRequest, [read(first), short,
+    messages => {
+      const source = JSON.parse(messages.at(-2).content[0].text)
+      assert.equal(source.current.content, "Scene 1 begins.")
+      assert.equal(JSON.stringify(messages).split("Scene 1 begins.").length - 1, 1)
+      assert.equal(source.sceneChecks.length, 2)
+      return scene(60)
+    },
+    messages => {
+      const feedback = JSON.parse(messages.at(-1).content[0].text)
+      assert.equal(feedback.actualWords, 60)
+      assert.match(feedback.instruction, /还差 40 字/)
+      assert.doesNotMatch(JSON.stringify(messages), /referenceMaterials/)
+      return scene(72)
+    },
+    messages => {
+      assert.equal(messages.at(-2).content[0].text, scene(72))
+      assert.equal(JSON.parse(messages.at(-1).content[0].text).actualWords, 72)
+      return scene(95)
+    }, "Done",
+  ], { ...context, chapterId: first.id })
+  assert.equal(calibrated.changes[0].check.generated, 95)
+  assert.equal(calibrated.changes[0].after.content, first.content + "<p>" + scene(95) + "</p>")
+  const protectedDraft = await agentRun(shortRequest, [
+    read(first), short, scene(65), scene(100).replace("latch", "lock"), "Done",
+  ], { ...context, chapterId: first.id })
+  assert.equal(protectedDraft.changes[0].check.generated, 65)
+  assert.deepEqual(protectedDraft.changes[0].check.missing, [])
+  const completeDraft = await agentRun(shortRequest, [read(first), short, scene(96), "Done"], { ...context, chapterId: first.id })
+  assert.equal(completeDraft.metrics.requests, 4)
+  assert.equal((await api("GET", "/chapters/" + first.id)).data.content, first.content)
   const interrupted = await agentRun("Continue", [read(first), append, { finish: "aborted" }], { ...context, taskMode: "draft" })
   assert.equal(interrupted.failedItems[0].targetId, first.id)
   const resumedDraft = await agentRun("Continue", [read(first), append, "A fresh start.", "Ready"],
@@ -292,7 +334,8 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   const long = await post("/chapters", { title: "Small budget", content: "<p>" + "山".repeat(3500) + "</p>" })
   const receipt = messages => JSON.parse(messages.findLast(message => message.role === "tool").content[0].text)
   const paged = await agentRun("Read this chapter", [
-    read(long),
+    // Exercise pagination even when a smaller tool catalog leaves room for the entire chapter.
+    tool("read", { kind: "chapter", id: long.id, limit: 2000 }),
     messages => {
       const page = receipt(messages)
       assert.ok(page.nextOffset > 0)
@@ -336,6 +379,8 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   ], { ...context, chapterId: deaiChapter.id, selection: aiProse, writingPreset: "deai", locale: "zh", context: { contextBudget: 0, includeSelection: true } })
   assert.equal(deaiZh.status, "ready", deaiZh.error)
   assert.equal(deaiZh.changes.length, 1)
+  assert.equal(deaiZh.changes[0].check.changedNumbers, undefined)
+  assert.equal(deaiZh.changes[0].check.dialogueChanged, undefined)
   assert.equal(
     deaiZh.changes[0].after.content,
     `<p>她捏着那张 840 元的收据，指节发白。</p><p>这封退件寄回来，那头的事就算断了。</p><p>${cleanProse}</p>`,
@@ -344,6 +389,31 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   assert.match((await api("GET", `/chapters/${deaiChapter.id}`)).data.content, /指节发白/)
   assert.equal((await api("POST", `/ai/agent/${deaiZh.id}/apply`, { novelId, op: "undo" })).status, 200)
   assert.match((await api("GET", `/chapters/${deaiChapter.id}`)).data.content, /空气仿佛凝固/)
+
+  // A redundant ending may be cut without generating a substitute action.
+  // Reject deleting every fragment and retry, retaining all unrelated HTML.
+  const cut = await agentRun("去 AI 味", [
+    read(deaiChapter),
+    tool("edit_prose", { id: deaiChapter.id, mode: "selection", instruction: "只做减法" }),
+    messages => {
+      const task = JSON.parse(messages.at(-1).content[0].text)
+      assert.equal(task.targetWords, undefined)
+      assert.match(task.outputRule, /空字符串/)
+      assert.deepEqual(task.selection.map(row => row.text), aiProse.split("\n"))
+      for (const message of messages.slice(0, -1)) {
+        assert.ok(!message.content[0].text.includes(aiProse.split("\n")[0]), "selection must not be replayed")
+      }
+      return JSON.stringify({ replacements: [{ id: 1, text: "" }, { id: 2, text: "" }] })
+    },
+    JSON.stringify({ replacements: [{ id: 2, text: "" }] }),
+    messages => {
+      assert.deepEqual(receipt(messages).selectionEdits, { total: 1, examples: [{ id: 2, text: "" }] })
+      return "请审阅"
+    },
+  ], { ...context, chapterId: deaiChapter.id, selection: aiProse, writingPreset: "deai", context: { includeSelection: true } })
+  assert.equal(cut.status, "ready", cut.error)
+  assert.equal(cut.changes[0].after.content, deaiChapter.content.replace(aiProse.split("\n")[1], ""))
+  assert.equal((await api("GET", "/chapters/" + deaiChapter.id)).data.content, deaiChapter.content)
 
   const deaiCleanEn = await agentRun("De-AI selection", [
     read(deaiChapter),
@@ -360,6 +430,78 @@ export async function checkWriting({ api, call, dbPath, agentRun, tool, restart 
   ], { ...context, chapterId: deaiChapter.id, selection: cleanProse, writingPreset: "deai", locale: "en", context: { contextBudget: 0, includeSelection: true } })
   assert.equal(deaiCleanEn.status, "complete")
   assert.equal(deaiCleanEn.changes.length, 0)
+
+  // A partial selection can begin or end inside a quote. A matching amount in
+  // untouched text must not hide the loss of another occurrence.
+  const spoken = "我没收 840 元"
+  const quoteChapter = await post("/chapters", {
+    title: "Quoted sum", content: "<p>“" + spoken + "。”</p><p>收据上是 840 元。</p>", volumeId: volume.id,
+  })
+  const directEdit = { ...context, chapterId: deaiChapter.id, selection: aiProse, writingPreset: "deai",
+    locale: "zh", context: { includeSelection: true } }
+  for (const [deaiLevel, hint] of [["light", "轻度。"], ["standard", "标准。"], ["deep", "深度。"]]) {
+    const suggested = await agentRun("选区改稿", [messages => {
+      const payload = JSON.parse(messages.at(-1).content[0].text)
+      assert.ok(payload.authorContext.includes(hint))
+      assert.equal(payload.authorContext.includes("重点核对编号 2"), deaiLevel !== "light")
+      assert.equal(payload.outputRule.includes("空字符串"), deaiLevel !== "light")
+      return JSON.stringify({ replacements: deaiLevel === "light" ? [] : [
+        { id: 1, text: "她攥紧了那张 84 元的收据。" }, { id: 2, text: "" },
+      ] })
+    }], { ...directEdit, deaiLevel })
+    assert.equal(suggested.status, deaiLevel === "light" ? "complete" : "ready", suggested.error)
+    assert.equal(suggested.metrics.requests, 1)
+    assert.equal(suggested.requestContext.deaiLevel, deaiLevel)
+    if (deaiLevel !== "light") {
+      assert.equal(suggested.changes[0].after.content, deaiChapter.content.replace(aiProse.split("\n")[1], ""))
+      assert.match(suggested.summary, /已跳过/)
+    }
+  }
+  const mixedLines = ["海面仿佛凝固了。", "这一刻我才明白，船晚了两天，直到三年后才回来。"]
+  const mixedChapter = await post("/chapters", {
+    title: "Mixed", content: mixedLines.map(line => "<p>" + line + "</p>").join(""), volumeId: volume.id,
+  })
+  const repairRequest = { ...directEdit, chapterId: mixedChapter.id, selection: mixedLines.join("\n"), deaiLevel: "standard" }
+  for (const valid of [true, false]) {
+    const revised = await agentRun("选区改稿", [
+      JSON.stringify({ replacements: [{ id: 1, text: "海面平静。" }, { id: 2, text: "船晚了两天。三年。" }] }),
+      messages => {
+        assert.match(messages.at(-1).content[0].text, /只重做编号 2/)
+        return JSON.stringify({ replacements: [{ id: 1, text: "不应改动。" },
+          { id: 2, text: valid ? "船晚了两天，三年后才回来。" : "" }] })
+      },
+    ], repairRequest)
+    assert.equal(revised.metrics.requests, 2)
+    assert.equal(revised.changes[0].after.content, "<p>海面平静。</p><p>" +
+      (valid ? "船晚了两天，三年后才回来。" : mixedLines[1]) + "</p>")
+  }
+  const section = await post("/chapters", { title: "Section", content: "<p>序</p><p>一阵风。</p>", volumeId: volume.id })
+  const keptLabel = await agentRun("保留标题", [JSON.stringify({ replacements: [{ id: 1, text: "" }] })],
+    { ...directEdit, chapterId: section.id, selection: "序\n一阵风。", deaiLevel: "standard" })
+  assert.equal(keptLabel.changes.length, 0)
+  assert.match(keptLabel.summary, /短行/)
+  const protectedQuote = await agentRun("Preserve dialogue", [
+    JSON.stringify({ replacements: [{ id: 1, text: "我收了 840 元" }] }),
+  ], { ...directEdit, deaiLevel: "deep", locale: "en", chapterId: quoteChapter.id, selection: spoken })
+  assert.equal(protectedQuote.status, "complete", protectedQuote.error)
+  assert.equal(protectedQuote.changes.length, 0)
+  assert.match(protectedQuote.summary, /dialogue/)
+  assert.equal((await api("GET", "/chapters/" + deaiChapter.id)).data.content, deaiChapter.content)
+
+  const flagged = await agentRun("去 AI 味", [
+    read(quoteChapter),
+    tool("edit_prose", { id: quoteChapter.id, mode: "selection", instruction: "保留原话和数字" }),
+    JSON.stringify({ replacements: [{ id: 1, text: "我收了 1840 元" }] }),
+    "请核对改动。",
+  ], { ...context, chapterId: quoteChapter.id, selection: spoken, writingPreset: "deai", locale: "zh", context: { includeSelection: true } })
+  assert.equal(flagged.status, "ready", flagged.error)
+  assert.equal(flagged.metrics.requests, 4)
+  const candidate = (await getRun(flagged.id)).changes[0]
+  assert.equal(candidate.state, "pending")
+  assert.deepEqual(candidate.check.changedNumbers, ["840", "1840"])
+  assert.equal(candidate.check.dialogueChanged, true)
+  assert.equal(candidate.after.content, "<p>“我收了 1840 元。”</p><p>收据上是 840 元。</p>")
+  assert.equal((await api("GET", "/chapters/" + quoteChapter.id)).data.content, quoteChapter.content)
 
   // Verify the direct /api/ai/task endpoint also uses the synced de-AI preset
   // and local craft pre-screening end-to-end.

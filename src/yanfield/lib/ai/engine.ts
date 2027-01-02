@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { modelThinking, type ThinkingLevel } from "./thinking";
 import { analyzeProseCraft, formatCraftGuidance } from "./prose-craft";
 import type { CacheUsage } from "./cache-usage";
@@ -22,7 +23,6 @@ import type {
   ChatMessage,
   ContextConfig,
   ProviderConfig,
-  StoryArchive,
 } from "@/lib/types";
 import { historyLimitsFor, trimChatHistory } from "@/lib/ai/history";
 import {
@@ -32,6 +32,7 @@ import {
   getBlueprint,
   getChapter,
   getChatSession,
+  getMessage,
   getNovel,
   getSettings,
   listCharacters,
@@ -68,6 +69,7 @@ import {
   resolvePreset,
   tailText,
   textToHtml,
+  withLanguageDirective,
 } from "@/lib/ai/prompts";
 import { buildCodexUserPrompt, CODEX_SYSTEM, formatCodexCatalog, type CodexItem, type CodexTurn } from "@/lib/ai/codex";
 import {
@@ -250,7 +252,7 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
   let promptTokens = 0;
   let completionTokens = 0;
   const cacheUsage:CacheUsage & {reportedCost?:AiUsage["reportedCost"]}={};
-  let sessionId = params.sessionId ?? null;
+  const sessionId = params.sessionId ?? null
   const feature: AiFeature = "chat";
 
   try {
@@ -269,7 +271,6 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
         mode: params.mode ?? "chat",
         title: params.message.trim().slice(0, 24) || "新对话",
       });
-      sessionId = session.id;
     }
     const agentId = params.agentId ?? session.agentId;
     const mode = params.mode ?? session.mode;
@@ -327,7 +328,11 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
     if (mode === "collaborate") {
       // 多智能体协作：策划先出方案（chat 模型），写作再落正文（prose 模型）
       const planTarget = resolveTarget("chat");
-      const planSystem = `${agentPreamble("blueprint", getSettings())}\n\n你是协作小组的策划。基于作品上下文与作者需求，写出一份简明的写作方案（${feature}）：目标、情绪走向、3–5 个关键节拍、要出现/避免的细节。不超过 400 字，不要写正文。`;
+      const locale = params.locale ?? "zh"
+      const planSystem = withLanguageDirective(
+        `${agentPreamble("blueprint", getSettings())}\n\n你是协作小组的策划。基于作品上下文与作者需求，写出一份简明的写作方案（${feature}）：目标、情绪走向、3–5 个关键节拍、要出现/避免的细节。不超过 400 字，不要写正文。`,
+        locale,
+      )
       const planUser = `【上下文】\n${buildContextBlock(context)}\n\n【作者需求】\n${params.message}${params.selection ? `\n\n【选中片段】\n${params.selection}` : ""}`;
       const planResult = await collectCompletion(planTarget, [{ role: "system", content: planSystem }, { role: "user", content: planUser }], params.signal, 700);
       const plan = planResult.text;
@@ -335,7 +340,10 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
 
       const writeTarget = resolveTarget("prose");
       target = writeTarget;
-      const writeSystem = `${agentPreamble("writer", getSettings())}\n\n按策划方案直接产出最终答复。若作者要的是正文，只输出正文，不要解释；若作者要的是建议，给出具体可执行的方案。`;
+      const writeSystem = withLanguageDirective(
+        `${agentPreamble("writer", getSettings())}\n\n按策划方案直接产出最终答复。若作者要的是正文，只输出正文，不要解释；若作者要的是建议，给出具体可执行的方案。`,
+        locale,
+      )
       const writeUser = `【作者需求】\n${params.message}\n\n【写作方案】\n${plan}\n\n【上下文】\n${buildContextBlock(context)}`;
       const writeMessages: AiMessage[] = [
         { role: "system", content: writeSystem },
@@ -381,6 +389,7 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
       completionTokens = reported.completion;
     }
 
+    params.signal?.throwIfAborted()
     const usage = settleUsage(promptTokens, estimateTokens(accumulated), { prompt: promptTokens, completion: completionTokens,...cacheUsage }, Date.now() - startedAt);
     const actions: AiAction[] = [];
     updateMessage(assistantMessageId, { content: accumulated, status: "complete", usage, actions });
@@ -402,6 +411,7 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
 
     yield { type: "done", usage, messageId: assistantMessageId };
   } catch (error) {
+    if (params.signal?.aborted) return
     const message = errorMessage(error);
     if (assistantMessageId) {
       try {
@@ -424,9 +434,15 @@ export async function* runChatStream(params: ChatRunParams): AsyncGenerator<AiSt
     }
     yield { type: "error", message, code: errorCode(error) };
   } finally {
-    if (sessionId) {
-      // 触发会话 updated_at 刷新：updateMessage 已在完成分支更新；无需额外操作
-      void sessionId;
+    // Cancelling while suspended at yield calls return() and skips catch.
+    if (assistantMessageId && getMessage(assistantMessageId)?.status === "streaming") {
+      updateMessage(assistantMessageId, { content: accumulated, status: "aborted", error: "已停止" })
+      addAiLog({
+        novelId: params.novelId, chapterId: params.chapterId ?? null, feature,
+        provider: target?.provider.name ?? "", model: target?.model ?? "",
+        promptTokens, completionTokens: estimateTokens(accumulated),
+        latencyMs: Date.now() - startedAt, status: "aborted", error: "已停止",
+      })
     }
   }
 }
@@ -726,65 +742,19 @@ export interface ArchiveExtractParams {
   signal?: AbortSignal;
 }
 
-function sanitizeStringList(value: unknown, mapper: (item: Record<string, unknown>) => Record<string, string>): Record<string, string>[] {
-  if (!Array.isArray(value)) return [];
-  const result: Record<string, string>[] = [];
-  for (const item of value.slice(0, 40)) {
-    if (typeof item !== "object" || item === null) continue;
-    const record = item as Record<string, unknown>;
-    const mapped: Record<string, string> = {};
-    for (const [key, mappedValue] of Object.entries(mapper(record))) {
-      mapped[key] = typeof mappedValue === "string" ? mappedValue : String(mappedValue ?? "");
-    }
-    result.push(mapped);
-  }
-  return result;
-}
-
-function normalizeArchive(raw: unknown, fallbackSummary: string): {
-  chapterSummary: string;
-  characterStates: StoryArchive["characterStates"];
-  settingStates: StoryArchive["settingStates"];
-  ledger: StoryArchive["ledger"];
-  timeline: StoryArchive["timeline"];
-  foreshadows: StoryArchive["foreshadows"];
-  conflicts: StoryArchive["conflicts"];
-} {
-  const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const str = (value: unknown): string => (typeof value === "string" ? value : "");
-  const chapterSummary = str(record.chapterSummary) || fallbackSummary;
-  const characterStates = sanitizeStringList(record.characterStates, (item) => ({
-    name: str(item.name),
-    state: str(item.state),
-    changes: str(item.changes),
-  })).map((item) => ({ name: item.name ?? "", state: item.state ?? "", changes: item.changes ?? "" }));
-  const settingStates = sanitizeStringList(record.settingStates, (item) => ({
-    title: str(item.title),
-    state: str(item.state),
-  })).map((item) => ({ title: item.title ?? "", state: item.state ?? "" }));
-  const ledger = sanitizeStringList(record.ledger, (item) => ({
-    name: str(item.name),
-    delta: str(item.delta),
-    balance: str(item.balance),
-    note: str(item.note),
-  })).map((item) => ({ name: item.name ?? "", delta: item.delta ?? "", balance: item.balance ?? "", note: item.note ?? "" }));
-  const timeline = sanitizeStringList(record.timeline, (item) => ({
-    storyTime: str(item.storyTime),
-    event: str(item.event),
-  })).map((item) => ({ storyTime: item.storyTime ?? "", event: item.event ?? "" }));
-  const foreshadows = sanitizeStringList(record.foreshadows, (item) => ({
-    title: str(item.title),
-    status: str(item.status) || "planted",
-    note: str(item.note),
-  })).map((item) => ({ title: item.title ?? "", status: item.status ?? "planted", note: item.note ?? "" }));
-  const conflicts = Array.isArray(record.conflicts)
-    ? record.conflicts
-        .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
-        .slice(0, 10)
-        .map((item) => ({ topic: str(item.topic), detail: str(item.detail), status: "pending" as const }))
-    : [];
-  return { chapterSummary, characterStates, settingStates, ledger, timeline, foreshadows, conflicts };
-}
+// A missing section is not an empty section. Require the entire extraction
+// before replacing an existing archive, including explicit [] for absent facts.
+const archiveText = z.string().trim().min(1)
+const archiveDetail = z.string().default("")
+const extractedArchive = z.object({
+  chapterSummary: archiveText,
+  characterStates: z.array(z.object({ name: archiveText, state: archiveDetail, changes: archiveDetail })).max(40),
+  settingStates: z.array(z.object({ title: archiveText, state: archiveDetail })).max(40),
+  ledger: z.array(z.object({ name: archiveText, delta: archiveDetail, balance: archiveDetail, note: archiveDetail })).max(40),
+  timeline: z.array(z.object({ storyTime: archiveDetail, event: archiveText })).max(40),
+  foreshadows: z.array(z.object({ title: archiveText, status: z.string().default("planted"), note: archiveDetail })).max(40),
+  conflicts: z.array(z.object({ topic: archiveText, detail: archiveDetail, status: z.literal("pending").default("pending") })).max(40),
+})
 
 export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGenerator<AiStreamEvent> {
   const startedAt = Date.now();
@@ -809,7 +779,6 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     return;
   }
   yield { type: "meta", runId: uid("run"), feature: "archive-extract", provider: target.provider.name, model: target.model };
-  const fallbackSummary = plain.replace(/\s+/g, " ").slice(0, 160);
   let payload: ArchivePayload;
   let accumulated = "";
   let reported:UsageBox = { prompt: 0, completion: 0 };
@@ -843,7 +812,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
   };
 
   if (target.provider.kind === "demo") {
-    payload = normalizeArchive(buildDemoArchive(chapter.id), fallbackSummary);
+    payload = buildDemoArchive(chapter.id)
     accumulated = JSON.stringify(payload);
     yield { type: "delta", text: accumulated };
   } else {
@@ -854,11 +823,12 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
     const contextBudget = config.contextBudget || Infinity;
     const manuscript = `【本章正文】\n${plain}`;
     const manualText = manual ? manualArchiveBlock(manual) : "";
-    let parsed: unknown = null;
+    let invalidFormat = false
     for (let attempt = 0; ; attempt += 1) {
       const system = [
         preset.systemPrompt,
-        archiveLengthRules(attempt > 0),
+        archiveLengthRules(attempt > 0 && !invalidFormat),
+        invalidFormat ? "上次返回的档案格式有误。chapterSummary 必须是非空字符串。characterStates、settingStates、ledger、timeline、foreshadows、conflicts 必须全部是数组，没有内容时填 []。" : "",
         manual ? MANUAL_ARCHIVE_RULES : "",
         "只输出 JSON，不要输出 Markdown 代码块以外的任何文字。",
       ].filter(Boolean).join("\n\n");
@@ -912,19 +882,22 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
         }
         continue;
       }
-      parsed = extractJson(accumulated);
-      if (parsed !== null) break;
+      const parsed = extractedArchive.safeParse(extractJson(accumulated))
+      if (parsed.success) {
+        payload = parsed.data
+        break
+      }
+      invalidFormat = true
       accountAttempt();
       if (attempt >= 1) {
         yield {
           type: "error",
-          message: "档案解析失败：模型连续两次没有返回完整 JSON。请重试或换用更稳定的模型。",
+          message: "模型连续两次返回的档案格式不完整或无效。未写入档案，请重试或更换模型。",
           code: "parse",
         };
         return;
       }
     }
-    payload = normalizeArchive(parsed, fallbackSummary);
   }
 
   let newConflicts = 0;
@@ -1010,7 +983,7 @@ export async function* runArchiveExtract(params: ArchiveExtractParams): AsyncGen
 }
 
 /** 离线演示：根据已存资料拼一份合理的档案，保证无 API Key 也能完整体验 */
-function buildDemoArchive(chapterId: string): Record<string, unknown> {
+function buildDemoArchive(chapterId: string): ArchivePayload {
   const chapter = getChapter(chapterId);
   const novelId = chapter?.novelId ?? "";
   const blueprint = chapter ? getBlueprint(chapter.id, false) : undefined;

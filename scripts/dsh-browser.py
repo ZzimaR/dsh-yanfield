@@ -263,6 +263,29 @@ def check(browser, url, locale, width):
     page.keyboard.press("ArrowRight")
     expect(role("toolbar", "选区工具条", "Selection toolbar")).to_be_hidden()
 
+    # Opening or canceling an editor task must not start a paid request.
+    for cn, en in [("去 AI 味", "De-AI the Prose"), ("双写手盲选", "Compare two writers")]:
+        prose.click()
+        page.keyboard.press("Control+Home")
+        page.keyboard.press("Control+Shift+End")
+        click("AI 快捷任务", "AI quick tasks")
+        page.get_by_text(cn if zh else en, exact=True).last.click()
+        task = role("dialog", cn, en)
+        expect(task).to_be_visible()
+        if cn == "去 AI 味":
+            options = task.get_by_role("radio")
+            expect(options).to_have_count(3)
+            expect(options.nth(1)).to_be_checked()
+            options.last.check()
+            expect(options.last).to_be_checked()
+        capture("deai" if cn == "去 AI 味" else "compare")
+        task.get_by_role("button", name="取消" if zh else "Cancel", exact=True).click()
+        expect(task).to_be_hidden()
+        expect(prose).to_have_text(sentence)
+    prose.click()
+    page.keyboard.press("ArrowRight")
+    assert all("/ai/compare" not in path and "/ai/agent" not in path for path, _ in responses)
+
     # Writing preferences are optional. Verify local analysis, persistence and
     # dismissal without invoking a model or changing the source manuscript.
     preferences = role("button", "写作偏好", "Writing preferences")
@@ -272,6 +295,13 @@ def check(browser, url, locale, width):
     composer = page.locator(".ai-surface textarea").first
     shortcut = role("button", "接着写", "Continue writing")
     shortcut.wait_for()
+    click("任务模式 · 智能协作", "Task mode · Collaborate")
+    page.get_by_text("轻量聊天" if zh else "Quick chat", exact=True).last.click()
+    expect(role("button", "任务模式 · 轻量聊天", "Task mode · Quick chat")).to_be_visible()
+    expect(shortcut).to_be_hidden()
+    capture("quick")
+    click("任务模式 · 轻量聊天", "Task mode · Quick chat")
+    page.get_by_text("智能协作" if zh else "Collaborate", exact=True).last.click()
     shortcut.click()
     remove_task = role("button", "移除任务", "Remove task")
     expect(remove_task).to_be_visible()
@@ -331,7 +361,10 @@ def check(browser, url, locale, width):
     expect(fields.nth(0)).to_have_value("Prefer dialogue.")
     expect(fields.nth(1)).to_have_value(book_rule)
     expect(fields.nth(2)).to_have_value(guide)
-    assert toggles.nth(1).is_checked() == zh
+    if zh:
+        expect(toggles.nth(1)).to_be_checked()
+    else:
+        expect(toggles.nth(1)).not_to_be_checked()
     expect(fields.nth(3)).to_have_value("")
     fields.nth(1).fill("Discard this change.")
     page.keyboard.press("Escape")
@@ -480,6 +513,14 @@ def check(browser, url, locale, width):
     for cn, en in [("章纲", "Outline"), ("设定", "Codex"), ("档案", "Archives")]:
         role("tab", cn, en).click()
         assert role("tab", cn, en).get_attribute("aria-selected") == "true"
+    click("跨章追溯", "Trace across chapters")
+    click("正文线索", "Manuscript matches")
+    page.get_by_placeholder("搜索人物、物件或事件" if zh else "Search people, objects, or events").fill("潮痕")
+    expect(role("button", "定位原文", "Go to passage")).to_be_visible()
+    capture("trace")
+    click("定位原文", "Go to passage")
+    expect(role("button", "返回阅读位置", "Back to reading")).to_be_visible()
+    print(locale, width, "editing intensity, writer comparison, quick chat and archive trace OK", flush=True)
     page.reload(wait_until="domcontentloaded")
     page.wait_for_timeout(1800)
     page.keyboard.press("Escape")
@@ -658,6 +699,7 @@ def check(browser, url, locale, width):
     revised = chapter["content"].replace("潮痕", "水印") + "<p>岸边的灯灭了。</p>"
     change = dict(id="revision", kind="chapter", state="pending", targetId=chapter["id"],
                   title=chapter["title"], before=chapter, after=dict(content=revised))
+    change["check"] = dict(generated=18, forbidden=[], missing=[], changedNumbers=["840"], dialogueChanged=True)
     conflict = "前文提到船头的灯，建议核对位置。" if zh else "Check the location of the light against the original."
     change["drafts"] = [dict(content=revised.replace("岸边", "船头"), review=[dict(conflict=conflict, evidence="船头只挂着一盏灯。")])]
     run.update(status="ready", preview="", changes=[change])
@@ -666,6 +708,11 @@ def check(browser, url, locale, width):
         window.dispatchEvent(new CustomEvent("yanfield:agent-updated", { detail: run }))
     }""", run)
     suggestion = page.get_by_text("查看复核建议" if zh else "Compare suggested edits", exact=True)
+    expect(ai.get_by_text("数字或出现次数有变化，请核对「840」" if zh else
+                          "Check “840” for changes in value or frequency.", exact=True)).to_be_visible()
+    expect(ai.get_by_text("引语有变化，请核对原话和顺序。" if zh else
+                          "Quoted text changed. Check the wording and order.", exact=True)).to_be_visible()
+    capture("preservation")
     suggestion.click()
     expect(page.get_by_text(conflict, exact=True)).to_be_visible()
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")

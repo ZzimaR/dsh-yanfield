@@ -6,6 +6,7 @@ import { entityTone } from "@/lib/ui/entity-tone";
 import { AgentProgress, LiveProgress } from "./AgentProgress";
 import { AuditReport } from "./AuditReport"
 import { SourceLinks } from "./SourceLinks"
+import { PreferenceSuggestion } from "./PreferenceSuggestion"
 import { AgentReply } from "./AgentReply";
 import { ThinkingPreview } from "./ThinkingPreview";
 import { MaterialPreview } from "@/components/cards/MaterialPreview";
@@ -160,16 +161,19 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
   const tr=useT();
   const running=run?.status==="running";
   const validationStopped=run?.stoppedOnValidation || run?.summary.startsWith("同一条改动连续两次没有通过校验");
-  const summary=formatAgentReply(validationStopped || (run?.status === "error" && run.summary === "正在理解任务") ? "" : run?.summary??"", run ?? undefined).split("\n").map(line=>tr(line)).join("\n");
+  const quick = run?.requestContext?.taskMode === "quick"
+  const summary = quick && run?.metrics?.requests
+    ? run.summary
+    : formatAgentReply(validationStopped || (run?.status === "error" && run.summary === "正在理解任务") ? "" : run?.summary??"", run ?? undefined).split("\n").map(line=>tr(line)).join("\n")
   const streamedText = streaming ? liveReply?.trimStart() ?? "" : "";
-  const reply = formatAgentReply(streamedText ?? "", run ?? undefined) || (!running || run?.answering ? summary : "");
+  const reply = (quick ? streamedText : formatAgentReply(streamedText, run)) || (!running || run?.answering ? summary : "")
   const completedThoughts = React.useMemo(() => run?.thoughts?.map(entry => entry.text.trim()).filter(Boolean).join("\n\n") ?? "", [run?.thoughts]);
   const thinking = Boolean(streaming && running && (thought || (!run.steps.length && !completedThoughts && !reply)));
   const settled=!running;
   const receive=React.useCallback((value:AgentRun)=>setRun(current=>!current||current.id!==value.id||value.updatedAt>=current.updatedAt?{...value}:current),[]);
   const refresh=React.useCallback(()=>{void apiGet<AgentRun>(`/api/ai/agent/${runId}?novelId=${encodeURIComponent(novelId)}`).then(receive).catch(e=>setError(e.message));},[runId,novelId,receive]);
   React.useLayoutEffect(()=>{if(initial)receive(initial);},[initial,receive]);
-  React.useEffect(()=>{if(!initial)refresh();},[initial,refresh]);
+  React.useEffect(()=>{if(!initial || initial.preferenceSuggestion)refresh();},[initial,refresh]);
   React.useEffect(()=>{
     const listen=(event:Event)=>{const value=(event as CustomEvent<AgentRun>).detail;if(value.id===runId)receive(value);};
     const remote = (event: StorageEvent) => { if (agentUpdateId(event) === runId) refresh(); };
@@ -484,6 +488,8 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
         {check?.forbidden.length ? <p>{tr("新增禁用词「{text}」", { text: check.forbidden.join(tr("、")) })}</p> : null}
         {change.syncOnApply && <p>{tr("应用正文后将按写作偏好提取档案，可能产生额外费用。")}</p>}
         {check?.missing.length ? <p>{tr("未找到要求保留的文字「{text}」", { text: check.missing.join(tr("、")) })}</p> : null}
+        {check?.changedNumbers?.length ? <p>{tr("数字或出现次数有变化，请核对「{text}」", { text: check.changedNumbers.join(tr("、")) })}</p> : null}
+        {check?.dialogueChanged && <p>{tr("引语有变化，请核对原话和顺序。")}</p>}
         {drafts?.map((draft, index) => <details key={run.updatedAt + ":" + index} className="rounded-md border border-line p-2">
           <summary className="cursor-pointer">{draft.review ? tr("查看复核建议") : tr("对比历史候选 {n}", { n: index + 1 })}</summary>
           {draft.review?.map(({ conflict, evidence }, i) => <div key={i} className="my-2">
@@ -516,6 +522,7 @@ export function AgentRunCard({runId,novelId,initial,shownError,thought,liveReply
     </details> : reply.trim() ? <AgentReply text={reply} streaming={Boolean(streamedText)}/> : null}
     {settled && !live.length && run.changes.some(c => c.state === "reverted") && <p role="status" className="text-xs text-ink-2">{tr("已撤回")}</p>}
     {settled && <SourceLinks run={run} />}
+    {settled && run.preferenceSuggestion && <PreferenceSuggestion run={run} disabled={disabled || busy} />}
     {settled && run.searchScope && run.searchScope.throughChapter < run.searchScope.totalChapters &&
       <p className="px-1 py-1 text-xs text-ink-2">{tr("正文检索仅覆盖前 {throughChapter} 章（全书 {totalChapters} 章），后续章节未检索。", run.searchScope)}</p>}
     {settled && !run.reading?.length && run.steps.some(step => step.manuscriptChars) ? <p className="px-1 py-1 text-[11px] text-ink-3">{tr("执行记录：本轮读取工具返回了章节正文。")}</p> : null}

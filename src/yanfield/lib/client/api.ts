@@ -168,6 +168,15 @@ async function consumeSse(res: Response, handlers: StreamHandlers): Promise<void
   }
 }
 
+export function streamWriterComparison(req: import("@/lib/ai/writer-compare").WriterRequest, handlers: StreamHandlers): Promise<void> {
+  return fetch(apiUrl("/api/ai/compare"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...req, locale: getYanfieldLocale() }),
+    signal: handlers.signal,
+  }).then(res => consumeSse(res, handlers))
+}
+
 export function streamAiChat(req: AiChatRequest, handlers: StreamHandlers): Promise<void> {
   return fetch(apiUrl("/api/ai/chat"), {
     method: "POST",

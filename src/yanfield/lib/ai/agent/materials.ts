@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validatePatch, sameFields } from "./schema";
+import { citationProblem } from "./material-facts"
 import type { Fields } from "./types";
 
 export const materialResultSchema=z.object({
@@ -35,7 +36,8 @@ export function prepareMaterial(item:z.infer<typeof materialResultSchema>["cards
   for(const [key,value] of Object.entries(fields)) {
     if(key===identityKey)continue;
     if(item.kind==="character"&&["personality","speechStyle","goals","role","secrets","arc"].includes(key))continue;
-    if(!evidence.some(e=>e.field===key))continue;
+    const quotes = evidence.filter(e => e.field === key).map(e => e.quote)
+    if (!quotes.length || citationProblem(value, quotes)) continue
     const old=match?.fields[key];
     if(Array.isArray(value)&&Array.isArray(old)) {
       const merged=[...new Set([...old,...value])];if(!sameFields(old,merged))patch[key]=merged;

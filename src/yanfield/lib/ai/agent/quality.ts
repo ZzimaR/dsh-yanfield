@@ -2,6 +2,14 @@ import { stripHtml } from "@/lib/ui/cn"
 import { isChapterOperation, type AgentChange, type DraftCheck } from "./types"
 import { sameFields } from "./schema"
 
+// Only infer the missing length from a direct, self-contained request.
+export function continuationLength(request: string) {
+  const value = /^(?:(?:请|帮我|\s)*(?:续写|接写|追加)\s*(?:大?约|大概)?\s*(\d{2,3})\s*(?:个\s*)?(?:汉字|字)(?=$|[，。！？；\s])|(?:please\s+)?continue\s+(?:for\s+|in\s+)?(?:about\s+|roughly\s+)?(\d{2,3})\s+(?:words|characters)\b)/i.exec(request.trim())
+  if (!value || /\d+\s*(?:个\s*)?(?:汉?字|words?|characters?)/i.test(request.trim().slice(value[0].length))) return
+  const n = Number(value[1] ?? value[2])
+  return n >= 80 && n <= 800 ? n : undefined
+}
+
 // Approximate targets and hard floors are different contracts. An explicit
 // minimum takes precedence over the tolerance on an approximate target.
 export function lengthGoal(target?: number, floor?: number, ceiling?: number) {

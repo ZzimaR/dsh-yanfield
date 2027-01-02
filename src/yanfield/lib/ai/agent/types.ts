@@ -1,3 +1,4 @@
+import type { DeaiLevel } from "@/lib/ai/deai"
 import type { ChapterOperation } from "./chapter-tool";
 import type { ChapterDeletionImpact, DeletedChapterData } from "@/lib/db/chapter-deletion";
 import type { AiUsage, ContextConfig } from "@/lib/types";
@@ -57,6 +58,8 @@ export interface DraftCheck {
   repeatedOpening?: string
   forbidden: string[]
   missing: string[]
+  changedNumbers?: string[]
+  dialogueChanged?: boolean
 }
 
 export interface AgentChange {
@@ -125,6 +128,7 @@ export interface FailedItem {
   mode?: string
 }
 export interface AgentRun {
+  preferenceSuggestion?: string
   writerModel?: string
   audit?: import("./audit-types").AuditReport
   unverifiedQuotes?: boolean
@@ -144,7 +148,7 @@ export interface AgentRun {
   failedItems?: FailedItem[]
   id: string; novelId: string; novelTitle?: string; chapterId: string | null; request: string;
   sessionId?:string; messageId?:string;
-  requestContext?: Pick<AgentRequest, "revision" | "audit" | "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "locale" | "chapterOperation">;
+  requestContext?: Pick<AgentRequest, "revision" | "audit" | "taskMode" | "chapterId" | "agentId" | "context" | "mentions" | "selection" | "selectionReference" | "snapshot" | "previousRunId" | "continuesCandidate" | "writingPreset" | "deaiLevel" | "locale" | "chapterOperation">;
   status: "running" | "ready" | "partial" | "complete" | "aborted" | "error";
   errorCode?:string; diagnostics?:AgentDiagnostic[];
   progress?: {id:string;text:string;stepIndex:number}[];
@@ -185,6 +189,7 @@ export interface AgentRequest {
   retryFailed?: boolean
   continuesCandidate?: boolean;
   chapterOperation?: ChapterOperation | null;
+  deaiLevel?: DeaiLevel
   writingPreset?: "continue" | "expand" | "polish" | "deai";
   locale?: "zh" | "en";
   snapshot?:{kind:"world"|"character"|"location"|"foreshadow";id:string|null;fields:Fields};

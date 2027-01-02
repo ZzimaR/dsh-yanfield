@@ -32,7 +32,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
     if (parent) return bad(parent);
   }
   if (Object.keys(patch).length === 0) return bad("没有可更新的字段");
-  return ok(repo.updateLocation(params.id, patch));
+  return ok(repo.updateLocation(params.id, patch, current.updatedAt))
 });
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {

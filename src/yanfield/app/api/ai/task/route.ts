@@ -16,6 +16,7 @@ export const POST = handle(async (req) => {
       novelId: body.novelId as string,
       chapterId: body.chapterId ?? null,
       feature: body.feature as AiTaskRequest["feature"],
+      locale: body.locale === "en" ? "en" : "zh",
       message: body.message,
       selection: body.selection,
       context: body.context,

@@ -1068,6 +1068,8 @@ export function EditorWorkbench({ novelId, initialChapterId = null }: EditorWork
                     title={tr("AI 快捷任务")}
                   >
                     <AiTaskBar
+                      key={chapter.id}
+                      withSavedChapter={withSavedChapter}
                       novelId={novelId}
                       chapterId={chapter.id}
                       selection={selection.empty ? undefined : selection.text}

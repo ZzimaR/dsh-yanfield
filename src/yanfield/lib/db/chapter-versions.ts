@@ -62,6 +62,18 @@ export function createChapterVersion(chapterId: string, expectedUpdatedAt: strin
   return tx(() => insertVersion(requireCurrentChapter(chapterId, expectedUpdatedAt), "manual"))
 }
 
+/** Save the review checkpoint and the accepted edits in one transaction. */
+export function saveReviewedProse(chapterId: string, expectedUpdatedAt: string, content: string): Chapter {
+  return tx(() => {
+    const chapter = requireCurrentChapter(chapterId, expectedUpdatedAt)
+    if (chapter.content === content) return chapter
+    insertVersion(chapter, "manual")
+    const saved = repo.updateChapter(chapterId, { content, wordCount: countWords(content) })
+    repo.markArchivesStaleAfter(chapter.novelId, chapterId)
+    return saved
+  })
+}
+
 export function restoreChapterVersion(chapterId: string, versionId: string, expectedUpdatedAt: string): Chapter {
   return tx(() => {
     const chapter = requireCurrentChapter(chapterId, expectedUpdatedAt)

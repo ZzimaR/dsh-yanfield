@@ -1,12 +1,13 @@
+import { deaiInstruction } from "@/lib/ai/deai"
 import { z } from "zod"
 import * as repo from "@/lib/repo"
 import { extractJson, renderTemplate, resolvePreset } from "@/lib/ai/prompts"
-import { analyzeProseCraft, formatCraftGuidance } from "@/lib/ai/prose-craft"
+import { analyzeProseCraft, compareEditAnchors, deaiBoundaryChanged, formatCraftGuidance, writtenAmounts } from "@/lib/ai/prose-craft"
 import { countWords, stripHtml, uid } from "@/lib/ui/cn"
 import type { AiStreamEvent, ContextConfig, Novel } from "@/lib/types"
 import { reviewDraft } from "./draft-review"
 import { storyMemory } from "./memory"
-import { lengthGoal, checkDraft, rememberDraft, repeatedOpening } from "./quality"
+import { continuationLength, lengthGoal, checkDraft, rememberDraft, repeatedOpening } from "./quality"
 import { readSavedChapter } from "./chapter-directory"
 import { insertionTitle } from "./chapter-insertion"
 import { candidateContext, writerMessages } from "./context"
@@ -112,7 +113,10 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     if (bounds.minimum && bounds.maximum && bounds.minimum > bounds.maximum) {
       throw new Error("最低字数不能超过最高字数")
     }
-    const goal = lengthGoal(limits?.words, bounds.minimum, bounds.maximum)
+    const requestedLength = mode === "append" && !bounds.minimum && !bounds.maximum &&
+      !config.outlineOnly && actualId === run.chapterId && !run.plan?.length
+      ? continuationLength(request.message) : undefined
+    const goal = lengthGoal(limits?.words ?? requestedLength, bounds.minimum, bounds.maximum)
     const { minimum: minimumWords, maximum: maximumWords, aim: targetWords } = goal
     const words = targetWords ?? (mode === "selection" ? Math.max(1, countWords(proseSelection ?? "")) : minimumWords ?? 2000)
     const sourceHtml=String(source?.content??"")
@@ -122,7 +126,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     const manuscript=stripHtml(sourceHtml)
     const selectedFrom=request.selectionReference?.from ?? (proseSelection ? manuscript.indexOf(proseSelection) : -1)
     const writerSource=mode==="append"?{title:source?.title,content:config.outlineOnly?undefined:stripHtml(appendBase).slice(-2800),wordCount:countWords(appendBase)}:mode==="selection"?{
-      title:source?.title,content:proseSelection,
+      title:source?.title,
       ...(proseSelection&&selectedFrom>=0&&manuscript.slice(selectedFrom,selectedFrom+proseSelection.length)===proseSelection?{
         before:manuscript.slice(Math.max(0,selectedFrom-600),selectedFrom),
         after:manuscript.slice(selectedFrom+proseSelection.length,selectedFrom+proseSelection.length+600),
@@ -137,6 +141,8 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     run.preview=""
     let content: string
     let generated: number
+    let protectedText = false
+    let selectionEdits: { total: number; examples: { id: number; text: string }[] } | undefined
     let reviewStatus: "checked" | "suggested" | "skipped" | "rejected" | undefined
     let suggestion: NonNullable<AgentChange["drafts"]>[number] | undefined
     const forbidden = config.outlineOnly || !config.includeStyleGuide ? [] : novel.forbiddenWords
@@ -148,10 +154,19 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       const preset = !config.outlineOnly && feature && resolvePreset(feature, repo.listPresets(novel.id), undefined, request.locale)
       const scope = mode !== "selection" && (!actualId || run.plan?.some(g => g.kind === "chapter" && g.expected > 1) || previousDraft)
         ? { title, number: number || undefined } : undefined
+      const shortContinuation = mode === "append" && !config.outlineOnly && words >= 80 && words <= 800
       const presetVars = {
-        words, ratio: 1.6, message: scope ? instruction : request.message, instruction, selection: proseSelection,
+        words, ratio: 1.6, message: scope ? instruction : request.message, instruction,
+        // The numbered fragments are the source of truth. Only custom templates need a literal copy.
+        selection: selectedEdit && preset && preset.builtinTemplate
+          ? (request.locale === "en" ? "See the numbered passages in selection." : "正文见 selection 中的编号片段。")
+          : proseSelection,
         chapterTitle: typeof source?.title === "string" ? source.title : undefined,
-        tail: mode === "append" && !config.outlineOnly ? stripHtml(appendBase).slice(-2800) : undefined,
+        // current.content carries the exact same ending. Custom templates
+        // may position or reuse the literal tail and must keep receiving it.
+        tail: shortContinuation && preset && preset.builtinTemplate
+          ? (request.locale === "en" ? "See current.content." : "见 current.content。")
+          : mode === "append" && !config.outlineOnly ? stripHtml(appendBase).slice(-2800) : undefined,
         chapterGoal: actualId ? String((material.get(`blueprint:${actualId}`) as Fields | undefined)?.goal ?? "") : undefined,
       }
       const sceneId = actualId ?? placement?.anchorId ?? workspace.chapters.findLast(
@@ -168,7 +183,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         references.delete("chapter:" + previousDraft.id)
         if (previousDraft.targetId) references.delete("chapter:" + previousDraft.targetId)
       }
-      const facts = scene?.facts(request.message + " " + instruction + " " + JSON.stringify(writerSource))
+      const facts = scene?.facts(request.message + " " + instruction + " " + JSON.stringify(writerSource) + (selectedEdit ? " " + proseSelection : ""))
       if (facts) references.set("continuity", facts)
       if (run.requirements?.length) references.set("earlierRequests", run.requirements)
       // Retain only excerpts from permitted, actually read pages. These survive
@@ -183,7 +198,17 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       let craftSignals = feature === "deai"
         ? formatCraftGuidance(analyzeProseCraft(proseSelection ?? manuscript), request.locale)
         : undefined
+      const intensity = feature === "deai" ? request.deaiLevel : undefined
+      const allowCut = feature === "deai" && intensity !== "light" && (selectedEdit?.fragments.length ?? 0) > 1
+      const endings = intensity && allowCut && craftSignals?.signals.some(s => s.kind === "thematic-wrapup")
+        ? selectedEdit?.fragments.filter(({ text }) => analyzeProseCraft(text).signals.some(s => s.kind === "thematic-wrapup"))
+          .slice(-8).map(({ id }) => id) : undefined
+      const quantityHints = intensity && allowCut ? selectedEdit?.fragments.flatMap(({ id, text }) => {
+        const amounts = writtenAmounts(text)
+        return amounts.length ? [id + " → " + amounts.slice(0, 4).join(", ")] : []
+      }).slice(0, 12) : undefined
       const buildWriter = (revision?: { draft: string; actualWords: number }) => writerMessages({
+        deai: feature === "deai", allowCut, shortContinuation,
         style: !config.outlineOnly && config.includeStyleGuide ? novel.styleGuide : "",
         background: background.length ? background : undefined,
         sceneEvidence: anchors.length ? anchors : undefined,
@@ -195,7 +220,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
         current: writerSource,
         onlyChapter: scope,
         previousChapterEnding,
-        request: request.message,
+        request: intensity ? request.message + "\n" + deaiInstruction(intensity, request.locale, endings, quantityHints) : request.message,
         instruction, outputLanguage: input.outputLanguage, words, minimumWords, maximumWords, mode, appendDraft,
         selection: selectedEdit?.fragments,
         changes: run.changes.filter(c => c.kind !== "chapter" && c.state === "pending").map(c => ({ kind: c.kind, ...c.after })),
@@ -243,61 +268,130 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       const shortWrite = mode === "selection" || words <= 800
       let output=""
       if(selectedEdit) {
+        const nonempty = inlineProse.trim().min(1)
         const schema=z.object({replacements:z.array(z.object({
-          id:z.number().int(),text:inlineProse.trim().min(1),
+          id:z.number().int(),text:allowCut ? z.union([z.literal(""), nonempty]) : nonempty,
         }).strict())}).strict()
         const allowed = new Set(selectedEdit.fragments.map(fragment=>fragment.id))
+        let repair: { ids: number[]; safe: Map<number, string> } | undefined
         let revision: { patches: ReturnType<typeof selectedEdit.patches>; words: number } | undefined
         for(let attempt=0;attempt<2;attempt++) {
           output=""
-          for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, structured: true, temperature }), true)) {
-            if (chunk.type === "agent-thinking") yield chunk
-            if (chunk.type === "delta") output += chunk.text
+          try {
+            for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, structured: true, temperature }), true)) {
+              if (chunk.type === "agent-thinking") yield chunk
+              if (chunk.type === "delta") output += chunk.text
+            }
+          } catch (error) {
+            if (!revision) throw error
+            signal?.throwIfAborted()
+            break
           }
           if(signal?.aborted) throw new DOMException("已停止","AbortError")
           const result=schema.safeParse(extractJson(output))
           if(result.success) {
             const replacements=new Map(result.data.replacements.map(({id,text})=>[id,text]))
-            if(replacements.size===result.data.replacements.length && [...replacements.keys()].every(id=>allowed.has(id))) {
+            const keepsText = selectedEdit.fragments.some(({ id }) => replacements.get(id) !== "")
+            if(keepsText && replacements.size===result.data.replacements.length && [...replacements.keys()].every(id=>allowed.has(id))) {
+              const rejected: number[] = []
+              // Give the assistant evidence for its summary without replaying a long selection.
+              if (feature === "deai") {
+                if (intensity) {
+                  for (const { id, text } of selectedEdit.fragments) {
+                    const replacement = replacements.get(id)
+                    if (replacement === undefined) continue
+                    // Short standalone labels and scene breaks carry structure even without punctuation.
+                    const shortLine = !replacement && Array.from(text.trim()).length <= 6
+                    if (shortLine || deaiBoundaryChanged(text, replacement)) {
+                      replacements.delete(id)
+                      rejected.push(id)
+                    }
+                  }
+                }
+                // Retry a short mixed fact/commentary edit once, within the
+                // existing two attempts. Never trade safe edits for new losses.
+                if (repair) {
+                  if (repair.ids.some(id => !replacements.has(id))) break
+                  for (const id of replacements.keys()) if (!repair.ids.includes(id)) replacements.delete(id)
+                  for (const [id, text] of repair.safe) replacements.set(id, text)
+                  if (selectedEdit.fragments.every(({ id }) => replacements.get(id) === "")) break
+                }
+                protectedText = rejected.length > 0
+                const edited = selectedEdit.fragments.filter(({ id, text }) =>
+                  replacements.has(id) && replacements.get(id) !== text.trim())
+                selectionEdits = {
+                  total: edited.length,
+                  examples: edited.slice(-3).map(({ id }) => {
+                    const text = replacements.get(id)!
+                    return { id, text: text.length > 180 ? "…" + text.slice(-180) : text }
+                  }),
+                }
+              }
+              const patches = selectedEdit.patches(replacements)
               revision={
-                patches:selectedEdit.patches(replacements),
+                patches,
                 words:[...replacements.values()].reduce((total,text)=>total+countWords(text),0),
+              }
+              if (!attempt && rejected.length && endings?.length && quantityHints?.length &&
+                  proseSelection && proseSelection.length <= 1200) {
+                repair = { ids: rejected, safe: replacements }
+                writer.push({ role: "user", content: "只重做编号 " + rejected.join(", ") +
+                  " 的改稿。逐字保留有风险的动作和否定，只去掉旁边的套话。点题中的时间须与原来的事件连写成一句，不得孤立成句或虚构人物经历。仍按原 JSON 格式，只返回上述编号。" })
+                if (!overBudget()) continue
               }
               break
             }
           }
-          writer.push({role:"user",content:"按指定 JSON 格式返回替换文字。只使用 selection 中的编号，每个编号最多出现一次，文字不能包含换行或 HTML。"})
+          writer.push({role:"user",content:"按指定 JSON 格式返回替换文字。只使用 selection 中的编号，每个编号最多出现一次，文字不能包含换行或 HTML。不可清空整个选区。"})
         }
         if(!revision) throw new Error("修订未能保留原来的段落结构，请重试或缩小选区")
-        if (!revision.patches.length) return { unchanged: true, title }
+        if (!revision.patches.length) return { unchanged: true, title, protectedText }
         content=applyProsePatches(sourceHtml,revision.patches)
+        if (intensity) {
+          // A fragment can start inside a quote or a number. Recheck the joined text.
+          const anchors = compareEditAnchors(manuscript, stripHtml(content))
+          if (anchors.dialogueChanged || anchors.missingNumbers.length || anchors.addedNumbers.length) {
+            return { unchanged: true, title, protectedText: true }
+          }
+        }
         generated=revision.words
       } else {
         // Bound each stream by the largest supported chapter, including the
         // same tolerance used for draft review. Never stage a partial stream.
         const capacity = lengthGoal(mode === "rewrite" ? Math.max(MAX_CHAPTER_WORDS, countWords(sourceHtml)) : MAX_CHAPTER_WORDS).maximum!
         let best = ""
-        attempts: for (let attempt = 0; attempt < 2; attempt++) {
+        // Only a persistently short continuation can use the third call.
+        // Keep it inside the normal request and token limits.
+        const attemptsAllowed = shortContinuation ? 3 : 2
+        attempts: for (let attempt = 0; attempt < attemptsAllowed; attempt++) {
           output = ""
           let nextCheck = Math.min(MAX_TEXT_LENGTH, capacity) + 1
-          for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, temperature }), true)) {
-            if (chunk.type === "agent-thinking") yield chunk
-            if (chunk.type !== "delta") continue
-            output += chunk.text
-            if (output.length >= nextCheck) {
-              const remaining = Math.min(MAX_TEXT_LENGTH - output.length, capacity - countWords(output))
-              if (remaining < 0) {
-                if (best) break attempts
-                run.preview = ""
-                throw new Error("生成超过单章容量，已停止，请缩小范围后重试")
+          try {
+            for await (const chunk of streamThoughts(run, complete(writer, { prose: true, shortWrite, temperature }), true)) {
+              if (chunk.type === "agent-thinking") yield chunk
+              if (chunk.type !== "delta") continue
+              output += chunk.text
+              if (output.length >= nextCheck) {
+                const remaining = Math.min(MAX_TEXT_LENGTH - output.length, capacity - countWords(output))
+                if (remaining < 0) {
+                  if (best) break attempts
+                  run.preview = ""
+                  throw new Error("生成超过单章容量，已停止，请缩小范围后重试")
+                }
+                // One additional character can contribute at most one word.
+                nextCheck = output.length + remaining + 1
               }
-              // One additional character can contribute at most one word.
-              nextCheck = output.length + remaining + 1
+              if (!attempt) {
+                run.preview += chunk.text
+                yield { type: "agent-preview", runId: run.id, text: chunk.text }
+              }
             }
-            if (!attempt) {
-              run.preview += chunk.text
-              yield { type: "agent-preview", runId: run.id, text: chunk.text }
-            }
+          } catch (error) {
+            if (attempt < 2 || !best) throw error
+            signal?.throwIfAborted()
+            // A failed optional pass must never replace a complete draft
+            // with a partial stream.
+            break
           }
           signal?.throwIfAborted()
           const plain = writerPlainText(writerPlainText(output, mode === "rewrite" ? input.title ?? title : title), title)
@@ -316,12 +410,26 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
             else if (!best) return { unchanged: true, title }
             continue
           }
+          if (shortContinuation && best) {
+            // Do not trade an explicit author constraint for a closer word count.
+            const check = (text: string) => checkDraft(appendBase, appendBase + proseHtml(text), request.message, forbidden, countWords(text))
+            const previousCheck = check(best)
+            const candidateCheck = check(prose)
+            if (candidateCheck.missing.some(item => !previousCheck.missing.includes(item)) ||
+                candidateCheck.forbidden.some(item => !previousCheck.forbidden.includes(item)) ||
+                (candidateCheck.duplicate && !previousCheck.duplicate)) break
+          }
           if (goal.prefer(countWords(prose), countWords(best))) best = prose
           if (goal.accepts(countWords(best))) break
-          if (!attempt && best) {
-            writer = buildWriter({ draft: best, actualWords: countWords(best) })
-            if (overBudget()) break
+          if (!best) {
+            if (!attempt) continue
+            break
           }
+          if (attempt + 1 === attemptsAllowed) break
+          const actualWords = countWords(best)
+          if (attempt && (!minimumWords || actualWords >= minimumWords)) break
+          writer = buildWriter({ draft: best, actualWords })
+          if (overBudget()) break
         }
         if (!best) throw new Error("模型未返回内容")
         if (reviewEnabled && !reviewed && !config.outlineOnly && goal.accepts(countWords(best))) {
@@ -383,6 +491,13 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
       return check
     }
     change.check = assess(content, generated)
+    if (mode === "selection" && request.writingPreset === "deai") {
+      // Use both saved boundaries so a selection inside a quote or number is checked in context.
+      const anchors = compareEditAnchors(manuscript, stripHtml(content))
+      const numbers = [...anchors.missingNumbers, ...anchors.addedNumbers]
+      if (numbers.length) change.check.changedNumbers = numbers.slice(0, 5).map(n => n.length > 32 ? n.slice(0, 32) + "…" : n)
+      if (anchors.dialogueChanged) change.check.dialogueChanged = true
+    }
     if (suggestion) {
       suggestion.check = assess(suggestion.content, countWords(suggestion.content.slice(appendBase.length)))
       change.drafts = [suggestion, ...change.drafts ?? []].slice(0, 3)
@@ -418,7 +533,7 @@ export function proseEditor(novel: Novel, request: AgentRequest, config: Context
     workspace.chapterPages.delete(change.id)
     if (actualId) workspace.chapterPages.delete(actualId)
     run.preview = ""
-    return { changeId: change.id, title, reviewStatus, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
+    return { changeId: change.id, title, reviewStatus, selectionEdits, protectedText: protectedText || undefined, state: "pending", ...(insertion ? { insertBeforeOrAfter: insertion.placement, anchorTitle: insertion.anchorTitle } : {}), words: countWords(content),
       // Do not invite the planner to silently redo an optional evidence review.
       ...(!reviewStatus && !config.outlineOnly && (mode === "append" || mode === "rewrite") ? {
         review: {

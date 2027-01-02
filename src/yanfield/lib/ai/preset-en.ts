@@ -62,8 +62,8 @@ Rewrite as instructed above. Output only the rewritten prose.`,
       voice +
       `\nDe-AI principles (structural rework, not mechanical synonym swapping):
 1. Target concrete AI habits in narration: staged emotion labels and interchangeable body clichés, synthetic parallel/triplet framing, paragraph-end thematic wrap-ups, padded passive/nominalized syntax, and overly uniform sentence cadence.
-2. Minimal intervention: leave natural, specific sentences untouched; if cutting a line leaves relationships, facts, and tone intact, cut or merge it.
-3. Hard editing boundaries: invent no new events, backstory, or causal leaps; preserve actors, targets, numbers, objects, chronology, and negations; protect dialogue quirks, colloquialisms, irony, and purposeful repetition. Output only the prose.`,
+2. Keep natural lines, purposeful repetition, humor, and irony. Cut commentary that restates a gesture or a line of dialogue. Retain new facts in that commentary. Do not invent a gesture to replace an emotion label.
+3. Read each edit back. Keep every quote verbatim and with its speaker. Check who acted on whom and who held each object before and after the action. Reaching, offering, and accepting are distinct events. Preserve numbers, sequence, direction, pauses, and negations. Keep uncertainty intact. Output only the prose.`,
     userTemplate: `[PROSE]
 {{selection}}
 
@@ -133,11 +133,12 @@ Output strict JSON (no markdown code fences, no comments):
   "chapterSummary": "What happens in this chapter, 2–3 sentences, stating facts only",
   "characterStates": [{"name":"character name","state":"state at the end of this chapter (location/injuries/mindset/relationships)","changes":"what changes in this chapter"}],
   "settingStates": [{"title":"setting name","state":"what this chapter adds to or changes about that setting"}],
-  "ledger": [{"name":"stat/resource name","delta":"+2 or spends 3 coins","balance":"remaining balance; if the prose does not give one, write to be confirmed","note":"the key point of the supporting sentence"}],
+  "ledger": [{"name":"original object name or account name","delta":"who transferred what to whom, or change in value","balance":"holder, location, or balance at chapter end, or to be confirmed if unstated","note":"a short verbatim quote from the prose"}],
   "timeline": [{"storyTime":"in-story time","event":"event"}],
   "foreshadows": [{"title":"foreshadowing name","status":"planted|advanced|paid|dropped","note":"evidence"}],
   "conflicts": [{"topic":"conflict topic","detail":"which chapter and which sentence it conflicts with; quote the original sentence","status":"pending"}]
 }
+Record acquisitions, handoffs, losses, and storage of important objects in ledger using their original names. Include only completed actions. Plans and rumors do not establish a transfer.
 Rules: leave fields you cannot derive as empty arrays; contradictions must go into conflicts, never be reconciled on your own; never include names or settings that do not appear in the prose.`,
     userTemplate: `[CHAPTER TITLE] {{chapterTitle}}
 [CHAPTER TEXT]

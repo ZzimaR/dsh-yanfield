@@ -41,9 +41,9 @@ export const GET = handle<{ id: string }>(async (_request, { params }) => {
 });
 
 export const PATCH = handle<{ id: string }>(async (request, { params }) => {
-  const current=repo.getCharacter(params.id);
-  if (!current) return notFound("角色不存在");
   const body = await readBody(request);
+  const current = repo.getCharacter(params.id)
+  if (!current) return notFound("角色不存在")
   if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== current.updatedAt) return bad("资料已有新修改，请重新打开并核对后保存", 409);
   const patch = pickFields<Character>(body, CHARACTER_FIELDS);
   const role = pickEnum(body, "role", CHARACTER_ROLES, "角色定位");
@@ -54,7 +54,7 @@ export const PATCH = handle<{ id: string }>(async (request, { params }) => {
   }
   if (patch.relations !== undefined && invalidRelations(patch.relations)) return bad("relations 格式不正确");
   if (Object.keys(patch).length === 0) return bad("没有可更新的字段");
-  return ok(repo.updateCharacter(params.id, patch));
+  return ok(repo.updateCharacter(params.id, patch, current.updatedAt))
 });
 
 export const DELETE = handle<{ id: string }>(async (_request, { params }) => {

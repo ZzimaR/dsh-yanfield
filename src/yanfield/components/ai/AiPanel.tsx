@@ -20,7 +20,10 @@ import Link from "next/link";
 import { Check, CircleAlert, MessagesSquare, Plus, Settings2, X } from "lucide-react";
 import { DiffReview } from "@/components/diff/DiffReview";
 import { TaskModeMenu } from "./TaskModeMenu"
+import { DeaiDialog } from "./DeaiDialog"
+import { editorShortcut, shortcutError } from "./editor-shortcuts"
 import type { TaskMode } from "@/lib/ai/agent/mode"
+import { quickRequest } from "@/lib/ai/agent/quick-request"
 import { Button, ConfirmDialog, IconButton, Sheet, Tooltip, useToast } from "@/components/ui/kit";
 import { openSettingsDialog } from "@/components/settings/open";
 import { apiGet, apiPatch, notifyDataChanged, streamAiAgent, useApi, useDataChanged } from "@/lib/client/api";
@@ -135,6 +138,7 @@ function readAgentRequestContext(message: UIMessage): AgentRequestContext | unde
   }
   return {
     agentId: value.agentId as AgentId,
+    quick: value.taskMode === "quick",
     chapterId: value.chapterId,
     context: value.context,
     mentions,
@@ -226,6 +230,11 @@ export function AiPanel({
     writeSession(mentionsKey, mentionMap);
   }, [mentionsKey, mentionMap]);
   const activeKey = chat.activeKey;
+  const modesKey = `ai-panel:${novelId}:modes`
+  const [taskModes, setTaskModes] = React.useState<Record<string, TaskMode>>(() => readSession(modesKey) ?? {})
+  React.useEffect(() => { writeSession(modesKey, taskModes) }, [modesKey, taskModes])
+  const taskMode = taskModes[activeKey] ?? "auto"
+  const quick = taskMode === "quick"
   const mentions = mentionMap[activeKey] ?? EMPTY_MENTIONS;
   const activeAgent = React.useMemo(
     () => resolveAgent(chat.activeTab.agentId, settings),
@@ -264,6 +273,7 @@ export function AiPanel({
     [bridge],
   );
   const preview = useContextPreview({
+    enabled: !quick,
     novelId,
     chapterId: chapterId ?? null,
     config: contextConfig,
@@ -338,8 +348,6 @@ export function AiPanel({
     writeSession(draftsKey, drafts);
   }, [draftsKey, drafts]);
   const [referenceSnapshots,setReferenceSnapshots]=React.useState<Record<string,HandOffDetail["snapshot"]>>({});
-  const [taskModes, setTaskModes] = React.useState<Record<string, TaskMode>>({})
-  const taskMode = taskModes[activeKey] ?? "auto"
   const setTaskMode = (value: TaskMode) => setTaskModes(prev => ({ ...prev, [activeKey]: value }))
   const [mode, setMode] = React.useState<PanelMode>("chat");
   const [focusSignal, setFocusSignal] = React.useState(0);
@@ -348,7 +356,6 @@ export function AiPanel({
   const setTask = React.useCallback((next: ComposerTask | null) => {
     setTasks(previous => ({ ...previous, [activeKey]: next }))
   }, [activeKey])
-  const pendingAutoSendRef=React.useRef<string|null>(null);
   const sendingRef=React.useRef(false);
   const [preparing,setPreparing]=React.useState(false);
   const activeTabKeyRef=React.useRef(chat.activeKey);activeTabKeyRef.current=chat.activeKey;
@@ -431,6 +438,13 @@ export function AiPanel({
     openSettingsDialog("agents");
   }, []);
 
+  const [pendingDeai, setPendingDeai] = React.useState<{
+    text: string
+    shortcut?: HandOffDetail
+    selection: string
+    from?: number
+  }>()
+  React.useEffect(() => setPendingDeai(undefined), [activeKey, chapterId])
   const [pendingRevision, setPendingRevision] = React.useState<HandOffDetail>()
   const prepareRevision = React.useCallback((detail: HandOffDetail) => {
     if (!detail.revision) return
@@ -451,6 +465,15 @@ export function AiPanel({
     const apply = () => {
       const detail: HandOffDetail | null = takeHandOff();
       if (!detail) return;
+      if (quick) {
+        toast({ title: tr("请先切回智能协作再操作作品。"), tone: "error" })
+        return
+      }
+      if (detail.autoSend) {
+        // Send the editor action in its originating chat, leaving the composer's draft intact.
+        void sendAgentRef.current(detail.prompt, undefined, null, false, undefined, detail)
+        return
+      }
       if (detail.audit) {
         if (chatRef.current.streaming || sendingRef.current) {
           toast({ title: tr("任务仍在运行"), tone: "error" })
@@ -477,13 +500,12 @@ export function AiPanel({
         setReferenceSnapshots(prev=>({...prev,[activeKey]:undefined}));
         setTask({id:detail.taskId,label:detail.taskLabel,snapshot:detail.snapshot,selection:detail.selection,targetChapterId:detail.reference?.type==="chapter"?detail.reference.id:undefined});
       }
-      if(detail.autoSend)pendingAutoSendRef.current=detail.prompt;
       setFocusSignal((value) => value + 1);
     };
     apply();
     window.addEventListener(HAND_OFF_EVENT, apply);
     return () => window.removeEventListener(HAND_OFF_EVENT, apply);
-  }, [activeKey, draft, prepareRevision]);
+  }, [activeKey, draft, prepareRevision, quick, toast, tr]);
   React.useEffect(() => {
     const focusComposer = () => setFocusSignal((value) => value + 1);
     window.addEventListener("yanfield:editor-focus-ai", focusComposer);
@@ -567,22 +589,50 @@ export function AiPanel({
 
   /* ---------------- 发送 / 快捷提问 / 重试 ---------------- */
 
-  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false, audit?: AgentRequest["audit"]) => {
+  const sendAgent = React.useCallback(async (text: string, retryMessage?: UIMessage, target?: ComposerTarget | null, failedOnly = false,
+    audit?: AgentRequest["audit"], shortcut?: HandOffDetail, deaiLevel?: AgentRequest["deaiLevel"]) => {
+    const savedRequest = retryMessage ? readAgentRequestContext(retryMessage) : undefined
+    const quickTurn = taskMode === "quick" || savedRequest?.quick
+    if (quickTurn && (retryMessage ? !savedRequest?.quick : target || shortcut || audit || task || mentions.length)) {
+      toast({ title: tr("请先切回智能协作再操作作品。"), tone: "error" })
+      return
+    }
+    const selectionTask = !shortcut && !retryMessage && !target && !audit && task?.id === "shortcut-deai" ? task : undefined
+    if (selectionTask && (selectionTask.targetChapterId !== bridge?.getChapterId?.() ||
+      selectionTask.selection !== bridge?.getSelectionText().trim())) {
+      toast({ title: tr("选区已变化或无法定位，请重新选择正文"), tone: "error" })
+      return
+    }
+    const actionToCheck = shortcut ?? (selectionTask && { taskId: selectionTask.id, selection: selectionTask.selection })
+    if (actionToCheck) {
+      const error = shortcutError(actionToCheck, taskMode, contextConfig, chat.streaming || sendingRef.current)
+      if (error) {
+        toast({ title: error, tone: "error" })
+        return
+      }
+    }
     if (!text.trim() || chat.streaming || sendingRef.current) return;
+    if (actionToCheck?.taskId === "shortcut-deai" && actionToCheck.selection && !deaiLevel) {
+      setPendingDeai({ text, shortcut, selection: actionToCheck.selection, from: bridge?.getSelectionRange?.()?.from })
+      return
+    }
     const runId = ++agentRunIdRef.current;
     sendingRef.current=true;setPreparing(true);
     const originalKey=chat.activeKey;
-    const savedRequest = retryMessage ? readAgentRequestContext(retryMessage) : undefined;
+    const requestTask = shortcut ? {
+      id: shortcut.taskId, selection: shortcut.selection, snapshot: shortcut.snapshot,
+      targetChapterId: shortcut.reference?.type === "chapter" ? shortcut.reference.id : undefined,
+    } : target || audit ? null : task
     const revision = target?.kind === "revision" ? { chapterId: target.chapterId, updatedAt: target.updatedAt } : undefined
     const requestContext: AgentRequestContext = {
       agentId: savedRequest?.agentId ?? chat.activeTab.agentId,
-      chapterId: retryMessage ? (savedRequest ? savedRequest.chapterId : chapterId ?? null) : (task?.targetChapterId || chapterId || null),
+      chapterId: retryMessage ? (savedRequest ? savedRequest.chapterId : chapterId ?? null) : (requestTask?.targetChapterId || chapterId || null),
       context: savedRequest?.context ?? contextConfig,
-      mentions: retryMessage ? (savedRequest?.mentions ?? []) : [...mentions],
-      selection: retryMessage
+      mentions: retryMessage ? (savedRequest?.mentions ?? []) : shortcut ? (shortcut.reference ? [shortcut.reference] : []) : [...mentions],
+      selection: quickTurn ? undefined : retryMessage
         ? savedRequest?.selection
         : contextConfig.includeSelection
-          ? (task ? task.selection : bridge?.getSelectionText().trim() || undefined)
+          ? (requestTask ? requestTask.selection : bridge?.getSelectionText().trim() || undefined)
           : undefined,
       snapshot: retryMessage ? savedRequest?.snapshot : undefined,
     };
@@ -592,12 +642,12 @@ export function AiPanel({
       requestContext.selection = undefined
     }
     const selection = requestContext.selection
-    const writingPreset = retryMessage || revision || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(task?.id ?? "")?.[1] as AgentRequest["writingPreset"];
+    const writingPreset = retryMessage || revision || audit ? undefined : /^shortcut-(continue|expand|polish|deai)$/.exec(requestTask?.id ?? "")?.[1] as AgentRequest["writingPreset"];
     const range = !retryMessage && selection && selection === bridge?.getSelectionText().trim()
       && bridge?.getChapterId?.() === requestContext.chapterId ? bridge.getSelectionRange?.() : undefined;
     const selectionReference = range ? { ...range, chapterTitle: chapterTitle ?? "" } : undefined;
     // Persist unsaved writing before the agent reads the chapter; a failed save leaves the input intact.
-    try { await bridge?.flush?.(); } catch (error) {
+    try { if (!quickTurn) await bridge?.flush?.(); } catch (error) {
       if (runId === agentRunIdRef.current) {
         sendingRef.current=false;
         setPreparing(false);
@@ -607,7 +657,7 @@ export function AiPanel({
     }
     if (runId !== agentRunIdRef.current) return;
     const historyMessages = retryMessage ? chat.activeTab.messages.slice(0, Math.max(0, chat.activeTab.messages.findIndex(m=>m.id===retryMessage.id)-1)) : chat.activeTab.messages;
-    const history = historyMessages.filter(m=>m.status!=="streaming").slice(-30).map(m=>({role:m.role,content:m.content.slice(0,100000)}));
+    const history = quickTurn ? [] : historyMessages.filter(m=>m.status!=="streaming").slice(-30).map(m=>({role:m.role,content:m.content.slice(0,100000)}));
     const previous = [...(retryMessage ? [retryMessage] : chat.activeTab.messages)].reverse().flatMap(m=>m.actions).find(a=>a.type==="agent-run");
     const lastRunId = previous && typeof previous.payload==="object" && previous.payload ? (previous.payload as {runId?:string}).runId : undefined;
     const candidate = !retryMessage && target?.kind === "candidate" ? target : undefined;
@@ -615,8 +665,8 @@ export function AiPanel({
     const previousRunId = candidate?.runId ?? lastRunId;
     const chapterOperation = !retryMessage && target?.kind === "operation" ? target.operation : undefined;
     const references=requestContext.mentions;
-    const attached=referenceSnapshots[originalKey];
-    const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : task?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
+    const attached=shortcut ? undefined : referenceSnapshots[originalKey];
+    const snapshot=requestContext.snapshot ?? (retryMessage ? undefined : requestTask?.snapshot ?? (attached&&(!attached.id||references.some(m=>m.type===attached.kind&&m.id===attached.id))?attached:undefined));
     requestContext.snapshot=revision || audit ? undefined : snapshot;
     const sessionId=await chat.prepareSession();
     if (runId !== agentRunIdRef.current) return;
@@ -628,7 +678,7 @@ export function AiPanel({
     const controller=new AbortController();
     editAbortRef.current=controller;
     agentRunTabKeyRef.current=originalKey;
-    if (!retryMessage && !audit) {
+    if (!retryMessage && !audit && !shortcut) {
       setTargets(prev => ({ ...prev, [originalKey]: null }));
       setDraft("");setMentions([]);setTask(null);setReferenceSnapshots(prev=>({...prev,[originalKey]:undefined}));
     }
@@ -654,7 +704,10 @@ export function AiPanel({
       }
     };
     try {
-      await streamAiAgent({revision,audit,taskMode:audit ? "review" : revision ? "revise" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit || revision ? [] : history,previousRunId:revision ? undefined : previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,chapterOperation}, {
+      await streamAiAgent(quickTurn ? quickRequest({
+        novelId, sessionId: sessionId || undefined, message: text, context: requestContext.context,
+        retryRunId: retryMessage ? previousRunId : undefined,
+      }) : {revision,audit,taskMode:audit ? "review" : revision ? "revise" : taskMode,novelId,chapterId:requestContext.chapterId,sessionId:sessionId||undefined,agentId:requestContext.agentId,message:text,snapshot:requestContext.snapshot,history:audit || revision ? [] : history,previousRunId:revision ? undefined : previousRunId,retryFailed:failedOnly || undefined,retryRunId:retryMessage ? previousRunId : undefined,continuesCandidate,selection,selectionReference,mentions:references,context:requestContext.context,writingPreset,deaiLevel,chapterOperation}, {
         signal:controller.signal,
         onEvent:event=>{
           if (runId !== agentRunIdRef.current) return;
@@ -730,12 +783,6 @@ export function AiPanel({
       }
     }
   },[taskMode,bridge,chat,novelId,chapterId,chapterTitle,mentions,contextConfig,task,referenceSnapshots,setDraft,setMentions,setTask,toast,tr]);
-  React.useEffect(()=>{
-    const text=pendingAutoSendRef.current;
-    if(!text||chat.streaming)return;
-    pendingAutoSendRef.current=null;
-    void sendAgent(text);
-  },[task,sendAgent,chat.streaming]);
   const handleSend=React.useCallback(()=>sendAgent(draft.trim(), undefined, composerTarget),[sendAgent,draft,composerTarget]);
   const sendAgentRef=React.useRef(sendAgent);
   sendAgentRef.current=sendAgent;
@@ -770,14 +817,19 @@ export function AiPanel({
     chat.closeSession(sessionId);
   }, [chat.closeSession, chat.tabs]);
   const handleContinue = React.useCallback((runId: string) => {
+    if (quick) {
+      toast({ title: tr("请先切回智能协作再操作作品。"), tone: "error" })
+      return
+    }
     setTargets(prev => ({ ...prev, [activeTabKeyRef.current]: { kind: "candidate", runId } }));
     setFocusSignal((value) => value + 1);
-  }, []);
+  }, [quick, toast, tr]);
 
   const handleCopy = React.useCallback(
     async (message: UIMessage) => {
       try {
-        const content = message.role === "assistant" ? formatAgentReply(message.content, message.agentRun) : message.content;
+        const content = message.role === "assistant" && !readAgentRequestContext(message)?.quick
+          ? formatAgentReply(message.content, message.agentRun) : message.content
         await copyText([content, message.error].filter(Boolean).join("\n\n"));
         toast({ title: tr("已复制"), tone: "success" });
       } catch {
@@ -1057,7 +1109,7 @@ export function AiPanel({
         className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] px-5 py-5 focus-visible:outline-accent"
       >
         {chat.activeTab.messages.length === 0 ? (
-          <WelcomePanel
+          quick ? <p className="text-sm text-ink-3">{tr("轻量聊天")}</p> : <WelcomePanel
             hasText={!!chapterId && !!bridge?.hasProse?.()}
             chapters={bridge?.chapterIds?.length ?? 0}
             agent={activeAgent}
@@ -1134,11 +1186,27 @@ export function AiPanel({
       </div>
       {/* 上下文用量 + 输入区 */}
       <div data-yf-assistant-input className="shrink-0">
+        {pendingDeai && <DeaiDialog onClose={() => setPendingDeai(undefined)} onConfirm={(level, label) => {
+          setPendingDeai(undefined)
+          if (bridge?.getChapterId?.() !== chapterId || bridge?.getSelectionText().trim() !== pendingDeai.selection ||
+            bridge?.getSelectionRange?.()?.from !== pendingDeai.from || (!pendingDeai.shortcut && task?.id !== "shortcut-deai")) {
+            toast({ title: tr("选区已变化或无法定位，请重新选择正文"), tone: "error" })
+            return
+          }
+          const prompt = tr("【{level}】{prompt}", { level: label, prompt: pendingDeai.text })
+          void sendAgentRef.current(prompt, undefined, null, false, undefined, pendingDeai.shortcut, level)
+        }} />}
         {pendingRevision && <ConfirmDialog open title={tr("替换尚未发送的请求？")}
           description={tr("当前输入和引用将替换为审稿修订请求。")}
           onClose={() => setPendingRevision(undefined)} onConfirm={() => prepareRevision(pendingRevision)} />}
         <ChatComposer
+          quick={quick}
           taskMenu={<TaskModeMenu value={composerTarget?.kind === "revision" ? "revise" : taskMode} onChange={value => {
+            if (value === "quick" && (task || composerTarget || mentions.length)) {
+              toast({ title: tr("请先移除任务和引用，再切换到轻量聊天。"), tone: "error" })
+              return
+            }
+            if (value === "quick") setMode("chat")
             if (value !== "auto" && value !== "draft" && task?.id === "shortcut-continue") setTask(null)
             setTaskMode(value)
           }} disabled={chat.streaming || composerTarget?.kind === "revision"} />}
@@ -1151,7 +1219,7 @@ export function AiPanel({
           onModeChange={setMode}
           mentions={mentions}
           onMentionsChange={next => {
-            if (task?.targetChapterId && !next.some(item => item.type === "chapter" && item.id === task.targetChapterId)) setTask(null)
+            if (task?.targetChapterId && task.id !== "shortcut-deai" && !next.some(item => item.type === "chapter" && item.id === task.targetChapterId)) setTask(null)
             setMentions(next)
           }}
           onSend={() => void handleSend()}
@@ -1165,17 +1233,24 @@ export function AiPanel({
           novelId={novelId}
           chapterId={chapterId}
           placeholder={
-            activeAgentId === "setting"
+            quick ? tr("输入消息…") : activeAgentId === "setting"
               ? tr("新建设定、修改角色或整理资料，生成后审阅改动…")
               : tr("输入要求，/ 选技能，@ 引用资料…")
           }
-          onOpenContext={openContextPreview}
-          includeSelection={contextConfig.includeSelection && composerTarget?.kind !== "revision"}
+          onOpenContext={quick ? undefined : openContextPreview}
+          includeSelection={!quick && contextConfig.includeSelection && composerTarget?.kind !== "revision"}
           agentName={localizedAgentName(activeAgent)}
-          onOpenAgent={hasAgentChoice ? () => setAgentSheetOpen(true) : undefined}
+          onOpenAgent={!quick && hasAgentChoice ? () => setAgentSheetOpen(true) : undefined}
           style={style}
-          onStyleChange={handleStyleChange}
-          skillOptions={SKILL_OPTIONS}
+          onStyleChange={quick ? undefined : handleStyleChange}
+          skillOptions={quick ? undefined : SKILL_OPTIONS}
+          onPrepareDeai={() => {
+            const selected = bridge?.getSelectionText().trim()
+            if (!selected || !chapterId || bridge?.getChapterId?.() !== chapterId) return
+            const detail = editorShortcut("deai", chapterId, selected)
+            setTask({ id: detail.taskId, label: detail.taskLabel, targetChapterId: chapterId, selection: selected })
+            return detail.prompt
+          }}
           target={composerTarget ? { label: composerTarget.kind === "revision" ? tr("仅修订《{title}》", { title: composerTarget.title }) : composerTarget.kind === "candidate" ? "继续修改候选"
             : SKILL_OPTIONS.find(option => option.chapterOperation === composerTarget.operation)?.label ?? "技能" } : undefined}
           onClearTarget={() => setTargets(prev => ({ ...prev, [activeKey]: null }))}
@@ -1196,7 +1271,7 @@ export function AiPanel({
         <div className="flex h-7 items-center gap-2 border-t border-line/60 px-3">
           {statsApi.data?<UsageIndicator label="今日" cachedInputTokens={statsApi.data.todayCachedInputTokens} cacheReportedInputTokens={statsApi.data.todayCacheReportedInputTokens} promptTokens={statsApi.data.todayPromptTokens} completionTokens={statsApi.data.todayCompletionTokens} calls={statsApi.data.todayAiCalls} price={statsApi.data.aiPricing??settings?.aiPricing??{inputPerMillion:0,outputPerMillion:0}}/>:<span className="text-[10px] text-ink-4">{tr("用量加载中")}</span>}
           <BalanceIndicator provider={activeProvider} />
-          <ContextStatus tokens={preview.data?.totalTokens??0} budget={budget} loading={preview.loading} error={preview.error} onClick={openContextPreview}/>
+          {!quick && <ContextStatus tokens={preview.data?.totalTokens??0} budget={budget} loading={preview.loading} error={preview.error} onClick={openContextPreview}/>}
         </div>
       </div>
 

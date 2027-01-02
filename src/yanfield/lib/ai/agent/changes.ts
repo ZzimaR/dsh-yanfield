@@ -4,6 +4,7 @@ import { stripHtml, uid } from "@/lib/ui/cn"
 import { materialResultSchema, MATERIAL_PROMPT, prepareMaterial, type ExistingMaterial, type MaterialSource } from "./materials"
 import { propose, readEntity, validateLinks } from "./store"
 import { sameFields } from "./schema"
+import { checkNoteAddition, citationProblem, retainedEvidence } from "./material-facts"
 import { cardKinds, itemSchema } from "./tools"
 import type { AiMessage } from "@/lib/ai/provider"
 import type { Complete } from "./complete"
@@ -30,6 +31,7 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
   if (draft?.evidence?.some(evidence => evidence.candidate) && fromPrior) {
     throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
   }
+  if (id && "notes" in fields) checkNoteAddition(run.request, workspace.observed.get(key)?.notes, fields.notes)
   if (kind === "blueprint" && input.sourceChapterId) {
     const source = workspace.reviewedChapterBody(input.sourceChapterId)
     if (source === undefined) {
@@ -58,6 +60,14 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
     if (candidate && !run.changes.includes(candidate)) throw new Error("这条资料依赖尚未确认的正文，请先审阅该正文")
     return { ...citation, sourceId: candidate?.id ?? citation.sourceId, title: String(source.title ?? ""), candidate: Boolean(candidate) }
   }) : undefined
+  const previous = draft ?? (actualId ? run.changes.find(c => c.kind === kind && c.targetId === actualId && c.state === "pending" && !c.op) : undefined)
+  const retained = previous && retainedEvidence(previous, fields, cited ?? [])
+  if (cited && !actualId) {
+    for (const field of new Set(cited.map(e => e.field))) {
+      const problem = citationProblem((fields as Fields)[field], cited.filter(e => e.field === field).map(e => e.quote))
+      if (problem) throw new Error(problem)
+    }
+  }
   const name = titleOf(fields)
   if (isCard && name && (workspace.cards(kind).some(row => row.id !== actualId && normalize("name" in row ? row.name : row.title) === normalize(name)) ||
       run.changes.some(change => change !== draft && change.state === "pending" && change.kind === kind && change.targetId !== actualId && normalize(change.title) === normalize(name)))) {
@@ -77,10 +87,10 @@ export function stageFields(input: z.infer<typeof itemSchema>, run: AgentRun, wo
     if (id && !draft) change.before = workspace.observed.get(key) ?? null
     if (!change.title && actualId) change.title = workspace.outlineTitle(kind, actualId)
     if (name) change.title = name
-    if (cited) change.evidence = [
-      ...(change.evidence ?? []).filter(item => !cited.some(citation => citation.field === item.field)),
-      ...cited.filter(item => Object.hasOwn(change.after, item.field)),
-    ]
+    if (cited || change.evidence) {
+      change.evidence = [...(retained ?? []), ...(cited ?? [])]
+        .filter(item => !item.field || Object.hasOwn(change.after, item.field))
+    }
     if (fromPrior && prior && draft) retire?.([draft.id])
     return change
   } catch (error) {
