@@ -18,6 +18,7 @@ export const POST = handle(async (req) => {
       sessionId: body.sessionId ?? null,
       agentId: body.agentId,
       message: body.message as string,
+      locale: body.locale === "en" ? "en" : "zh",
       mode: body.mode,
       context: body.context,
       selection: body.selection,

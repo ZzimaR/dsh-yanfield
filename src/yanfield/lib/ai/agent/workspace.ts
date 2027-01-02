@@ -1,7 +1,7 @@
 import { reviewChapterOrder } from "@/lib/editor/chapter-label"
 import { occurrences, passage, type Passage } from "@/lib/editor/passage"
 import * as repo from "@/lib/repo"
-import { stripHtml } from "@/lib/ui/cn"
+import { estimateTokens, stripHtml } from "@/lib/ui/cn"
 import { ApiError } from "@/lib/api-error"
 import { flattenChapters, isAiVisibleAtChapter } from "@/lib/ai/context"
 import { directoryNumberQuery } from "./chapter-insertion"
@@ -112,7 +112,27 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     const read = readBodies.get(id)
     return read?.content === current && (chapterPages.get(id) ?? -1) >= current.length ? current : undefined
   }
-  function read(kind: EntityKind, id: string, collectMaterial = true): Fields | null {
+  // Reserve space before marking anything observed. Hidden or oversized rows
+  // must not confer a read-before-write grant or enter the reference list.
+  function primeMaterial(kind: Exclude<EntityKind, "chapter">, id: string, budget: number) {
+    if (candidate(kind, id) || request.snapshot || visibleKinds[kind] === false || budget < 1) return
+    let note: Fields | undefined
+    try {
+      read(kind, id, true, row => {
+        if (!row && cardKinds.some(card => card === kind)) return false
+        const item = row ? { ...row, id, materialKind: kind, source: "saved" }
+          : { kind, id, missing: true, canWrite: true }
+        const encoded = JSON.stringify(item)
+        if (encoded.length > TOOL_RECEIPT_LIMIT || estimateTokens(encoded) + 4 > budget) return false
+        note = item
+        return true
+      })
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+    }
+    return note
+  }
+  function read(kind: EntityKind, id: string, collectMaterial = true, accept?: (row: Fields | null) => boolean): Fields | null {
     permitted(kind, id)
     const draft = candidate(kind, id)
     if (draft) {
@@ -127,6 +147,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     }
     const explicit = mentioned(kind, id)
     const saved = visibleEntity(kind, id, novel.id, chapterIndex, explicit)
+    if (accept && !accept(saved)) return null
     observed.set(`${kind}:${id}`, saved)
     if (!saved) return null
     const snapshot = request.snapshot
@@ -481,7 +502,7 @@ export function openWorkspace(novel: Novel, request: AgentRequest, config: Conte
     return kind === "outline" ? novel.title : ""
   }
 
-  return { writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, chapterNumber, sceneExcerpts, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
+  return { primeMaterial, enabled: (kind: EntityKind) => visibleKinds[kind] !== false, writingPosition, background, activeChapter: run.chapterId ? chapterPositions.get(run.chapterId) : undefined, pendingProse, readContains, chapterNumber, sceneExcerpts, verifyQuotes, resolveQuotes, collectCitations, outlineTitle, chapterIndex, chapters, candidate, observed, materials, chapterPages, reviewedChapterBody, permitted, mentioned, read, readPage, search, cards }
 }
 
 export type Workspace = ReturnType<typeof openWorkspace>

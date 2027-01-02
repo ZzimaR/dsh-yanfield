@@ -10,6 +10,19 @@ import type { TranslateValue } from "../core"
  * the variables at the call site.
  */
 export const server: Record<string, TranslateValue> = {
+  "不能清空整个选区。": "Keep at least one passage in the selection.",
+  "请选中 1 至 200 段正文，最多 12000 个字符。": "Select 1–200 passages, up to 12,000 characters.",
+  "段落编号重复或超出选区": "A passage ID is duplicated or outside the selection.",
+  "请允许使用选区，并关闭仅大纲模式。": "Allow selection access and turn off outline-only mode.",
+  "请选择两个不同的可用模型。": "Choose two different available models.",
+  "双写手预算或上下文不足，请缩短选区或调整设置。": "The two requests exceed your budget or context limit. Shorten the selection or adjust settings.",
+  "盲选参数无效，请重新选择正文和模型。": "Invalid comparison request. Select the passage and models again.",
+  "偏好建议已处理或失效": "This suggestion was already handled or is no longer available.",
+  "轻量聊天不支持工具调用": "Quick chat doesn't support tool calls.",
+  "已跳过可能误改数字、对白、动作关系或短行的片段，请审阅其余改稿。": "Skipped passages with changes to numbers, dialogue, who did what, or short lines. Review the remaining edits.",
+  "改稿可能影响数字、对白、动作关系或短行，已保留原文。": "The edit could affect numbers, dialogue, who did what, or short lines. The original text was kept.",
+  "选区改稿已生成，请核对动作和事实后再接受。": "Review the actions and facts in the suggested edits before accepting.",
+  "选区没有需要修改的地方，已保留原文。": "No edits suggested. The selection was left unchanged.",
   "最低字数不能超过最高字数": "The minimum length cannot exceed the maximum.",
   "候选未达到指定字数要求，已保留供审阅。": "The proposal falls outside the requested length. It is available for review.",
 
@@ -74,6 +87,7 @@ export const server: Record<string, TranslateValue> = {
   "当前模型的上下文容量未知，无法提取超过 12,000 个字符的章节。请更换模型或拆分本章。": "This model’s context window is unknown. To extract an archive from a chapter over 12,000 characters, switch models or split the chapter.",
   "完整正文超出当前提取可用的上下文预算。请提高预算、更换模型或拆分本章。": "The full chapter exceeds the context budget available for archive extraction. Increase the budget, switch models, or split the chapter.",
   "提取期间正文或档案发生了变化。请查看最新内容后重新提取。": "The manuscript or archive changed during extraction. Review the latest version and try again.",
+  "模型连续两次返回的档案格式不完整或无效。未写入档案，请重试或更换模型。": "The model returned incomplete or invalid archive data twice. No changes were saved. Try again or switch models.",
   "局部修改未匹配，已找到可核对的重复章尾": "The inline edit did not match. A duplicated chapter ending is available for review.",
   "局部修改没有匹配到唯一的原文": "The inline edit did not match a unique excerpt.",
   "段内修改未匹配，已找到可核对的重复章尾": "The inline edit did not match. A duplicated chapter ending is available for review.",
@@ -156,6 +170,7 @@ export const server: Record<string, TranslateValue> = {
   "请求失败（{status}）": "Request failed ({status})",
   "AI 请求失败（{status}）": "AI request failed ({status})",
   "服务端没有返回流式响应": "The server did not return a stream",
+  "模型响应提前中断，未收到结束信号。请重试。": "The model stream ended before the completion signal arrived. Please try again.",
 
   // 请求体与通用参数
   "请求体不能为空": "The request body cannot be empty",
@@ -388,6 +403,11 @@ export const server: Record<string, TranslateValue> = {
   "此项已多次失败，请核对后再继续": "This item failed repeatedly. Check it before continuing.",
   "该设定还有子设定，请先移走或删除子设定": "This setting has child entries. Move or delete the child entries first.",
   "仅保存有直接依据的事实，请移除推断或未知内容": "Remove inferences and unknowns. Save only directly supported facts.",
+  "问句不能单独证明结论，请补引回答或保留疑问": "A question alone cannot establish a fact. Cite the answer or keep the uncertainty.",
+  "直接引语与依据不符，请逐字引用或改用转述": "The dialogue does not match its source. Quote it exactly or use indirect speech.",
+  "时刻与引文不符，请核对原文或补充依据": "The time does not match the quotation. Check the source or cite additional evidence.",
+  "改动依赖待审正文的字段时，请重新引用依据": "Cite the pending draft again when changing a field that depends on it.",
+  "补充备注时丢失了原有内容，请保留原备注并追加新信息": "The update dropped the previous note. Keep it and append the new information.",
   "引文对应的字段不在本次改动中": "The cited field is missing from this change.",
   "引文未在已读范围内匹配。请先读取对应章节或候选，逐字复制引文并保留标点。": "The quote was not found in the passages read. Read the chapter or draft first and copy the exact wording and punctuation.",
   "引用来源已变化，请重新读取后再引用": "The source has changed. Read it again before citing it.",

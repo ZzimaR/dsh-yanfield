@@ -7,8 +7,10 @@ import { messageTokens, TaskBudgetError, type Complete } from "./complete"
 import { matchesChange, sameItem, taskMemory, verifyPlan } from "./task"
 import type { FailedItem } from "./types"
 import { stageFields } from "./changes"
+import { stateExceptions } from "./material-facts"
 import { ProseEditError } from "./prose-edit"
 import { proposalReceipt } from "./receipt"
+import { createReceiptContext, receiptEvidence } from "./receipt-context"
 import { CHAPTER_RECEIPT_LIMIT, fitsReceipt, TOOL_RECEIPT_LIMIT } from "./read-page"
 import { proposeDelete } from "./store"
 import { stageChapterSplit } from "./chapter-split"
@@ -61,7 +63,7 @@ type Failure = {
   title: string
   error: Operation
   attempts?: number
-  creation?: { kind: string; retryId: string }
+  creation?: { kind: string; retryId: string; name?: string }
 }
 const MAX_ITEM_ATTEMPTS = 3
 type Edit = (input: ReturnType<typeof proseSchema.parse>) => AsyncGenerator<AiStreamEvent, Fields>
@@ -74,6 +76,7 @@ export async function* runTools(input: {
   toolTokens: number
   retire?: (ids: string[]) => void
   policy: ExecutionPolicy
+  emptyCardKinds?: readonly string[]
 }): AsyncGenerator<AiStreamEvent> {
   const { run, request, prior, workspace, complete, messages, budget, checkpoint, edit, organize, signal, toolTokens, policy, retire } = input
   const initial = messages.length
@@ -105,19 +108,7 @@ export async function* runTools(input: {
   let outputRetry = false
   let redundantRounds = 0
   let lastReadBatch = ""
-  // Keep the oldest visible receipt intact so the next request can reuse its
-  // prefix. If trimming removes it, expand the first remaining copy again.
-  const receipts = new WeakMap<AiMessage, string>()
-  function compactReceipts() {
-    const seen = new Map<string, string>()
-    for (const message of messages) {
-      const original = receipts.get(message)
-      if (!original || !message.toolCallId) continue
-      const first = seen.get(original)
-      if (!first) seen.set(original, message.toolCallId)
-      message.content = first ? JSON.stringify({ sameResultAs: first }) : original
-    }
-  }
+  const receipts = createReceiptContext()
   let repeatedReads = 0
   const failedLookups = new Set<string>()
   // Only enforce unambiguous requests for full chapters starting at the beginning.
@@ -130,11 +121,11 @@ export async function* runTools(input: {
   }
   const unread = () => required - workspace.chapters.slice(0, required).filter(({ chapter }) => finishedReads.has(chapter.id)).length
 
-  const failure = (key: string, tool: string, title: string, error: Operation, newKind?: string) => {
+  const failure = (key: string, tool: string, title: string, error: Operation, newKind?: string, name?: string) => {
     const previous = failures.get(key)
     const attempts = (previous?.attempts ?? 0) + 1
     const retryable = error.code !== "CONFLICT" && attempts < MAX_ITEM_ATTEMPTS
-    const creation = previous?.creation ?? (newKind ? { kind: newKind, retryId: uid("retry") } : undefined)
+    const creation = newKind ? { kind: newKind, retryId: previous?.creation?.retryId ?? uid("retry"), name } : undefined
     failures.set(key, { tool, title, error, attempts, creation })
     return { ok: false as const, error, retryable, retryId: retryable ? creation?.retryId : undefined }
   }
@@ -267,6 +258,12 @@ export async function* runTools(input: {
             result.background = background
           }
         }
+        if (policy.materials && args.kind === "chapter" && step.manuscriptChars && step.manuscriptChars > 1200) {
+          const exceptions = stateExceptions(stripHtml(String(result.content)))
+          if (exceptions.length && fitsReceipt({ ...result, exceptions }, CHAPTER_RECEIPT_LIMIT, pageLimit)) {
+            result.exceptions = exceptions
+          }
+        }
         return repeatedDraftRead ? { ...result, repeatedDraftRead: true } : result
       }
       if (call.name === "write") {
@@ -277,10 +274,14 @@ export async function* runTools(input: {
           const { kind } = rawItem
           // New cards have no saved ID. A receipt can identify the same
           // creation across title edits, but never authorize a saved edit.
-          const retry = typeof rawItem.id === "string" && [...failures.values()].find(f =>
-            f.creation?.retryId === rawItem.id && f.creation?.kind === kind)
+          const retry = typeof rawItem.id === "string" ? [...failures.values()].find(f =>
+            f.creation?.retryId === rawItem.id && f.creation?.kind === kind) : undefined
           const id = retry ? undefined : rawItem.id
           const itemTitle = retry ? retry.title : titleOf(value)
+          const nameKey = kind === "character" || kind === "location" ? "name" : "title"
+          const fields = rawItem.fields && typeof rawItem.fields === "object" && !Array.isArray(rawItem.fields)
+            ? rawItem.fields as Fields : undefined
+          const name = fields && Object.hasOwn(fields, nameKey) ? fields[nameKey] : retry?.creation?.name
           const targetId = id ?? (kind === "blueprint" ? run.chapterId : kind === "outline" ? run.novelId : undefined)
           const identity = (String(targetId ?? "").trim() || itemTitle).normalize("NFKC").trim().toLowerCase()
           const knownKind = typeof kind === "string" && writableKinds.has(kind)
@@ -291,7 +292,16 @@ export async function* runTools(input: {
             if (!permitted(targetItem)) return { index: index + 1, kind, title: itemTitle, ok: false as const, error: toolError(new Error("只允许重试尚未完成的目标")), retryable: false }
             const blocked = blockedRetry(itemKey)
             if (blocked) return { index: index + 1, kind, title: itemTitle, ...blocked }
-            const item = itemSchema.parse(retry ? { ...rawItem, id: undefined } : value)
+            // A read of the book outline already established its only owner.
+            // Keep explicit IDs and all other validation (including stale reads).
+            const bookOutline = policy.materials?.requested.includes("outline") && kind === "outline" &&
+              rawItem.id === undefined && workspace.observed.has(`outline:${run.novelId}`)
+            // Keep the original failure identity across renames. Restore only the
+            // missing label on an exact local retry, before all normal validation.
+            const restore = retry && fields && !Object.hasOwn(fields, nameKey) && name
+            const item = itemSchema.parse(retry ? { ...rawItem, id: undefined,
+              fields: restore ? { ...fields, [nameKey]: restore } : rawItem.fields }
+              : bookOutline ? { ...rawItem, id: run.novelId } : value)
             if (item.kind === "blueprint") sourceChapterId = item.sourceChapterId
             const change = stageFields(item, run, workspace, prior, retire)
             step.targets ??= []
@@ -301,8 +311,21 @@ export async function* runTools(input: {
             // error after a successful write with the same ID or title.
             if (identity) recovered("write::" + identity)
             resolved(targetItem)
+            // A source chapter ID is not a card ID. If the model corrected
+            // that mistake, retire only the failed creation it just replaced.
+            // Never reinterpret the original write or relax edit validation.
+            if (!retryOnly && !item.id && !change.targetId && run.chapterId && itemTitle &&
+                input.emptyCardKinds?.includes(item.kind)) {
+              const key = `write:${item.kind}:${run.chapterId.normalize("NFKC").trim().toLowerCase()}`
+              const failed = failures.get(key)
+              if (failed?.title === itemTitle && run.failedItems?.some(old =>
+                old.kind === item.kind && old.targetId === run.chapterId && old.title === itemTitle)) {
+                recovered(key)
+                resolved({ ...targetItem, targetId: run.chapterId })
+              }
+            }
             const { changeId, changedFields, possiblyRemoved } = proposalReceipt(change)
-            return { index: index + 1, kind: item.kind, title: change.title, ok: true as const, changeId, changedFields, evidence: change.evidence?.map(({ field, sourceId }) => ({ field, sourceId })),
+            return { index: index + 1, kind: item.kind, title: change.title, ok: true as const, changeId, changedFields, evidence: receiptEvidence(change.evidence),
               ...(possiblyRemoved.length ? { possiblyRemoved: possiblyRemoved.slice(0, 3) } : {}) }
           } catch (error) {
             const issue = toolError(error)
@@ -313,7 +336,9 @@ export async function* runTools(input: {
                 nextRead: { kind: "chapter", id: sourceChapterId, offset: workspace.chapterPages.get(sourceChapterId) ?? 0 } }
             }
             return { index: index + 1, kind, title: itemTitle,
-              ...failure(itemKey, call.name, itemTitle, issue, !retryOnly && knownKind && !targetId && itemTitle ? kind : undefined) }
+              ...failure(itemKey, call.name, itemTitle, issue,
+                !retryOnly && knownKind && id === undefined && itemTitle && cardKinds.some(card => card === kind) ? kind : undefined,
+                typeof name === "string" ? name : undefined) }
           }
         })
         const failed = items.filter(item => !item.ok)
@@ -326,7 +351,7 @@ export async function* runTools(input: {
         } else step.detail = "候选已准备，等待确认"
         const exhausted = failed.length === items.length && failed.every(item => "exhausted" in item && item.exhausted)
         return { ok: !failed.length, accepted, items, exhausted: exhausted || undefined,
-          hint: "Retry only retryable items. For new cards use retryId as id when correcting the same item." }
+          hint: failed.length ? "Retry only retryable items. For new cards use retryId as id and resend all corrected fields including name or title." : undefined }
       }
       if (call.name === "delete") {
         const args = deleteSchema.parse(raw)
@@ -563,7 +588,7 @@ export async function* runTools(input: {
 
   for (let round = 0; round < policy.limits.rounds; round++) {
     signal?.throwIfAborted()
-    const reminder: AiMessage = {
+    const makeReminder = (): AiMessage => ({
       role: "user",
       content: JSON.stringify({
         taskBudget: {
@@ -579,17 +604,20 @@ export async function* runTools(input: {
         unresolvedTools: failures.size ? [...failures.values()].slice(0, 20) : undefined,
         replyInstruction: run.changes.length ? { ...replyInstruction, operationRecap: CHANGE_REPLY_RULE } : replyInstruction,
       }),
-    }
-    compactReceipts()
+    })
+    let reminder = makeReminder()
+    receipts.compact(messages)
     if (budget > 0) {
-      const overhead = toolTokens + messageTokens(reminder)
-      while (messages.reduce((sum, message) => sum + messageTokens(message, request.locale), overhead) > budget) {
+      while (messages.reduce((sum, message) => sum + messageTokens(message, request.locale), toolTokens + messageTokens(reminder)) > budget) {
         // Remove an old tool exchange as a unit. Keep its reads near the most recent turn.
         const next = messages.findIndex((message, index) => index > initial && message.role === "assistant")
         if (next < 0) throw new Error("任务材料超过上下文预算，请提高预算或缩小任务范围")
-        run.shortenedContext = true
+        if (!run.shortenedContext) {
+          run.shortenedContext = true
+          reminder = makeReminder()
+        }
         messages.splice(initial, next - initial)
-        compactReceipts()
+        receipts.compact(messages)
       }
     }
     let text = ""
@@ -691,7 +719,7 @@ export async function* runTools(input: {
       const receipt: AiMessage = { role: "tool", toolCallId: call.id, toolError: step.status === "error", content }
       if ((call.name === "read" || call.name === "search") && step.status === "complete") {
         if (run.metrics && messages.some(m => m.role === "tool" && m.content === content)) run.metrics.repeatedReads++
-        if (content.length > 1024) receipts.set(receipt, content)
+        if (!result.missing && result.ok !== false) receipts.remember(receipt)
       }
       messages.push(receipt)
     }

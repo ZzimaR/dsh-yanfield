@@ -430,6 +430,7 @@ export interface AiUsage {
 }
 
 export type AiStreamEvent =
+  | import("@/lib/ai/writer-compare").WriterResult
   | { type: "agent"; run: import("@/lib/ai/agent/types").AgentRun }
   | { type: "agent-retired"; runs: import("@/lib/ai/agent/types").AgentRun[] }
   | { type: "agent-retry-restored"; run: import("@/lib/ai/agent/types").AgentRun }

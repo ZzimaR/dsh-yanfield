@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { DatabaseSync } from "node:sqlite"
+import "./archive-trace-smoke.mjs"
 
 export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool, reply, scriptedReplies }) {
   // Directory and archive regressions use an isolated book within the temporary host.
@@ -192,7 +193,11 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
     assert.equal(scriptedReplies.length, 0)
     return result.body.split(/\r?\n/).filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)))
   }
-  const archivePayload = JSON.stringify({ chapterSummary: "Model summary." })
+  const validArchive = {
+    chapterSummary: "Model summary.", characterStates: [{ name: "Mira", state: "Asleep", changes: "" }],
+    settingStates: [], ledger: [], timeline: [], foreshadows: [], conflicts: [],
+  }
+  const archivePayload = JSON.stringify(validArchive)
   const assertArchiveConflict = events => {
     assert(events.some(event => event.type === "error" && event.code === "archive_conflict"))
     assert(!events.some(event => event.type === "action"))
@@ -207,11 +212,30 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   }
   assert.equal((await readArchiveFixture(laterChapterFixture.id)).orderIndex, 4)
   assert.doesNotMatch((await preview(anchorTwo.id)).data.text, /Future archive marker/)
+  const trackedObjects = [{ name: "Key", delta: "Mira gave it to Alex", balance: "Alex", note: "Original manuscript." }]
   await extractArchiveFixture(anchorTwo.id, messages => {
     assert.match(messages[0].content[0].text, /You are a story archivist/)
+    assert.match(messages[0].content[0].text, /holder, location, or balance/)
     assert.doesNotMatch(messages[1].content[0].text, /Future archive marker/)
-    return archivePayload
+    return JSON.stringify({ ...validArchive, ledger: trackedObjects })
   }, "en")
+  const beforeInvalid = await readArchiveFixture(anchorTwo.id)
+  assert.deepEqual(beforeInvalid.characterStates, validArchive.characterStates)
+  assert.deepEqual(beforeInvalid.ledger, trackedObjects)
+  assert.match((await preview(laterChapterFixture.id)).data.text, /章末持有人、位置或结余 Alex/)
+  for (const invalid of [{}, [], { ...validArchive, chapterSummary: " " }, { ...validArchive, ledger: undefined },
+    { ...validArchive, timeline: {} }, { ...validArchive, characterStates: [{}] }]) {
+    const response = JSON.stringify(invalid)
+    scriptedReplies.push(response)
+    const events = await extractArchiveFixture(anchorTwo.id, response)
+    assert(events.some(event => event.type === "error" && event.code === "parse"))
+    assert(!events.some(event => event.type === "action" || event.type === "done"))
+    assert.deepEqual(await readArchiveFixture(anchorTwo.id), beforeInvalid)
+  }
+  scriptedReplies.push("{}")
+  const retry = await extractArchiveFixture(anchorTwo.id, JSON.stringify({ ...validArchive, chapterSummary: "Recovered." }))
+  assert.equal(retry.filter(event => event.type === "action").length, 1)
+  assert.equal((await readArchiveFixture(anchorTwo.id)).chapterSummary, "Recovered.")
   assert.equal((await preview(laterChapterFixture.id)).data.chapterIndex, 4)
   const archiveListing = () => api("GET", `/archives?novelId=${reviewBook}&chapterId=${laterChapterFixture.id}`)
   assert.equal((await archiveListing()).data.item.orderIndex, 4)
@@ -258,6 +282,29 @@ export async function checkReviewRegressions({ api, call, dbPath, agentRun, tool
   assert(!tooLong.some(event => event.type === "action"))
   assert.deepEqual(await readArchiveFixture(longArchiveChapter.id), completeArchive)
   assert.equal((await api("PATCH", "/settings", { defaultContext: { contextBudget: 12000 } })).status, 200)
+
+  for (const [route, options, calls] of [
+    ["task", { feature: "deai", selection: "Original manuscript." }, 1],
+    ["chat", { mode: "chat" }, 1],
+    ["chat", { mode: "collaborate" }, 2],
+  ]) {
+    for (const locale of ["en", "zh"]) {
+      const systems = []
+      for (let index = 0; index < calls; index++) scriptedReplies.push(messages => {
+        systems.push(messages[0].content[0].text)
+        return "Ready."
+      })
+      const result = await call("POST", "/yanfield/api/ai/" + route, JSON.stringify({
+        novelId: reviewBook, chapterId: anchorOne.id, locale, message: "Revise the text.", ...options,
+      }))
+      assert.equal(result.status, 200)
+      assert.match(result.body, /"type":"done"/)
+      assert.equal(systems.length, calls)
+      for (const system of systems) assert.match(system, locale === "en" ? /Language: always write/ : /语言要求：/)
+      if (locale === "en" && route === "task") assert.match(systems[0], /De-AI principles/)
+      if (locale === "en" && options.mode === "chat") assert.match(systems[0], /professional long-form fiction writing partner/)
+    }
+  }
   assert.equal((await api("DELETE", `/novels/${reviewBook}`)).status, 200)
   {
     const novelId = (await api("POST", "/novels", { title: "Storage regression" })).data.id

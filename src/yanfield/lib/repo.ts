@@ -85,6 +85,7 @@ function patch(
   jsonKeys: readonly string[] = [],
   hasUpdatedAt = true,
   updatedAt?: string,
+  expectedUpdatedAt?: string,
 ): void {
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -98,7 +99,20 @@ function patch(
   if (sets.length === 0) return;
   if (hasUpdatedAt) sets.push(`"updated_at" = ?`);
   if (hasUpdatedAt) params.push(updatedAt ?? nowIso());
-  run(`UPDATE ${table} SET ${sets.join(", ")} WHERE id = ?`, [...params, id]);
+  const sql = `UPDATE ${table} SET ${sets.join(", ")} WHERE id = ?`
+  if (expectedUpdatedAt === undefined) {
+    run(sql, [...params, id])
+  } else if (!run(sql + " AND updated_at = ?", [...params, id, expectedUpdatedAt]).changes) {
+    throw new ApiError("资料已有新修改，请重新打开并核对后保存", 409)
+  }
+}
+
+/** Check the same version in SQLite as in the request, even with multiple hosts. */
+function patchCard(table: "characters" | "world_settings" | "locations" | "foreshadows", id: ID,
+  cols: Record<string, string>, data: object, jsonKeys: string[], revision?: string) {
+  const stamp = revision ?? get<{ updated_at: string }>(`SELECT updated_at FROM ${table} WHERE id = ?`, [id])?.updated_at
+  if (stamp === undefined) throw new ApiError("资料已有新修改，请重新打开并核对后保存", 409)
+  patch(table, id, cols, data as Record<string, unknown>, jsonKeys, true, nextUpdateStamp(stamp), stamp)
 }
 
 /* ============================== 作品 ============================== */
@@ -645,8 +659,8 @@ export function createCharacter(novelId: ID, input: Partial<Character> & { name:
   return keep ? { ...c, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : c;
 }
 
-export function updateCharacter(id: ID, data: Partial<Character>): Character {
-  patch("characters", id, CHAR_COLS, data as Record<string, unknown>, ["aliases", "relations", "tags"]);
+export function updateCharacter(id: ID, data: Partial<Character>, revision?: string): Character {
+  patchCard("characters", id, CHAR_COLS, data, ["aliases", "relations", "tags"], revision)
   const next = getCharacter(id);
   if (!next) throw new Error(`character not found: ${id}`);
   return next;
@@ -726,8 +740,8 @@ export function createWorld(novelId: ID, input: Partial<WorldSetting> & { title:
   return keep ? { ...w, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : w;
 }
 
-export function updateWorld(id: ID, data: Partial<WorldSetting>): WorldSetting {
-  patch("world_settings", id, WORLD_COLS, data as Record<string, unknown>, ["tags"]);
+export function updateWorld(id: ID, data: Partial<WorldSetting>, revision?: string): WorldSetting {
+  patchCard("world_settings", id, WORLD_COLS, data, ["tags"], revision)
   const next = getWorld(id);
   if (!next) throw new Error(`world setting not found: ${id}`);
   return next;
@@ -779,8 +793,8 @@ export function createForeshadow(novelId: ID, input: Partial<Foreshadow> & { tit
   return keep ? { ...f, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : f;
 }
 
-export function updateForeshadow(id: ID, data: Partial<Foreshadow>): Foreshadow {
-  patch("foreshadows", id, FORE_COLS, data as Record<string, unknown>);
+export function updateForeshadow(id: ID, data: Partial<Foreshadow>, revision?: string): Foreshadow {
+  patchCard("foreshadows", id, FORE_COLS, data, [], revision)
   const row = get<Row>("SELECT * FROM foreshadows WHERE id = ?", [id]);
   if (!row) throw new Error(`foreshadow not found: ${id}`);
   return foreshadowFromRow(row);
@@ -868,8 +882,8 @@ export function createLocation(novelId: ID, input: Partial<Location> & { name: s
   return keep ? { ...place, createdAt: keep.createdAt, updatedAt: keep.updatedAt } : place;
 }
 
-export function updateLocation(id: ID, data: Partial<Location>): Location {
-  patch("locations", id, LOCATION_COLS, data as Record<string, unknown>, ["aliases", "tags"]);
+export function updateLocation(id: ID, data: Partial<Location>, revision?: string): Location {
+  patchCard("locations", id, LOCATION_COLS, data, ["aliases", "tags"], revision)
   const next = getLocation(id);
   if (!next) throw new Error(`location not found: ${id}`);
   return next;

@@ -46,7 +46,6 @@ export const editor: Record<string, TranslateValue> = {
   "取消高亮": "Clear highlight",
   "此候选会整体应用，包含正文和其他章节改动。": "This applies the whole proposal, including text and other chapter changes.",
   "AI 协作面板": "AI collaboration panel",
-  "AI 快捷任务": "Quick AI tasks",
   "AI 正在按本章正文提取，可能需要几十秒。": "AI is extracting from this chapter's text. This can take a few dozen seconds.",
   "AI 面板": "AI panel",
   "AI 面板 (Alt+J)": "AI panel (Alt+J)",

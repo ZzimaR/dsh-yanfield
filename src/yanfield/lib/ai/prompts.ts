@@ -107,7 +107,7 @@ export function resolvePreset(
   presets: PresetLike[],
   presetId?: string | null,
   locale: "zh" | "en" = "zh",
-): { id: string | null; name: string; systemPrompt: string; userTemplate: string; temperature: number; modelRole: "chat" | "prose" } {
+): { id: string | null; name: string; systemPrompt: string; userTemplate: string; temperature: number; modelRole: "chat" | "prose"; builtinTemplate: boolean } {
   const byId = presetId ? presets.find((preset) => preset.id === presetId && preset.enabled) : undefined;
   const matching = presets.filter((preset) => preset.feature === feature && preset.enabled);
   const byFeature = matching.find((preset) => "isBuiltin" in preset && preset.isBuiltin === false) ?? matching[0];
@@ -116,6 +116,7 @@ export function resolvePreset(
     const builtin = BUILTIN_PRESETS.find(item => item.name === name && item.systemPrompt === systemPrompt && item.userTemplate === userTemplate);
     const en = locale === "en" && builtin ? PRESET_EN[name] : undefined;
     return {
+      builtinTemplate: Boolean(builtin),
       systemPrompt: withLanguageDirective(en?.systemPrompt ?? systemPrompt, locale),
       userTemplate: en?.userTemplate ?? userTemplate,
     };

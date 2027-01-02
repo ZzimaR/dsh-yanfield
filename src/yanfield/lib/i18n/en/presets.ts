@@ -8,7 +8,6 @@ export const presets: Record<string, TranslateValue> = {
   "扩写细节": "Expand details",
   "润色语言": "Polish prose",
   "换角度改写": "Rewrite from a new angle",
-  "去 AI 味": "Remove AI tone",
   "章节体检": "Chapter checkup",
   "生成总纲": "Generate story outline",
   "生成卷纲": "Generate volume outline",

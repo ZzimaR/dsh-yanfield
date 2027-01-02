@@ -9,7 +9,7 @@
  */
 import { archiveCoverage } from "@/lib/archive-coverage"
 import * as React from "react";
-import { Archive, AlertTriangle, FolderOpen, Info, Sparkles, Square } from "lucide-react";
+import { Archive, AlertTriangle, FolderOpen, Info, Route, Sparkles, Square } from "lucide-react";
 import { Button, EmptyState, Progress, Skeleton, useToast } from "@/components/ui/kit";
 import { notifyDataChanged, useApi, useDataChanged } from "@/lib/client/api";
 import { volumeLabel } from "@/lib/editor/volume-label";
@@ -25,6 +25,7 @@ import { cn, formatWords, stripHtml } from "@/lib/ui/cn";
 import { InlineError, reindexChaptersByVolume, stripChapterNumber } from "@/components/outline/form-kit";
 import { useT } from "@/lib/i18n";
 import { ArchiveDetail } from "@/components/archives/ArchiveDetail";
+import { ArchiveTrace } from "@/components/archives/ArchiveTrace"
 import { extractChapterArchive } from "@/components/archives/extract";
 import { FloatWindow } from "./FloatWindow";
 
@@ -87,7 +88,8 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
 
   // 页签隐藏时也隐藏渲染在插件 portal 中的档案浮窗。
 
-  const [selected, setSelected] = React.useState<{ kind: "chapter" | "archive"; id: string } | null>(null);
+  const [selected, setSelected] = React.useState<{ kind: "chapter" | "archive"; id: string } | { kind: "trace" } | null>(null)
+  const tracing = selected?.kind === "trace"
   const [minimized, setMinimized] = React.useState(false);
   const [building, setBuilding] = React.useState(false);
   const [buildProgress, setBuildProgress] = React.useState<BuildProgress | null>(null);
@@ -475,6 +477,16 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
             </button>
           )}
         </div>
+        <div className="px-3 pb-2">
+          <Button size="sm" variant="secondary" className="w-full" disabled={chaptersLoading || Boolean(extractingOneId)}
+            onClick={() => {
+              setSelected({ kind: "trace" })
+              setMinimized(false)
+            }}>
+            <Route className="size-3.5" aria-hidden />
+            {tr("跨章追溯")}
+          </Button>
+        </div>
         {archivesReady && statCount > 0 ? (
           <div className="flex flex-wrap items-center gap-1 px-3 pb-1.5">
             {staleCount > 0 ? (
@@ -643,14 +655,17 @@ export function ArchiveInlinePanel({ novelId }: ArchiveInlinePanelProps) {
       </div>
 
       <FloatWindow
-        open={selectedChapter !== null || Boolean(selectedArchive)}
-        title={detailTitle}
+        open={tracing || selectedChapter !== null || Boolean(selectedArchive)}
+        title={tracing ? tr("跨章追溯") : detailTitle}
         minimized={minimized}
         onMinimizedChange={setMinimized}
         onClose={closeWindow}
         footer={windowFooter}
       >
-        {detailBody}
+        {tracing ? (
+          <ArchiveTrace chapters={chapters} archives={archivesByChapter}
+            onArchive={id => openSelection("chapter", id)} onNavigate={() => setMinimized(true)} />
+        ) : detailBody}
       </FloatWindow>
     </div>
   );

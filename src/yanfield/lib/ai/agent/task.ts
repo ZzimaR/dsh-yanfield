@@ -19,9 +19,13 @@ const numbers: Record<string, number> = {
 const chapterRange = /(?:第\s*|chapters?\s+)(\d{1,4})\s*章?\s*(?:[-–—~至到]|to|through)\s*第?\s*(\d{1,4})(?:章|\b)/i
 
 function quantity(text: string, kind: EntityKind) {
-  const number = /([一两二三四五六七八九十]|\d+)\s*(?:张|个|条|份|章)|\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:new\s+)?(?:characters?|chapters?|locations?|world|foreshadowing)\b/i.exec(text)
+  // A length ("200 characters", "约 180 个汉字") isn't a chapter count.
+  const chapter = kind === "chapter" || kind === "blueprint"
+  const number = (chapter
+    ? /([一两二三四五六七八九十]|\d+)\s*(?:[个份]\s*)?章|\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:new\s+)?chapters?\b/i
+    : /([一两二三四五六七八九十]|\d+)\s*(?:张|个(?!\s*(?:汉?字|单?词))|条|份)|\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:new\s+)?(?:characters?|locations?|world|foreshadowing)\b/i
+  ).exec(text)
   if (!number || /第\s*$/.test(text.slice(0, number.index))) return 1
-  if (kind !== "chapter" && kind !== "blueprint" && /章$|chapters?$/i.test(number[0])) return 1
   const token = (number[1] ?? number[2]).toLowerCase()
   return numbers[token] ?? Math.min(1000, Math.max(1, Number(token)))
 }

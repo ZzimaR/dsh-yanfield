@@ -1,4 +1,10 @@
+import "./tool-schema-smoke.mjs"
+import "./receipt-smoke.mjs"
+import "./material-facts-smoke.mjs"
+import "./deai-boundary-smoke.mjs"
+import { checkMaterialTasks } from "./material-task-smoke.mjs"
 import { hostRequest } from "./host-request.mjs"
+import { checkWriterCompare } from "./writer-compare-smoke.mjs"
 import { checkManuscript } from "./manuscript-smoke.mjs"
 import { checkWorkspace } from "./workspace-smoke.mjs"
 import { EventEmitter } from "node:events"
@@ -47,12 +53,12 @@ const ctx = {
     listModels: async (route) => route === "lmstudio"
       ? [{ id: "local-qwen", label: "Local Qwen", contextWindow: 32512 }]
       : [{ id: "deepseek-flash", label: "烟测模型", contextWindow: modelWindow }],
-    async *stream({ provider, model, maxTokens, messages, tools }) {
+    async *stream({ provider, model, maxTokens, messages, tools, signal }) {
       requestedRoutes.push({ provider, model })
       requestCaps.push(maxTokens)
       const scripted = scriptedReplies.shift()
       if (scripted !== undefined) {
-        const value = typeof scripted === "function" ? await scripted(messages, tools) : scripted
+        const value = typeof scripted === "function" ? await scripted(messages, tools, signal) : scripted
         if (value && typeof value === "object") {
           for (const text of value.thoughts ?? []) yield { type: "reasoning-delta", text }
           if (value.reply) yield { type: "text-delta", text: value.reply }
@@ -76,7 +82,7 @@ const ctx = {
           }
           if (value.usage) yield { type: "usage", usage: value.usage }
         } else if (value) yield { type: "text-delta", text: value }
-        yield { type: "finish", reason: { kind: value?.finish ?? "stop", failure: value?.failure } }
+        if (!value?.omitFinish) yield { type: "finish", reason: { kind: value?.finish ?? "stop", failure: value?.failure } }
         return
       }
       outputLimits.push(maxTokens)
@@ -227,6 +233,7 @@ try {
   assert.equal(requestedRoutes.at(-1).provider, "lmstudio")
   assert.equal(requestedRoutes.at(-1).model, "local-qwen")
   const officialSelection = { providerId: harness.id, model: "deepseek-flash" }
+  await checkWriterCompare({ api, call, handler, scriptedReplies, requestedRoutes, requestCaps, writers: [officialSelection, localSelection] })
   assert.equal((await api("PATCH", "/settings", { models: { chat: officialSelection, prose: officialSelection } })).status, 200)
   assert.equal((await api("GET", "/providers/harness")).data.current, "harness:deepseek-official")
 
@@ -563,6 +570,46 @@ try {
   }
 
   const chapter = (await api("POST", "/chapters", { novelId, title: "Test chapter", content: "<p>Before</p><p>Chosen</p><p>After</p>" })).data
+  {
+    const session = (await api("POST", "/chat/sessions", { novelId, agentId: "supervisor" })).data
+    const body = JSON.stringify({ novelId, sessionId: session.id, message: "Describe the room." })
+    const latest = async () => (await api("GET", `/chat/sessions/${session.id}/messages?novelId=${novelId}`)).data.items.at(-1)
+    scriptedReplies.push({ reply: "Incomplete", omitFinish: true })
+    const interrupted = await call("POST", "/yanfield/api/ai/chat", body)
+    assert.match(interrupted.body, /"type":"error".*未收到结束信号/)
+    assert.doesNotMatch(interrupted.body, /"type":"done"/)
+    assert.equal((await latest()).status, "error")
+    assert.equal((await latest()).content, "Incomplete")
+
+    const partialTool = await agentRun("Read the chapter", [
+      { ...tool("read", { kind: "chapter", id: chapter.id }), omitFinish: true },
+    ], { chapterId: chapter.id })
+    assert.equal(partialTool.status, "error")
+    assert.match(partialTool.error, /未收到结束信号/)
+    assert(!partialTool.steps.some(step => step.tool === "read"))
+
+    scriptedReplies.push({ deltas: ["First words", " after cancellation"] })
+    const req = Object.assign(Readable.from([Buffer.from(body)]), {
+      method: "POST", url: "/yanfield/api/ai/chat", headers: { "content-type": "application/json" },
+    })
+    const res = Object.assign(new EventEmitter(), {
+      setHeader() {}, end() {}, destroyed: false,
+      write(chunk) {
+        if (chunk.toString().includes('"type":"delta"')) {
+          this.destroyed = true
+          this.emit("close")
+        }
+        return true
+      },
+    })
+    await handler(req, res)
+    // Response close starts asynchronous generator cleanup.
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(res.destroyed, true)
+    assert.equal((await latest()).status, "aborted")
+    assert.equal((await latest()).content, "First words")
+  }
+  await checkMaterialTasks({ agentRun, api, tool, reply })
   const chapterMention = { type: "chapter", id: chapter.id, label: chapter.title }
   const quickRead = "先读当前章，沿用叙述声音在末尾续写，保留原文。"
   const primed = await agentRun(quickRead, [
@@ -1675,7 +1722,13 @@ try {
   function chapterReceipt(messages) {
     const receipt = messages.findLast(message => message.role === "tool").content[0].text
     assert(receipt.length <= 4000)
-    return JSON.parse(receipt)
+    const parsed = JSON.parse(receipt)
+    if (!parsed.sameResultAs) return parsed
+    const originals = messages.filter(m => m.role === "tool" && m.toolCallId === parsed.sameResultAs)
+    assert.equal(originals.length, 1)
+    const full = JSON.parse(originals[0].content[0].text)
+    assert.equal(full.sameResultAs, undefined)
+    return full
   }
   let firstPage
   const blueprintRun = await agentRun("根据正文改章纲", [

@@ -5,12 +5,13 @@ import { patchSchemas } from "./schema"
 export const cardKinds = ["character", "world", "location", "foreshadow"] as const
 export const outlineKinds = ["blueprint", "outline", "volume-outline"] as const
 const id = z.string().min(1)
-const evidence = z.array(z.strictObject({
+const citation = z.strictObject({
   field: id,
   sourceId: id.describe("Chapter or prose candidate ID from read. For newly staged prose, use its changeId."),
   quote: z.string().trim().min(2).max(800).describe("Exact support for this field."),
   basis: z.enum(["fact", "inference", "unknown"]).optional(),
-})).min(1).max(30).optional()
+})
+const evidence = z.array(citation).min(1).max(30).optional()
 function patch<K extends typeof cardKinds[number]>(kind: K) {
   return z.strictObject({
     kind: z.literal(kind),
@@ -19,15 +20,28 @@ function patch<K extends typeof cardKinds[number]>(kind: K) {
     evidence,
   })
 }
-export const itemSchema = z.discriminatedUnion("kind", [
-  patch("character"), patch("world"), patch("location"), patch("foreshadow"),
+const outlineItems = [
   z.strictObject({ kind: z.literal("outline"), id: id.describe("Book ID from search or current.novelId."), fields: patchSchemas.outline }),
   z.strictObject({ kind: z.literal("volume-outline"), id: id.describe("Volume ID from search."), fields: patchSchemas["volume-outline"] }),
   z.strictObject({
     kind: z.literal("blueprint"), id: id.describe("Chapter ID from search or current.chapterId."), fields: patchSchemas.blueprint,
     sourceChapterId: id.optional().describe("When deriving a blueprint from a chapter, pass the chapter ID after reading its entire text."),
   }),
+] as const
+export const itemSchema = z.discriminatedUnion("kind", [
+  patch("character"), patch("world"), patch("location"), patch("foreshadow"), ...outlineItems,
 ])
+// The server rejects inferred or unverified assertions. Do not advertise
+// those options for material batches, but keep dispatch validation unchanged.
+const factualEvidence = z.array(citation.extend({
+  basis: z.literal("fact").optional().describe("Only direct support. Omit uncertain fields and their quotes rather than labeling guesses as facts."),
+})).min(1).max(30).optional()
+const factualCard = (kind: typeof cardKinds[number]) => patch(kind).extend({ evidence: factualEvidence })
+const batchItem = z.discriminatedUnion("kind", [
+  factualCard("character"), factualCard("world"), factualCard("location"), factualCard("foreshadow"),
+  ...outlineItems,
+])
+
 export const clockSchema = z.strictObject({
   minutes: z.number().int().min(-525600).max(525600).describe("Signed offset in minutes."),
   times: z.array(z.string().trim().min(1).max(24)).min(1).max(32),
@@ -157,10 +171,44 @@ export function toolInfo(name: string) {
   return { role, label }
 }
 
+type Schema = z.core.JSONSchema.JSONSchema
+
+// A property's schema applies at both the parent and the matching branch.
+// Keep the key in each strict branch so additionalProperties:false still
+// rejects fields belonging to other variants. Only elide exact duplicates.
+function shareProperties(branches: Schema[], shared: NonNullable<Schema["properties"]>) {
+  for (const branch of branches) {
+    if (!branch.properties) continue
+    for (const [key, field] of Object.entries(branch.properties)) {
+      if (Object.hasOwn(shared, key) && JSON.stringify(field) === JSON.stringify(shared[key])) {
+        branch.properties[key] = {}
+      }
+    }
+  }
+}
+
+function shareEvidence(parameters: Schema) {
+  const list = parameters.properties?.items
+  const item = typeof list === "object" ? list.items : undefined
+  if (typeof item !== "object" || Array.isArray(item) || item.properties) return
+  // The full catalog uses oneOf, restricted policies use anyOf.
+  const variants = item.oneOf ?? item.anyOf ?? []
+  if (!variants.every(v => v.additionalProperties === false)) return
+  const cards = variants.filter(v => v.properties?.evidence)
+  const evidence = cards[0]?.properties?.evidence
+  // Mixed batches include outlines. Exposing evidence above their variants
+  // invites the model to attach unsupported evidence to outlines.
+  if (cards.length !== variants.length || !evidence || cards.length < 2 ||
+    !cards.every(v => JSON.stringify(v.properties?.evidence) === JSON.stringify(evidence))) return
+  item.properties = { evidence }
+  shareProperties(cards, item.properties)
+}
+
 export function describeTool(name: ToolName, schema: z.ZodType = definitions[name][2]) {
   const [, , , description] = definitions[name]
   const { $schema, ...parameters } = z.toJSONSchema(schema, { target: "draft-7", io: "input" })
-  if (name !== "edit_prose") return { name, description, parameters }
+  if (name === "write") shareEvidence(parameters)
+  if (name !== "edit_prose") return { name, description: description as string, parameters }
 
   // Some OpenAI-compatible servers require top-level object properties even for a discriminated union.
   if (!parameters.oneOf) {
@@ -181,19 +229,28 @@ export function describeTool(name: ToolName, schema: z.ZodType = definitions[nam
       ? "Revise existing prose only. Supply id and instruction. Use patch with edits for unique verbatim excerpts, selection for selected prose, rewrite for a whole chapter. Do not send insert."
       : description
   const required = modes[0]?.required?.filter(field => modes.every(mode => mode.required?.includes(field)))
+  const properties = {
+    ...Object.assign({}, ...modes.map(mode => mode.properties)),
+    mode: { type: "string", enum: allowed },
+  }
+  // Keep the general writing catalog intact. Only share properties on
+  // explicitly scoped unions whose variants are restricted by policy.
+  if (schema !== proseSchema) shareProperties(modes, properties)
   return {
     name,
     description: guidance,
     parameters: {
       ...parameters,
       type: "object",
-      properties: {
-        ...Object.assign({}, ...modes.map(mode => mode.properties)),
-        mode: { type: "string", enum: allowed },
-      },
+      properties,
       required,
     },
   }
 }
+
+export const materialWriteTool = {
+  ...describeTool("write", writeSchema.extend({ items: z.array(batchItem).min(1).max(20) })),
+  description: "Stage requested cards and outlines after reading existing targets. Only card items take evidence alongside fields. Omit unsupported fields. Never add evidence to outlines. Only blueprints take sourceChapterId.",
+} as const
 
 export const agentTools = (Object.keys(definitions) as ToolName[]).map(name => describeTool(name))

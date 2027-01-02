@@ -1,3 +1,4 @@
+import { deaiLevels } from "@/lib/ai/deai"
 import { ApiError, handle, ok } from "@/lib/api-utils";
 import { readBody, requireQueryParam } from "@/app/api/_lib/http";
 import { sseResponse, linkedSignal } from "../sse";
@@ -32,6 +33,7 @@ export const POST=handle(async request=>{
     }).refine(input => input.to >= input.from).optional(),
     taskMode: z.enum(taskModes).optional(),
     chapterOperation:z.enum(chapterOperations).nullable().optional(),
+    deaiLevel: z.enum(deaiLevels).optional(),
     writingPreset:z.enum(["continue","expand","polish","deai"]).optional(),locale:z.enum(["zh","en"]).optional(),
     selection:z.string().max(30000).optional(),
     selectionReference:z.object({chapterTitle:z.string().max(1000),from:z.number().int().nonnegative(),to:z.number().int().positive(),startLine:z.number().int().positive(),endLine:z.number().int().positive()}).optional(),

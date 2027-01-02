@@ -1,6 +1,118 @@
 import assert from "node:assert/strict"
+import { mock } from "node:test"
 
 export async function checkWorkspace({ api, agentRun, tool, reply }) {
+  {
+    const novelId = (await api("POST", "/novels", { title: "PRIVATE book" })).data.id
+    const book = "/novels/" + novelId
+    const sessionId = (await api("POST", "/chat/sessions", { novelId, agentId: "supervisor" })).data.id
+    const original = (await api("GET", "/settings")).data.globalMemory ?? ""
+    await api("PATCH", book, { bookMemory: "PRIVATE preference", styleGuide: "PRIVATE style" })
+    await api("PATCH", "/settings", { globalMemory: "PRIVATE global" })
+    const context = { novelId, sessionId, taskMode: "quick" }
+    const decide = (runId, data) => api("POST", "/ai/preferences", { novelId, runId, ...data })
+    const save = (runId, text, scope = "book") => decide(runId, { action: "save", scope, text })
+    try {
+      await agentRun("PRIVATE prior request", ["PRIVATE collaboration"], { novelId, sessionId })
+      const question = "/review 1-2"
+      const first = await agentRun(question, [(messages, tools) => {
+        assert.equal(tools, undefined)
+        assert.equal(messages.length, 2)
+        assert.equal(messages.at(-1).content[0].text, question)
+        assert.doesNotMatch(JSON.stringify(messages), /PRIVATE/)
+        return { deltas: ["Chat", " only"], usage: { inputTokens: 50, outputTokens: 2 } }
+      }], {
+        ...context, chapterId: "PRIVATE", selection: "PRIVATE selection", previousRunId: "PRIVATE",
+        history: [{ role: "assistant", content: "PRIVATE history" }],
+        mentions: [{ type: "chapter", label: "PRIVATE", id: "PRIVATE" }],
+        snapshot: { kind: "world", id: null, fields: { title: "PRIVATE" } },
+        revision: { chapterId: "PRIVATE", updatedAt: "PRIVATE" },
+        context: { customInstruction: "PRIVATE instruction" },
+      }, events => assert.equal(events.filter(item => item.type === "delta").map(item => item.text).join(""), "Chat only"))
+      assert.equal(first.status, "complete", first.error)
+      assert.equal(first.usage.totalTokens, 52)
+      assert.equal(first.metrics.requests, 1)
+      assert.equal(first.metrics.toolSchemaTokens, 0)
+      assert.equal(first.chapterId, null)
+      assert.doesNotMatch(JSON.stringify(first.requestContext), /PRIVATE/)
+      const prompt = "以后写对话时，请一直保留人物口头禅。"
+      const suggestion = await agentRun(prompt, [messages => {
+        assert.deepEqual(messages.slice(1).map(m => m.content[0].text), [question, "Chat only", prompt])
+        return reply
+      }], context)
+      assert.equal(suggestion.preferenceSuggestion, prompt, suggestion.error)
+      assert.equal((await api("GET", book)).data.bookMemory, "PRIVATE preference")
+      assert.equal((await save(suggestion.id, "a".repeat(3000))).status, 400)
+      assert.equal((await save(suggestion.id, "Use distinct voices")).status, 200)
+      assert.equal((await save(suggestion.id, "Oops")).status, 409)
+      assert.equal((await api("GET", book)).data.bookMemory, "PRIVATE preference\nUse distinct voices")
+      const dismissed = await agentRun("I prefer short sentences.", [reply], context)
+      assert.equal((await decide(dismissed.id, { action: "dismiss" })).status, 200)
+      assert.equal((await save(dismissed.id, "Oops", "global")).status, 409)
+      assert.equal((await api("GET", "/settings")).data.globalMemory, "PRIVATE global")
+      const transient = await agentRun("I prefer short sentences for this chapter.", [reply], context)
+      assert.equal(transient.preferenceSuggestion, undefined)
+      const latest = await agentRun("How many?", [messages => {
+        assert.equal(messages.length, 8)
+        assert.doesNotMatch(JSON.stringify(messages), /PRIVATE|Chat only/)
+        return reply
+      }], context)
+      assert.equal(latest.status, "complete", latest.error)
+      const retry = await agentRun(question, [messages => {
+        assert.equal(messages.length, 2)
+        return "Retried"
+      }], { novelId, sessionId, retryRunId: first.id })
+      assert.equal(retry.summary, "Retried")
+      assert.equal(retry.requestContext.taskMode, "quick")
+      const blocked = await agentRun("Edit my book", [tool("read", { kind: "chapter", id: "PRIVATE" })], context)
+      assert.equal(blocked.status, "error")
+      assert.deepEqual(blocked.changes, [])
+      assert.deepEqual(blocked.steps, [])
+      const global = await agentRun("I prefer active voice.", [reply], { novelId, sessionId })
+      assert.equal((await save(global.id, "Active voice", "global")).status, 200)
+      assert.equal((await api("GET", "/settings")).data.globalMemory, "PRIVATE global\nActive voice")
+      assert.equal((await api("GET", book)).data.bookMemory, "PRIVATE preference\nUse distinct voices")
+      // Removing a reply and the next question must not move the prior private prompt into Quick chat.
+      await agentRun("A new subject", [reply], context)
+      const route = "/chat/sessions/" + sessionId + "/messages"
+      const items = (await api("GET", route + "?novelId=" + novelId)).data.items
+      for (const item of items.slice(-3, -1)) {
+        assert.equal((await api("DELETE", route + "/" + item.id + "?novelId=" + novelId)).status, 200)
+      }
+      const isolated = await agentRun("Start again", [messages => {
+        assert.equal(messages.length, 2)
+        return reply
+      }], context)
+      assert.equal(isolated.status, "complete", isolated.error)
+    } finally {
+      await api("PATCH", "/settings", { globalMemory: original })
+    }
+  }
+  {
+    const novelId = (await api("POST", "/novels", { title: "Concurrent card saves" })).data.id
+    // Force creation and both edits into the same millisecond.
+    mock.timers.enable({ apis: ["Date"], now: Date.now() })
+    try {
+      for (const [route, field] of [["characters", "name"], ["locations", "name"], ["world", "title"], ["foreshadows", "title"]]) {
+        const card = (await api("POST", "/" + route, { novelId, [field]: "Initial" })).data
+        assert.ok(card.updatedAt, route)
+        const path = "/" + route + "/" + card.id
+        const save = (value, expectedUpdatedAt) => api("PATCH", path, { [field]: value, expectedUpdatedAt })
+        const results = await Promise.all([save("Left", card.updatedAt), save("Right", card.updatedAt)])
+        assert.deepEqual(results.map(response => response.status).sort(), [200, 409], route)
+        const winner = results.find(response => response.status === 200).data
+        assert.equal(Date.parse(winner.updatedAt), Date.parse(card.updatedAt) + 1, route)
+        assert.equal((await api("GET", path)).data[field], winner[field], route)
+        const next = await save("Next", winner.updatedAt)
+        assert.equal(next.status, 200, route)
+        assert.equal(Date.parse(next.data.updatedAt), Date.parse(winner.updatedAt) + 1, route)
+        assert.equal((await save("Stale", winner.updatedAt)).status, 409, route)
+        assert.equal((await api("GET", path)).data[field], "Next", route)
+      }
+    } finally {
+      mock.timers.reset()
+    }
+  }
   {
     const novelId = (await api("POST", "/novels", { title: "Long catalog" })).data.id
     const ids = []

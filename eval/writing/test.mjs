@@ -54,6 +54,17 @@ const craft = await import("data:text/javascript;base64," + Buffer.from(craftBun
   assert.deepEqual(preserved.missingNumbers, [])
   const lostFact = craft.checkEditPreservation(noisyEn, "He stared at the ticket.")
   assert.deepEqual(lostFact.missingNumbers, ["07:30"])
+  const changed = craft.compareEditAnchors("840 元、840 元、07:30、9.5", "840 元、07:30、9.50、1840 元")
+  assert.deepEqual(changed.missingNumbers, ["840", "9.5"])
+  assert.deepEqual(changed.addedNumbers, ["9.50", "1840"])
+  assert.deepEqual(craft.compareEditAnchors("840", "1840").missingNumbers, ["840"])
+  assert.deepEqual(craft.compareEditAnchors("07:30", "07:30 and 07:30").addedNumbers, ["07:30"])
+  assert.equal(craft.compareEditAnchors("“嗯。”「好。」", "「好。」“嗯。”").dialogueChanged, true)
+  assert.equal(craft.compareEditAnchors("He can't. She's tired.", "He won’t. She’s tired.").dialogueChanged, false)
+  for (const quote of ["'I can't go.'", "‘I can’t go.’", '"I can’t go."', "『I can’t go.』"]) {
+    assert.equal(craft.compareEditAnchors(quote, quote.replace("go", "stay")).dialogueChanged, true)
+    assert.equal(craft.compareEditAnchors(quote, "He said, " + quote).dialogueChanged, false)
+  }
 }
 try {
   process.chdir(home)

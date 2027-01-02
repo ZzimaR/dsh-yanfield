@@ -223,21 +223,21 @@ export function ArchiveEditor({
 
       <section className="space-y-2">
         <div>
-          <h4 className="text-[14px] font-medium text-ink">{tr("人物总账")}</h4>
-          <p className="text-[11px] text-ink-3">{tr("项目 · 本章变化 · 结余 · 备注（如渡钱、人情债）")}</p>
+          <h4 className="text-[14px] font-medium text-ink">{tr("物件与账目")}</h4>
+          <p className="text-[11px] text-ink-3">{tr("记录交接、存放或收支。在备注中粘贴原句，方便跨章追溯。")}</p>
         </div>
         <RowsEditor<LedgerEntry>
           rows={draft.ledger}
           onChange={(ledger) => setDraft({ ...draft, ledger })}
           fields={[
             { key: "name", label: tr("项目") },
-            { key: "delta", label: tr("变化"), placeholder: "+2" },
-            { key: "balance", label: tr("结余"), placeholder: "7" },
-            { key: "note", multiline: true, label: tr("备注") },
+            { key: "delta", label: tr("变化") },
+            { key: "balance", label: tr("持有人或结余") },
+            { key: "note", multiline: true, label: tr("原文或备注") },
           ]}
           createRow={() => ({ name: "", delta: "", balance: "", note: "" })}
-          addLabel={tr("添加账目")}
-          emptyText={tr("本章没有账目变化。")}
+          addLabel={tr("添加物件或账目")}
+          emptyText={tr("本章没有物件或账目变化。")}
         />
       </section>
 

@@ -33,6 +33,7 @@ import type { SkillOption } from "./skills";
 import { MentionPicker } from "./MentionPicker";
 
 export interface ChatComposerProps {
+  quick?: boolean
   value: string;
   onChange: (value: string) => void;
   taskMenu?: React.ReactNode
@@ -66,6 +67,7 @@ export interface ChatComposerProps {
   onClearTask?: () => void;
   target?: { label: string };
   onClearTarget?: () => void;
+  onPrepareDeai?: () => string | undefined
   onChapterOperation?: (operation: ChapterOperation) => void;
   /** 外部聚焦信号（编辑器 Alt+J），值变化时聚焦输入框 */
   focusSignal?: number;
@@ -73,6 +75,7 @@ export interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  quick = false,
   value,
   onChange,
   mode,
@@ -100,6 +103,7 @@ export function ChatComposer({
   onClearTask,
   target,
   onClearTarget,
+  onPrepareDeai,
   onChapterOperation,
   focusSignal,
   className,
@@ -120,6 +124,11 @@ export function ChatComposer({
     start: 0,
   });
   const [selectionText, setSelectionText] = React.useState("");
+  React.useEffect(() => {
+    if (!quick) return
+    setMention({ open: false, query: "", start: 0 })
+    setSlash({ open: false, query: "", start: 0 })
+  }, [quick])
   /** 中文输入法合成中：Enter 用来确认候选词，不能触发发送 */
   const composingRef = React.useRef(false);
 
@@ -152,6 +161,7 @@ export function ChatComposer({
 
   /** 检测光标前是否处于 @ 查询中 */
   const detectMention = (el: HTMLTextAreaElement) => {
+    if (quick) return
     const caret = el.selectionStart ?? 0;
     const before = el.value.slice(0, caret);
     const match = /(^|\s)@([^\s@]*)$/.exec(before);
@@ -218,7 +228,9 @@ export function ChatComposer({
     const el = textareaRef.current;
     const caret = el?.selectionStart ?? value.length;
     const start = slash.open ? Math.max(0, Math.min(slash.start, value.length)) : caret;
-    const prompt = option.prompt ? tr(option.prompt) : "";
+    const standalone = !(value.slice(0, start) + value.slice(caret)).trim() && !task && !target
+    const selected = option.feature === "deai" && standalone ? onPrepareDeai?.() : undefined
+    const prompt = selected ?? (option.prompt ? tr(option.prompt) : "")
     const nextValue = value.slice(0, start) + prompt + value.slice(caret);
     if (option.chapterOperation) onChapterOperation?.(option.chapterOperation);
     onChange(nextValue);
@@ -385,7 +397,7 @@ export function ChatComposer({
           </div>
         ) : null}
         <div className="mb-1 flex items-center justify-between gap-2">
-          <button type="button" className="flex items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-ink-3 transition-colors hover:text-jade" onClick={()=>handleModeChange(mode==="skill"?"chat":"skill")} aria-expanded={mode==="skill"}><Sparkles className="size-3"/>{tr("技能")}</button>
+          {!quick && <button type="button" className="flex items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-ink-3 transition-colors hover:text-jade" onClick={()=>handleModeChange(mode==="skill"?"chat":"skill")} aria-expanded={mode==="skill"}><Sparkles className="size-3"/>{tr("技能")}</button>}
           {taskMenu}
           {selectionLength > 0 ? (
             <span className="min-w-0 truncate text-[10.5px] text-jade" title={selectionText}>
@@ -394,6 +406,7 @@ export function ChatComposer({
           ) : null}
         </div>
 
+        {quick && <p className="mb-1 text-[11px] leading-relaxed text-ink-3">{tr("只发送当前消息及最近三轮轻量聊天，不读取或修改作品。")}</p>}
         {/* 「技能」mode：在输入框内展开技能列表，选中后填 prompt 并切回对话 */}
         {skillPanelOpen && !slash.open ? (
           <div className="mb-1.5 rounded-sm border border-line bg-surface p-1 rise-in">
@@ -483,9 +496,9 @@ export function ChatComposer({
 
         <div className="mt-1 flex min-w-0 items-center gap-1">
           {modelSlot ? <span className="min-w-0 shrink overflow-hidden">{modelSlot}</span> : null}
-          <IconButton label={tr("引用资料")} size="sm" onClick={insertAt} disabled={disabled || streaming}>
+          {!quick && <IconButton label={tr("引用资料")} size="sm" onClick={insertAt} disabled={disabled || streaming}>
             <AtSign className="size-3.5" />
-          </IconButton>
+          </IconButton>}
           {onOpenContext ? (
             <IconButton label={tr("上下文设置")} size="sm" onClick={onOpenContext}>
               <Gauge className="size-3.5" />

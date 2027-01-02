@@ -229,8 +229,8 @@ export function propose(
   }
   if (dependency && kind!=="blueprint") throw new ApiError("该引用只可用于新章的章纲",400);
   if (!targetId && !["chapter","character","world","location","foreshadow"].includes(kind)) throw new ApiError("请指定所属章节、卷或作品",400);
-  if (!targetId && !after.title && !after.name) throw new ApiError("新建对象需要名称",400);
   const merged = {...existing?.after,...after};
+  if (!targetId && !merged.title && !merged.name) throw new ApiError("新建对象需要名称",400);
   // Only actual changed fields are displayed and applied. Empty strings are intentional edits.
   for (const key of Object.keys(merged)) if (before && sameFields(before[key],merged[key])) delete merged[key];
   if (!Object.keys(merged).length) throw new ApiError("内容没有变化",400);

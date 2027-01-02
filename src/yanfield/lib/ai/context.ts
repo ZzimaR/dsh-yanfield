@@ -432,7 +432,7 @@ export function assembleContext(input: AssembledContextInput): AssembledContext 
         lines.push(`设定状态：${archive.settingStates.map((item) => `${item.title}—${item.state}`).join("；")}`);
       }
       if (archive.ledger.length) {
-        lines.push(`总账：${archive.ledger.map((item) => `${item.name} ${item.delta}（结余 ${item.balance}）`).join("；")}`);
+        lines.push(`物件与账目：${archive.ledger.map((item) => `${item.name} ${item.delta}（章末持有人、位置或结余 ${item.balance}）`).join("；")}`)
       }
       if (archive.timeline.length) {
         lines.push(`时间线：${archive.timeline.map((item) => `${item.storyTime} ${item.event}`).join("；")}`);

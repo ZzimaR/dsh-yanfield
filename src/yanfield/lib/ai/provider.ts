@@ -565,9 +565,11 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
     signal: request.signal,
   };
   let outputLimited = false;
+  let finished = false
   const functionCalls = new Map<number, { id: string; name: string; arguments: string }>();
   try {
     for await (const raw of bridge.stream(input)) {
+      request.signal?.throwIfAborted()
       const chunk = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
       if (!chunk || typeof chunk.type !== "string") continue;
       if (chunk.type === "text-delta" && typeof chunk.text === "string") {
@@ -603,6 +605,7 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
           cost: reportedUsageCost(usage),
         };
       } else if (chunk.type === "finish") {
+        finished = true
         const reason = chunk.reason && typeof chunk.reason === "object" ? chunk.reason as Record<string, unknown> : null;
         if (reason?.kind === "max-tokens") outputLimited = true;
         if (reason?.kind === "error" || reason?.kind === "aborted") {
@@ -622,6 +625,9 @@ async function* streamHarness(request: CompletionRequest): AsyncGenerator<Provid
     }
     throw harnessFailure(message)
   }
+  request.signal?.throwIfAborted()
+  // Tool arguments can look complete even when the stream ended mid-response.
+  if (!finished) throw new ProviderError("模型响应提前中断，未收到结束信号。请重试。")
   if (outputLimited && request.purpose !== "connection-test") throw new ProviderError(OUTPUT_LIMIT_MESSAGE);
   if (functionCalls.size) yield { type: "tool-calls", calls: completeToolCalls(functionCalls) };
 }
