@@ -22,6 +22,13 @@
 
 ## Recent updates
 
+### v0.3.4
+
+- **De-AI the Prose** now offers Light, Standard, and Deep edits. Yanfield checks numbers, dialogue, and some action details and skips potentially unsafe edits. Review timing, characters, and who holds each object before accepting.
+- **Compare two writers** lets two models revise the same selection. Choose the original, A, or B for each paragraph before applying your edits. Both requests may incur charges.
+- **Quick chat** lets you discuss a few lines without loading book materials or writing preferences. In Collaborate mode, suggested preferences are saved only after you confirm them.
+- **Continuations and research** improve length handling and point-of-view guidance for short passages. Use Trace across chapters in Archives to follow story details. Batch note tasks reuse earlier reads, send less duplicate context, and check citations and retries more closely.
+
 ### v0.3.3
 
 - **De-AI the Prose** now focuses on structural rework and strict editing boundaries. Before rewriting, Yanfield locally screens narration for staged emotion labels, synthetic symmetry, moralizing wrap-ups, padded syntax, and uniform cadence while leaving quoted dialogue, facts, numbers, and natural sentences intact. Clean prose receives no extra prompt overhead.
